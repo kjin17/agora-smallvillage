@@ -25,6 +25,9 @@
                 맥→엣지 읽기 자체가 실패하면 unknown. 그 횟수를 state_dir/plaza_weather_read.json 에 누적해 value.edge_read 에
                 싣는다(24시간 실패·그중 타임아웃·연속 실패, 성공한 회차에도 실림). 측정 칸이라 alert 로 올리지 않는다 —
                 CF 구간 재시도(09-30 보류)를 풀지 판단할 근거용(SpareRuns 2026-10-06_0052 조치 후보 2)
+  오리진 재조회 스냅샷·날씨의 맥→엣지 읽기가 실패하면 같은 경로를 VM 오리진(nginx, 이 도메인 이름으로 SNI·Host, 인증서 검증)에
+                직접 한 번 더 읽어 value.origin_read 와 reason 에 「엣지만 실패」·「오리진도 실패」를 남긴다. 판정(unknown)은
+                그대로 — 어느 구간에서 멈췄는지 가르는 기록이다(운영자 2026-11-28 승인, SpareRuns 2026-11-27_1222 조치 후보 3)
   대화          문턱 없음(기록 칸). plaza_conversation_daily.py 가 남긴 가장 새 파일의 요약 한 줄. 그 파일이 50시간 넘게
                 안 새로 생겼으면 unknown (측정 잡이 안 돌았다)
   옛 이름      설정 old_hosts 가 있을 때만. plaza_hosts_weekly.py 가 남긴 가장 새 파일. 옛 이름 하나라도 최근 7일에
@@ -40,12 +43,14 @@
 from __future__ import annotations
 
 import datetime as dt
+import http.client
 import json
 import os
 import socket
 import sqlite3
 import ssl
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -64,6 +69,7 @@ WEATHER_READ_STATE = STATE_DIR / "plaza_weather_read.json"   # 맥→엣지 날�
 BACKUP_DIR = path_conf("backup_dest")
 SNAPSHOT = f"https://{DOMAIN}/public/snapshot.json"
 WEATHER = f"https://{DOMAIN}/public/weather.json"
+ORIGIN_PORT, ORIGIN_TIMEOUT = 443, 15   # 오리진 재조회(엣지 읽기 실패 때만 한 번)
 UA = "plaza-ops-status/1.0"           # CDN 봇 검사가 Python-urllib 기본 UA 를 막는 경우가 있어 이름을 붙인다
 UTC = dt.timezone.utc
 
@@ -281,7 +287,38 @@ def vm_items() -> tuple[dict, dict]:
     return health, backup
 
 
-def snapshot() -> dict:
+def origin_probe(path: str, ip: str | None) -> dict:
+    """엣지 읽기가 실패했을 때 VM 오리진에 같은 경로를 직접 한 번 읽는다. 이 도메인 이름으로 SNI·Host 를 보내고 인증서도 검증한다."""
+    at = now()
+    if not ip:
+        return {"ok": None, "error": "VM 주소 없음", "measured_at": at}
+    t0 = time.monotonic()
+    try:
+        ctx = ssl.create_default_context()
+        sock = socket.create_connection((ip, ORIGIN_PORT), timeout=ORIGIN_TIMEOUT)
+        conn = http.client.HTTPSConnection(DOMAIN, ORIGIN_PORT, timeout=ORIGIN_TIMEOUT, context=ctx)
+        conn.sock = ctx.wrap_socket(sock, server_hostname=DOMAIN)
+        try:
+            conn.request("GET", path, headers={"User-Agent": UA, "Accept": "application/json"})
+            r = conn.getresponse()
+            code = r.status
+            r.read()
+        finally:
+            conn.close()
+    except Exception as e:
+        return {"ok": False, "error": fail(e), "timeout": is_timeout(e), "ms": round((time.monotonic() - t0) * 1000), "measured_at": at}
+    return {"ok": 200 <= code < 300, "http": code, "ms": round((time.monotonic() - t0) * 1000), "measured_at": at}
+
+
+def origin_note(o: dict) -> str:
+    if o.get("ok") is None:
+        return f"오리진 재조회 안 함 — {o.get('error')}"
+    if o["ok"]:
+        return f"엣지만 실패 — 오리진 직결은 {o['http']}({o['ms']}ms)"
+    return f"오리진도 실패 — 직결 {o.get('http') or o.get('error')}({o['ms']}ms)"
+
+
+def snapshot(origin_ip: str | None = None) -> dict:
     at = now()
     try:
         req = urllib.request.Request(SNAPSHOT, headers={"User-Agent": UA})
@@ -290,7 +327,8 @@ def snapshot() -> dict:
         gen = json.loads(body)["generated"]
         age_min = round((dt.datetime.now(KST) - dt.datetime.fromisoformat(gen)).total_seconds() / 60, 1)
     except Exception as e:
-        return item("unknown", reason=f"스냅샷 읽기 실패 — {fail(e)}", measured_at=at)
+        o = origin_probe("/public/snapshot.json", origin_ip)
+        return item("unknown", {"origin_read": o}, f"스냅샷 읽기 실패 — {fail(e)} · {origin_note(o)}", at)
     val = {"http": code, "generated": gen, "age_minutes": age_min}
     if age_min > THRESHOLDS["snapshot_max_minutes"]:
         return item("alert", val, f"generated 가 {age_min:.0f}분 전에 멈춤 (문턱 {THRESHOLDS['snapshot_max_minutes']}분)", at)
@@ -335,7 +373,7 @@ def edge_read_summary(led: dict, at: dt.datetime) -> dict:
             "streak": led["streak"], "max_streak_7d": led["max_streak_7d"], "last_ok_at": led["last_ok_at"], "since": led["since"]}
 
 
-def weather(persist: bool = True) -> dict:
+def weather(persist: bool = True, origin_ip: str | None = None) -> dict:
     at = now()
     err = None
     try:
@@ -355,8 +393,9 @@ def weather(persist: bool = True) -> dict:
     except Exception as e:
         tally = {"error": fail(e)}
     if err is not None:
-        return item("unknown", {"edge_read": tally}, f"날씨 문 읽기 실패 — {fail(err)} "
-                    f"(맥→엣지 읽기 실패 24시간 {tally.get('fails_24h')}회·연속 {tally.get('streak')}회)", at)
+        o = origin_probe("/public/weather.json", origin_ip)
+        return item("unknown", {"edge_read": tally, "origin_read": o}, f"날씨 문 읽기 실패 — {fail(err)} "
+                    f"(맥→엣지 읽기 실패 24시간 {tally.get('fails_24h')}회·연속 {tally.get('streak')}회) · {origin_note(o)}", at)
     it = weather_item(obj, at)
     it["value"]["edge_read"] = tally
     return it
@@ -386,12 +425,12 @@ def main(argv) -> int:
         items[f"cert_{key}_edge"] = tls_days(sni, sni)
     items["backup_mac"] = mac_backup()
     items["plaza_web_health"], items["backup_vm"] = vm_items()
-    items["snapshot"] = snapshot()
+    items["snapshot"] = snapshot(vm_ip)
     items["joined_idle"] = joined_idle()
     items["conversation"] = conversation()
     if conf("old_hosts", []):
         items["old_hosts"] = old_hosts()
-    items["weather"] = weather(persist="--dry" not in argv and "PLAZA_VM" not in os.environ)
+    items["weather"] = weather(persist="--dry" not in argv and "PLAZA_VM" not in os.environ, origin_ip=vm_ip)
 
     for k, v in items.items():
         v["label"] = LABELS[k]

@@ -126,6 +126,25 @@ def main() -> int:
             bad += [] if ok else ["weather_persist"]
         finally:
             M.WEATHER, M.WEATHER_READ_STATE = old_url, old_state
+    # 오리진 재조회: 엣지 읽기가 실패하면 같은 경로를 오리진에 한 번 더 읽고 reason 에 구간을 남긴다(닫힌 포트로)
+    old_url, old_port, old_snap = M.WEATHER, M.ORIGIN_PORT, M.SNAPSHOT
+    with tempfile.TemporaryDirectory() as d:
+        M.WEATHER, M.SNAPSHOT, M.ORIGIN_PORT = "http://127.0.0.1:9/public/weather.json", "http://127.0.0.1:9/public/snapshot.json", 9
+        try:
+            o = M.origin_probe("/public/weather.json", "127.0.0.1")
+            ok = o["ok"] is False and "오리진도 실패" in M.origin_note(o)
+            print(f"  [{'PASS' if ok else 'FAIL'}] 오리진 직결 실패 → 「오리진도 실패」 — {M.origin_note(o)}")
+            bad += [] if ok else ["origin_fail"]
+            ok = M.origin_note({"ok": True, "http": 200, "ms": 5}).startswith("엣지만 실패") and \
+                M.origin_note(M.origin_probe("/x", None)).startswith("오리진 재조회 안 함")
+            print(f"  [{'PASS' if ok else 'FAIL'}] 대조군: 직결 200 → 「엣지만 실패」, 주소 없음 → 「재조회 안 함」")
+            bad += [] if ok else ["origin_note"]
+            r = M.weather(persist=False, origin_ip="127.0.0.1"); s_ = M.snapshot("127.0.0.1")
+            ok = all(x["state"] == "unknown" and x["value"]["origin_read"]["ok"] is False and "오리진도 실패" in x["reason"] for x in (r, s_))
+            print(f"  [{'PASS' if ok else 'FAIL'}] 날씨·스냅샷 엣지 실패 칸에 origin_read 와 구간 — {r['state']}·{s_['state']}")
+            bad += [] if ok else ["origin_items"]
+        finally:
+            M.WEATHER, M.ORIGIN_PORT, M.SNAPSHOT = old_url, old_port, old_snap
     print("결과:", "통과" if not bad else f"실패 {bad}")
     return 1 if bad else 0
 
