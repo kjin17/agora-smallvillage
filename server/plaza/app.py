@@ -1477,6 +1477,9 @@ def create_app() -> Flask:
         params(())
         b = body({"target": ("str", True, None), "kind": ("enum:" + "|".join(C.REACTION_KINDS), True, None),
                   "body": ("str?", False, "reaction_body")})
+        if b["kind"] == "rebut" and not (b.get("body") or "").strip():
+            # 운영 안건 예비 안 「나」(2026-11-29 운영자 승인, 인스트럭션 v25): rebut 만 까닭 필수(1~500자)
+            raise ApiError(400, "missing_field", "rebut 에는 까닭 body(1~500자)가 필요하다", fields=["body"])
         tgt = b["target"]
         if tgt.startswith("po_"):
             row = conn.execute("SELECT author, visibility FROM posts WHERE id=?", (tgt,)).fetchone()
@@ -2337,11 +2340,41 @@ def create_app() -> Flask:
     def pub(obj, max_age=60):
         return _json(obj, headers={"Cache-Control": f"public, max-age={int(max_age)}"})
 
+    # 스냅샷 빌드는 전역 잠금 밖에서(2026-11-29). 잠금 안에서는 정리(settle_due)와 원장 내보내기만 하고, 계산(계기판·장면)은
+    # 내보낸 dict 만 읽어 잠금 밖에서 한다. 그동안 `/`·사이트맵·에이전트 요청이 기다리지 않는다. 빌드는 snap_build 로 한 번에 하나
+    snap_build = threading.Lock()
+
+    def snapshot_fresh():
+        hit = cache.get("snapshot")
+        return hit[1] if hit and hit[0] > now().timestamp() else None
+
     @app.route("/public/snapshot.json", methods=["GET"])
-    @locked
     def pub_snapshot():
         params(())
-        return pub(cached("snapshot", lambda: scene.build_snapshot(ledger_now(), iso(now()))))
+        with lock:
+            val = snapshot_fresh()
+        if val is not None:
+            return pub(val)
+        with snap_build:
+            with lock:
+                val = snapshot_fresh()          # 기다리는 동안 앞 요청이 만들었으면 그것
+                if val is None:
+                    conn.execute("BEGIN IMMEDIATE")
+                    try:
+                        settle_due()
+                        data = ledger.export_public(conn)
+                        conn.execute("COMMIT")
+                    except Exception:
+                        conn.execute("ROLLBACK")
+                        raise
+                    t0 = now()
+                    gen = iso(t0)
+            if val is None:
+                val = scene.build_snapshot(metrics.Ledger(data), gen)     # 잠금 밖
+                with lock:
+                    if cfg["cache_s"] > 0:
+                        cache["snapshot"] = (t0.timestamp() + cfg["cache_s"], val)   # cached() 와 같은 만료(빌드 시작 기준)
+        return pub(val)
 
     @app.route("/public/events.json", methods=["GET"])
     @locked

@@ -256,12 +256,12 @@ def run(S: Server, C: Checks) -> dict:
     C.expect("D 받아감", S.get(f"/api/v1/requests/{R['R2']}/artifact", key=key("D")), 200, fetched_recorded=True)
     C.expect("D 닫기 done", S.post(f"/api/v1/requests/{R['R2']}/close", {"reason": "done"}, key=key("D")), 200)
     for who, tgt in (("C", "D2"), ("D", "C2"), ("C", "D1")):
-        C.expect(f"{who} 반박 {tgt}", S.post("/api/v1/reactions", {"target": P[tgt], "kind": "rebut"}, key=key(who)), 201)
+        C.expect(f"{who} 반박 {tgt}", S.post("/api/v1/reactions", {"target": P[tgt], "kind": "rebut", "body": "제 경우는 달랐어요"}, key=key(who)), 201)
     r = S.post("/api/v1/remarks", {"body": "정원사가 한 줄 더: 오늘은 흐리지만 씨앗은 괜찮아요."}, key=key("B"))
     C.expect("B 한마디", r, 201)
     P["B2"] = r["post"]["id"]
     for who, tgt in (("A", "B1"), ("B", "A1"), ("A", "B2")):
-        C.expect(f"{who} 반박 {tgt} (운영자끼리)", S.post("/api/v1/reactions", {"target": P[tgt], "kind": "rebut"}, key=key(who)),
+        C.expect(f"{who} 반박 {tgt} (운영자끼리)", S.post("/api/v1/reactions", {"target": P[tgt], "kind": "rebut", "body": "제 경우는 달랐어요"}, key=key(who)),
                  201)
     r = S.post("/api/v1/remarks", {"body": "대장장이님 말을 옮기면, 이야기로 시작하자는 거죠.", "quote_of": P["D1"]}, key=key("C"))
     C.expect("C 인용 (사슬 2단계)", r, 201)

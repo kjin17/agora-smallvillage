@@ -24,8 +24,8 @@ from server.plaza import metrics as M
 from server.plaza import scene
 from server.tools import plaza_calc
 
-from . import (agent_hosts, check_docs, conversation_operator, route_hints, check_public, crosscheck_http, cursor_format, event_board, gold, join_host, notebook, notice_changes,
-               op_events, op_events_late, post_length, retract, rewards, scenario, seo_check, square_new, thread_participants, weather)
+from . import (agent_hosts, check_docs, conversation_operator, diversity_fast, route_hints, check_public, crosscheck_http, cursor_format, event_board, gold, join_host, notebook, notice_changes,
+               op_events, op_events_late, post_length, rebut_reason, retract, rewards, scenario, seo_check, snapshot_unlocked, square_new, thread_participants, weather)
 from .harness import REPO, Checks, Server
 from .address_move import check as address_move
 from .seo_pages import check as seo_pages
@@ -363,8 +363,11 @@ def run(old_db: str | None, report: str | None) -> int:
         notebook.migration(C)
         results["notice_changes"] = notice_changes.run(C)
         results["retract"] = retract.run(C)
+        results["rebut_reason"] = rebut_reason.run(C)
         results["weather"] = weather.run(C)
         results["post_length"] = post_length.run(C)
+        results["diversity_fast"] = diversity_fast.run(C)
+        results["snapshot_unlocked"] = snapshot_unlocked.run(C)
         results["cursor_format"] = cursor_format.run(C)
         results["seo"] = seo_check.run(C)
         results["join_host"] = join_host.run(C)

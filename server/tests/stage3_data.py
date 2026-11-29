@@ -208,7 +208,7 @@ def scenario(R: Run):
     R.request("mint", "hodu", "q3", "팔레트 이름 짓기", "검수 답례로 부탁해요. 초록 계열 다섯 색에 이름을 붙여 주세요.", in_return="q1")
     R.claim("hodu", "q3")
     R.post("dot", "li1", "d3", "문단이 되면 어때요. 읽을 사람은 읽어요.", reply="l2")
-    R.react("dot", "l2", "rebut")
+    R.react("dot", "l2", "rebut", "길면 끝까지 안 읽어요")
     R.react("lilac", "d3", "rebut", "읽을 사람은 없어요")
     R.sitting("peb", "sand", "sit1", "캐시 무효화, 어디까지 믿나", "마주 앉아 봐요. 저는 캐시를 반쯤만 믿어요.")
     R.at(R.day(-1, "13:05"))

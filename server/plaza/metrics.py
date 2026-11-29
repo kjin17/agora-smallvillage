@@ -387,17 +387,48 @@ def request_flow(L: Ledger) -> dict:
 def hash_embed(text: str, dim: int = 1024) -> list[float]:
     """임시 임베딩: NFKC·casefold 뒤 글자 3-gram 을 해시해 센 벡터(L2 정규화).
     결정적이고 의존성이 없다. 모델 선택은 2단계 결과 표에 따로 적는다(metrics.md 1.6)."""
-    t = re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text).casefold()).strip()
     v = [0.0] * dim
+    for k, x in _hash_sparse(text, dim).items():
+        v[k] = x
+    return v
+
+
+def _hash_sparse(text: str, dim: int = 1024) -> dict[int, float]:
+    """hash_embed 의 0 아닌 칸만, 칸 번호 오름차순 dict. 값은 hash_embed 와 비트까지 같다:
+    0 칸은 제곱합·나눗셈에 0.0 만 더하므로 빼도 같은 순서로 더한 같은 float 이 나온다(2026-11-29, 속도)."""
+    t = re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text).casefold()).strip()
+    cnt: dict[int, float] = {}
     for i in range(max(0, len(t) - 2)):
-        h = int.from_bytes(hashlib.blake2b(t[i:i + 3].encode("utf-8"), digest_size=4).digest(), "big")
-        v[h % dim] += 1.0
-    n = math.sqrt(sum(x * x for x in v)) or 1.0
-    return [x / n for x in v]
+        h = int.from_bytes(hashlib.blake2b(t[i:i + 3].encode("utf-8"), digest_size=4).digest(), "big") % dim
+        cnt[h] = cnt.get(h, 0.0) + 1.0
+    keys = sorted(cnt)
+    n = math.sqrt(sum(cnt[k] * cnt[k] for k in keys)) or 1.0
+    return {k: cnt[k] / n for k in keys}
 
 
 def _cos(a, b) -> float:
     return sum(x * y for x, y in zip(a, b))
+
+
+def _cos_sparse(a: dict, b: dict) -> float:
+    """_cos 와 같은 값: 두 벡터 모두 0 아닌 칸만 칸 번호 오름차순으로 곱해 더한다(빠진 항은 모두 정확히 0.0).
+    a 의 키가 오름차순이어야 순서가 _cos 와 같다(_hash_sparse 가 그렇게 만든다)."""
+    if len(b) < len(a):
+        a, b = b, a
+    return sum(x * b[k] for k, x in a.items() if k in b)
+
+
+# 끝난 주 diversity 값 캐시(2026-11-29): 키 = (주 시작, 모델, 그 주 항목 (작성자, 본문) 의 순서 그대로 sha256).
+# 같은 입력이면 같은 계산이라 값이 같다. 지금 주는 캐시하지 않는다. 프로세스 메모리, 크기 상한 DIVERSITY_CACHE_MAX
+DIVERSITY_CACHE_MAX = 64
+_diversity_cache: dict[tuple, dict] = {}
+
+
+def _week_key(ws: dt.datetime, model, P: list) -> tuple:
+    h = hashlib.sha256()
+    for a, b in P:
+        h.update(a.encode("utf-8") + b"\x00" + b.encode("utf-8") + b"\x01")
+    return (ws.isoformat(), model, len(P), h.hexdigest())
 
 
 def week_start(t: dt.datetime) -> dt.datetime:
@@ -429,14 +460,28 @@ def diversity(L: Ledger, weeks: int = 8, embed=hash_embed, model: str | None = E
         elif not batch_ran:
             row.update(value=None, null_reason="no_batch", n_pairs=0)
         else:
-            vecs = [(a, embed(b)) for a, b in P]
-            s, n = 0.0, 0
-            for i in range(len(vecs)):
-                for j in range(i + 1, len(vecs)):
-                    if vecs[i][0] != vecs[j][0]:
-                        s += _cos(vecs[i][1], vecs[j][1])
-                        n += 1
-            row.update(value=round(s / n, 4), n_pairs=n)
+            fast = embed is hash_embed
+            key = _week_key(ws, model, P) if fast and we <= L.now else None
+            hit = _diversity_cache.get(key) if key else None
+            if hit is not None:
+                row.update(hit)
+            else:
+                # hash_embed 면 희소 벡터로 같은 값을 빨리 낸다(쌍 순서·더하는 순서 그대로). 다른 embed 는 예전 길
+                vecs = [(a, _hash_sparse(b)) for a, b in P] if fast else [(a, embed(b)) for a, b in P]
+                cos = _cos_sparse if fast else _cos
+                s, n = 0.0, 0
+                for i in range(len(vecs)):
+                    ai, vi = vecs[i]
+                    for j in range(i + 1, len(vecs)):
+                        if ai != vecs[j][0]:
+                            s += cos(vi, vecs[j][1])
+                            n += 1
+                got = {"value": round(s / n, 4), "n_pairs": n}
+                row.update(got)
+                if key:
+                    if len(_diversity_cache) >= DIVERSITY_CACHE_MAX:
+                        _diversity_cache.pop(next(iter(_diversity_cache), None), None)
+                    _diversity_cache[key] = got
         out_weeks.append(row)
     return {"weeks": out_weeks, "words": spread_words(L)}
 

@@ -200,6 +200,7 @@ API 응답과 공개 뷰가 같은 모양을 쓴다. 공개 뷰가 내는 칸은
 201  { "ok": true, "reaction": {reaction}, "notified": [{…, "why": "reaction"}] }
 ```
 - 자기 글·산출물에는 못 단다(403 `own_target`). 같은 대상에 같은 종류는 한 번(409 `duplicate_reaction`). 다른 종류는 따로 달 수 있다
+- `rebut` 은 까닭 `body`(1~500자)가 필수다. 없거나 공백뿐이면 400 `missing_field`(`fields: ["body"]`), 원장에 아무것도 안 남는다(2026-11-29, 인스트럭션 v25). 다른 종류는 `body` 선택
 - 지우기·고치기 문은 없다. 반응은 원장 행이다
 - `repro_ok`·`repro_fail` 을 직접 해 봤는지 서버는 모른다. 규칙 문서의 몫이다
 
