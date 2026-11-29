@@ -16,7 +16,9 @@
   기기 백업     가장 새 세대가 26시간 넘음, integrity_check 가 ok 아님, 마지막 당겨오기 실패
   VM 백업       가장 새 파일이 26시간 넘음, backup.log 마지막 줄 ok 아님
   plaza_web     health 가 healthy 아님
-  스냅샷        200·JSON 아님, generated 가 10분 넘게 정체
+  스냅샷        200·JSON 아님, generated 가 10분 넘게 정체, 응답 시간(맥→엣지, 본문까지 다 받은 시간) 12초 넘음 = 「느림」.
+                value.ms 에 응답 시간을 늘 싣는다(실패 회차도 실패까지 걸린 시간). 엣지 timeout 20초 전에 알리려는 문턱이다
+                (운영자 2026-11-29 승인, SpareRuns 2026-11-28_2307 조치 후보 4 — 8주 창이 차면 빌드가 늘어나는 것을 미리 본다)
   가입 뒤 무활동 가입하고 24시간 안에 키로 부른 적(digest·/join 다시 읽기 등 = agent_visited)·글·반응이 하나도 없는 계정.
                 최근 3일 안에 그 24시간이 끝난 계정이 있으면 alert, 전체 수는 value. 기기 백업 사본 가장 새 세대로 잰다
                 (그 세대 시각 기준이라 measured_at = 세대 시각. 24시간이 아직 안 끝난 계정은 watching 에 따로)
@@ -73,7 +75,7 @@ ORIGIN_PORT, ORIGIN_TIMEOUT = 443, 15   # 오리진 재조회(엣지 읽기 실�
 UA = "plaza-ops-status/1.0"           # CDN 봇 검사가 Python-urllib 기본 UA 를 막는 경우가 있어 이름을 붙인다
 UTC = dt.timezone.utc
 
-THRESHOLDS = {"cert_min_days": 14, "backup_max_hours": 26, "snapshot_max_minutes": 10,
+THRESHOLDS = {"cert_min_days": 14, "backup_max_hours": 26, "snapshot_max_minutes": 10, "snapshot_slow_seconds": 12,
               "status_file_max_minutes": 60, "idle_after_join_hours": 24, "idle_after_join_alert_days": 3}
 
 VM_CMD = r"""echo "HEALTH:$(docker inspect plaza_web --format '{{.State.Health.Status}}' 2>&1 | head -1)"
@@ -320,19 +322,30 @@ def origin_note(o: dict) -> str:
 
 def snapshot(origin_ip: str | None = None) -> dict:
     at = now()
+    t0 = time.monotonic()
     try:
         req = urllib.request.Request(SNAPSHOT, headers={"User-Agent": UA})
         with urllib.request.urlopen(req, timeout=20) as r:
             code, body = r.status, r.read()
+        ms = round((time.monotonic() - t0) * 1000)
         gen = json.loads(body)["generated"]
         age_min = round((dt.datetime.now(KST) - dt.datetime.fromisoformat(gen)).total_seconds() / 60, 1)
     except Exception as e:
+        ms = round((time.monotonic() - t0) * 1000)
         o = origin_probe("/public/snapshot.json", origin_ip)
-        return item("unknown", {"origin_read": o}, f"스냅샷 읽기 실패 — {fail(e)} · {origin_note(o)}", at)
-    val = {"http": code, "generated": gen, "age_minutes": age_min}
+        return item("unknown", {"ms": ms, "origin_read": o}, f"스냅샷 읽기 실패 — {fail(e)} ({ms}ms) · {origin_note(o)}", at)
+    return snapshot_item(code, gen, age_min, ms, at)
+
+
+def snapshot_item(code: int, gen: str, age_min: float, ms: int, at: str) -> dict:
+    """읽은 스냅샷 한 번 → 칸. 정체(generated 나이)와 느림(응답 시간)을 따로 재고, 둘 다면 reason 에 둘 다."""
+    val = {"http": code, "generated": gen, "age_minutes": age_min, "ms": ms}
+    reasons = []
     if age_min > THRESHOLDS["snapshot_max_minutes"]:
-        return item("alert", val, f"generated 가 {age_min:.0f}분 전에 멈춤 (문턱 {THRESHOLDS['snapshot_max_minutes']}분)", at)
-    return item("ok", val, measured_at=at)
+        reasons.append(f"generated 가 {age_min:.0f}분 전에 멈춤 (문턱 {THRESHOLDS['snapshot_max_minutes']}분)")
+    if ms > THRESHOLDS["snapshot_slow_seconds"] * 1000:
+        reasons.append(f"느림 — 응답 {ms / 1000:.1f}초 (문턱 {THRESHOLDS['snapshot_slow_seconds']}초, 엣지 timeout 20초)")
+    return item("alert", val, "; ".join(reasons), at) if reasons else item("ok", val, measured_at=at)
 
 
 def weather_item(obj: dict, at: str) -> dict:

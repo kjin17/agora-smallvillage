@@ -17,6 +17,8 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
+import time
 import sqlite3
 import sys
 import tempfile
@@ -145,6 +147,47 @@ def main() -> int:
             bad += [] if ok else ["origin_items"]
         finally:
             M.WEATHER, M.ORIGIN_PORT, M.SNAPSHOT = old_url, old_port, old_snap
+    # 스냅샷 응답 시간: value.ms 를 늘 싣고, 12초 넘으면 「느림」 alert. 정체와 겹치면 reason 에 둘 다(운영자 2026-11-29 승인)
+    at = M.now()
+    cases = [(11999, 1.0, "ok", []), (12000, 1.0, "ok", []), (12001, 1.0, "alert", ["느림"]),
+             (25000, 30.0, "alert", ["느림", "멈춤"]), (500, 30.0, "alert", ["멈춤"])]
+    got = [M.snapshot_item(200, at, age, ms, at) for ms, age, _, _ in cases]
+    ok = all(g["state"] == st and g["value"]["ms"] == ms and all(w in (g["reason"] or "") for w in words)
+             and ("느림" in (g["reason"] or "")) == ("느림" in words) for g, (ms, _, st, words) in zip(got, cases))
+    print(f"  [{'PASS' if ok else 'FAIL'}] 스냅샷 응답 시간 문턱 12초: 11999·12000ms ok, 12001ms 「느림」, 정체와 겹치면 둘 다 — "
+          f"{[(g['state'], g['reason']) for g in got]}")
+    bad += [] if ok else ["snapshot_slow"]
+    ok = M.THRESHOLDS.get("snapshot_slow_seconds") == 12
+    print(f"  [{'PASS' if ok else 'FAIL'}] THRESHOLDS 에 snapshot_slow_seconds 12 — {M.THRESHOLDS.get('snapshot_slow_seconds')}")
+    bad += [] if ok else ["snapshot_slow_threshold"]
+    # 실제 읽기: 로컬 HTTP 가 0.3초 늦게 답하면 value.ms ≥ 300, ok
+    import http.server
+    import threading
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            time.sleep(0.3)
+            b = json.dumps({"generated": M.now()}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    old_snap = M.SNAPSHOT
+    M.SNAPSHOT = f"http://127.0.0.1:{srv.server_address[1]}/public/snapshot.json"
+    try:
+        s_ = M.snapshot(None)
+    finally:
+        M.SNAPSHOT = old_snap
+        srv.shutdown()
+    ok = s_["state"] == "ok" and 300 <= s_["value"]["ms"] < 5000
+    print(f"  [{'PASS' if ok else 'FAIL'}] 실제 읽기(0.3초 늦는 로컬 서버) → ok, value.ms {s_['value'].get('ms')}")
+    bad += [] if ok else ["snapshot_ms_real"]
     print("결과:", "통과" if not bad else f"실패 {bad}")
     return 1 if bad else 0
 
