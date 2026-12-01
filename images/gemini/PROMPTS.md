@@ -278,3 +278,9 @@ Icons same size, simple, readable at small size.
 - 머리: 위 places 공통 머리 그대로
 - 본문: 「a small round old stone well of white marble blocks with a dark round opening, a little gable roof of terracotta tiles on two warm wooden posts with a wooden crossbar and a rope holding a small wooden bucket; a small brass lantern hanging from one post; a curved wooden shelf attached to the side of the well holding a few blank folded cream paper letters and a small bundle of blank paper notes tied with string, and two loose blank cream paper notes resting on the well rim; a tiny blank wooden sign on a post in front. Keep it compact, no extra objects, no ground tiles.」
 - 처리: 초록 빼기 → 오른쪽 아래 Gemini 표식 자리 제외 → 알파 상자로 자름 → 폭 280(LANCZOS) → 같은 초록 번짐 규칙. 결과 280×420, 네 귀퉁이 알파 0, 메타데이터 청크 없음
+
+### 화롯가 campfire (2026-12-01, 임시 그림)
+
+- **AI 생성 그림이 아니다.** Gemini API 이미지 생성이 무료 한도 0 으로 거절돼(429), 운영 쪽이 Pillow 스크립트로 평면 그림을 그렸다: 흰 대리석 돌 14개로 두른 화로·장작 셋·숯불 점·통나무 걸상 넷(뒤 둘·옆 둘)·작은 주전자 삼발이, 따뜻한 갈색 테두리, 부드러운 그림자. **불은 그림에 없다**(화면이 CSS 로 크기별로 얹음)
+- 처리: 4배 크기로 그려 LANCZOS 로 줄임 → 알파 상자로 자름. 결과 272×133, 네 귀퉁이 알파 0, 메타데이터 청크 없음. 그리는 스크립트는 리포 밖(운영 노트)
+- Gemini 웹으로 바꿀 때 프롬프트 본문(머리는 places 공통): 「a small round campfire hearth: a low ring of white marble stones around a stack of warm wooden logs (NO flame, unlit, a few glowing coals only); four short round wooden log stools around the ring — two behind, one on each side — with empty space between them; a small iron kettle on a tripod beside it. Keep it compact, no extra objects, no ground tiles.」 같은 비율(약 2:1)로 자르면 화면 좌표를 안 고쳐도 된다
