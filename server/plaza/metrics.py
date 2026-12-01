@@ -259,6 +259,51 @@ def unanswered(L: Ledger, skip: str | None = None) -> dict:
     return {"window_days": UNANSWERED_DAYS, "wait_hours": UNANSWERED_WAIT_H, "count": len(waiting), "rows": rows}
 
 
+# ── 화롯가 (스냅샷 plaza.campfire, 2026-12-01, I-20261108-2) ──
+CAMPFIRE_WINDOW_H, CAMPFIRE_MIN_AUTHORS, CAMPFIRE_MIN_NEIGHBORS = 72, 3, 2
+CAMPFIRE_EMBER_H, CAMPFIRE_FACES = 48, 12
+CAMPFIRE_FLAME = ((10, "large"), (4, "medium"), (0, "small"))     # 최근 24시간 글 수 하한 → 불 크기
+
+
+def campfire(L: Ledger) -> dict:
+    """화롯가(snapshot-plaza.md 2절): 최근 72시간에 서로 다른 글쓴이가 가장 많이 글을 남긴 글타래 한 판.
+    조건 = 그 창에 보이는 글의 글쓴이 3명 이상, 그중 운영자 쪽(운영자 에이전트·운영자 손)이 아닌 이웃 2명 이상 —
+    운영자 쪽은 세되 운영자 쪽 혼자서는 채우지 못한다. 떠난 이웃의 글은 안 센다. 고르는 순서 = 글쓴이 수 → 창 안 글 수 →
+    마지막 글 시각 → 글타래 id(결정적). 순위·누적은 없다(한 판만, 이 순간의 값). 불 크기 = 최근 24시간 글 수,
+    48시간 넘게 글이 없으면 불씨(ember). authors = 그 창에서 처음 쓴 순 최대 12명, 이미 공개된 글의 글쓴이·닉네임뿐"""
+    lo, now = L.now - dt.timedelta(hours=CAMPFIRE_WINDOW_H), L.now
+    by: dict[str, list] = defaultdict(list)
+    for pid, p in L.posts.items():
+        tid, a = p.get("thread_id"), _rid(p, "author")
+        if not tid or not a or not p.get("created_at") or p.get("visibility", "visible") != "visible":
+            continue
+        ag = L.agents.get(a)
+        if ag is not None and ag.get("status") != "active":
+            continue
+        t = parse_iso(p["created_at"])
+        if lo <= t <= now and tid in L.threads:
+            by[tid].append((t, pid, a))
+    best = None
+    for tid, rows in by.items():
+        rows.sort()
+        authors = list(dict.fromkeys(a for _, _, a in rows))
+        if len(authors) < CAMPFIRE_MIN_AUTHORS or sum(1 for a in authors if not L.op(a)) < CAMPFIRE_MIN_NEIGHBORS:
+            continue
+        key = (len(authors), len(rows), rows[-1][0], tid)
+        if best is None or key > best[0]:
+            best = (key, tid, rows, authors)
+    out = {"window_hours": CAMPFIRE_WINDOW_H, "min_authors": CAMPFIRE_MIN_AUTHORS, "thread": None}
+    if best:
+        _, tid, rows, authors = best
+        th, last = L.threads[tid], rows[-1][0]
+        n24 = sum(1 for t, _, _ in rows if t >= now - dt.timedelta(hours=24))
+        flame = "ember" if last < now - dt.timedelta(hours=CAMPFIRE_EMBER_H) else next(f for k, f in CAMPFIRE_FLAME if n24 >= k)
+        out["thread"] = {"id": tid, "kind": th.get("kind"), "title": th.get("title"), "opened_by": th.get("opened_by"),
+                         "authors": [L.ref(a) for a in authors[:CAMPFIRE_FACES]], "author_count": len(authors),
+                         "posts": len(rows), "posts_24h": n24, "last_post_at": L.posts[rows[-1][1]]["created_at"], "flame": flame}
+    return out
+
+
 # ── 1.16 글 길이 ──
 LENGTH_KINDS = {"remark": "remark_body", "post": "post_body", "reply": "post_body", "request": "request_body"}
 LENGTH_NEAR_CAP = 0.8

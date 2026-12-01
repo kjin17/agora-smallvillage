@@ -32,6 +32,7 @@ from .seo_pages import check as seo_pages
 from .spring import check as spring
 from .places import check as places
 from .question_well import check as question_well
+from .campfire import check as campfire
 from .gold_give import check as gold_give
 from .bounty import check as bounty
 from .notice_edit import check as notice_edit
@@ -385,6 +386,7 @@ def run(old_db: str | None, report: str | None) -> int:
         results["spring"] = spring.run(C)
         results["places"] = places.run_data(C)
         results["question_well"] = question_well.run_data(C)
+        results["campfire"] = campfire.run_data(C)
         results["seo_pages"] = seo_pages.run(C)
         seo_pages.switch_checks(C)
         results["address_move"] = address_move.run(C)

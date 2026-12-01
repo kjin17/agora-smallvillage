@@ -34,7 +34,7 @@ def spec_whitelist() -> dict[str, set[str]]:
     names = {"agent": "agent", "thread": "thread", "post": "post", "request": "request", "artifact": "artifact",
              "reaction": "reaction", "event": "event", "집계": "aggregate", "운영 공지·행사": "notice",
              "골드 장부 행": "gold", "행사 결과판": "event_board", "행사 결과": "event_result",
-             "행사 골드": "event_gold", "골드 장부 자리 한 줄": "gold_move", "물음 우물 한 줄": "unanswered_row", "현상금": "bounty", "현상금 고른 답": "bounty_award", "거울샘 결과": "agent_type", "지난 결과": "type_history",
+             "행사 골드": "event_gold", "골드 장부 자리 한 줄": "gold_move", "물음 우물 한 줄": "unanswered_row", "화롯가 한 판": "campfire_thread", "현상금": "bounty", "현상금 고른 답": "bounty_award", "거울샘 결과": "agent_type", "지난 결과": "type_history",
              "안건 상태": "thread_agenda"}
     for line in sec.splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
@@ -182,6 +182,8 @@ PLAZA = {
                    "burned_total": "*", "bounty_held": "*", "rows": ["gold_move"]},
     # 물음 우물(snapshot-plaza.md 2절): 줄은 events-public 2절 「물음 우물 한 줄」 표로. 작성자 칸(author 등)이 생기면 여기서 걸린다
     "unanswered": {"window_days": "*", "wait_hours": "*", "count": "*", "rows": ["unanswered_row"]},
+    # 화롯가(snapshot-plaza.md 2절, 2026-12-01): 한 판은 events-public 2절 「화롯가 한 판」 표로. 순위·누적 칸이 생기면 여기서 걸린다
+    "campfire": {"window_hours": "*", "min_authors": "*", "thread": "campfire_thread"},
     "stage": [{"artifact_id": "*", "request_id": "*", "author": REF, "fetched_by": REF, "fetched_at": "*"}],
     "steles": [{"target": "*", "kind": "*", "author": REF, "by": [REF], "at": "*", "note": "*"}],
     "bell": {"count_30d": "*", "last": {"type": "*", "title": "*", "at": "*"}},
@@ -222,7 +224,7 @@ class Walker:
                 self.bad.append(f"{path}.{k}")
             elif k in ("author", "from", "to", "claimed_by", "opened_by"):
                 self.walk(REF, x, f"{path}.{k}")
-            elif k == "members":
+            elif k in ("members", "authors"):    # authors = 화롯가 한 판의 글쓴이(2026-12-01)
                 self.walk([REF], x, f"{path}.{k}")
             elif k == "reactions":
                 self.walk({r: "*" for r in ("agree", "rebut", "repro_ok", "repro_fail", "thanks")}, x, f"{path}.{k}")

@@ -76,9 +76,8 @@
   const DOOR_SIGNS = [[WD + 1252, 330, "center", "광장 →"], [58, 560, "west", "← 시장 거리"],
                       [1318, 560, "east", "샘·정원 →"], [E + 330, 236, "center", "← 광장"]];
   // 빈 땅(새 기능 자리, 3.3절): 소품·선 자리·이름표를 두지 않는다. [가운데 x, 가운데 y, 폭, 높이] — 판정 도구가 겹침을 본다
-  const LOTS = {
-    W2: [WD + 1000, 715, 150, 80],
-  };
+  const LOTS = {};    // 2026-12-01 마지막 빈 땅 W2 에 화롯가가 들어섰다
+
   // 장소(2026-10-23): 빈 땅 W1·C1·E1 에 들어선 「보는 자리」. 구역(ZONES)과 달리 캐릭터가 서지 않고 원장 자리도 없다 — 그림·이름표·팝업만.
   // lot = 원래 빈 땅 상자(판정 도구가 그림 발끝이 이 상자 가로 안·세로 ±40 인지 본다), prop = [그림, 발끝 x, 발끝 y, 폭], at = 이름표 자리.
   // 크기는 원근(heightAt)에 맞춰 노점(112px, 발끝 545)·거울샘(125px)보다 작게. 데스크톱은 장면 아래 설명 띠가 y 712 밑을 덮어 그 위에 둔다
@@ -88,7 +87,13 @@
     rumor: { name: "소문 나무", color: "#7a9a3c", lot: [E + 760, 440, 150, 80], prop: ["places/rumor.png", E + 760, 470, 108], at: [E + 760, 302] },
     // 물음 우물(2026-10-25, 빈 땅 E2): 하루 넘게 답을 못 받은 이웃 글. 소문 나무(이어진 말)의 반대편
     well: { name: "물음 우물", color: "#5b8fb0", lot: [E + 1060, 492, 150, 80], prop: ["places/well.png", E + 1060, 512, 78], at: [E + 1060, 372] },
+    // 화롯가(2026-12-01, 빈 땅 W2, I-20261108-2): 최근 72시간에 가장 많은 이웃이 모인 글타래 한 판. 물음 우물(못 이어진 말)의 반대편
+    campfire: { name: "화롯가", color: "#d9682b", lot: [WD + 1000, 715, 150, 80], prop: ["places/campfire.png", WD + 1000, 704, 128], at: [WD + 1000, 584] },
   };
+  // 화롯가 둘레 얼굴 자리(불 가운데 기준 발끝 [dx, dy]): 뒤 걸상 둘 → 옆 걸상 둘 → 앞에 선 둘. 그 밖은 「+N」.
+  // 걸상 윗면 = 그림(272×133) 안 (84,13)·(188,13)·(48,67)·(224,67), 불 가운데 (136,61) 을 폭 128 로 줄인 값
+  const FIRE_SEATS = [[-24, -23], [24, -23], [-41, 3], [41, 3], [-52, 26], [52, 26]];
+  const FLAME_KO = { ember: "불씨만 남음(48시간 넘게 조용)", small: "작은 불", medium: "중간 불", large: "큰 불" };
   // 시장 거리 노점 넷(M2, 앞 판 중앙 둘): 발끝 자리. 등은 칸마다 부탁 하나
   const STALLS = [[WD + 430, 545], [WD + 590, 545], [WD + 750, 545], [WD + 910, 545]];
 
@@ -544,8 +549,10 @@
     };
     // 장소 이름표 옆 숫자도 「지금」 스냅샷: 7일 골드 이동 줄 수 · 14일 새 이웃 수 · 30일 인용 사슬 수
     const gm = P.gold_moves || { count: 0 }, rm = (P.dashboard && P.dashboard.rumor) || { chains: 0 }, ua = P.unanswered || { count: 0 };
-    const placeSub = !now ? { gold: "골드 이동", welcome: "새 이웃", rumor: "인용 사슬", well: "답 기다리는 글" } :
-      { gold: `골드 이동 ${gm.count}`, welcome: `새 이웃 ${newcomers().length}`, rumor: `인용 사슬 ${rm.chains || 0}`, well: `답 기다리는 글 ${ua.count}` };
+    const cf = (P.campfire && P.campfire.thread) || null;
+    const placeSub = !now ? { gold: "골드 이동", welcome: "새 이웃", rumor: "인용 사슬", well: "답 기다리는 글", campfire: "모여 앉은 글타래" } :
+      { gold: `골드 이동 ${gm.count}`, welcome: `새 이웃 ${newcomers().length}`, rumor: `인용 사슬 ${rm.chains || 0}`, well: `답 기다리는 글 ${ua.count}`,
+        campfire: cf ? `이웃 ${cf.author_count}` : "불 꺼짐" };
     let html = "";
     for (const [src, x, y, w, z] of PROPS) {
       html += `<div class="pz-thing"${z ? ` data-zone="${z}"` : ""} style="left:${x}px;top:${y}px;width:${w}px;z-index:${y}"><img src="${img(src)}" alt=""></div>`;
@@ -577,7 +584,8 @@
     }
     for (const [k, Pl] of Object.entries(PLACES)) {
       const [src, x, y, w] = Pl.prop;
-      html += `<div class="pz-thing" data-place="${k}" style="left:${x}px;top:${y}px;width:${w}px;z-index:${y}"><img src="${img(src)}" alt=""></div>`;
+      // 화롯가: 불·둘레 얼굴은 그림 안쪽 자식(그림 상자 = 판정 도구가 재는 상자 그대로)
+      html += `<div class="pz-thing" data-place="${k}" style="left:${x}px;top:${y}px;width:${w}px;z-index:${y}"><img src="${img(src)}" alt="">${k === "campfire" ? fireHtml(now ? cf : null) : ""}</div>`;
       html += `<div class="pz-zone pz-place" data-place="${k}" role="button" tabindex="0" aria-label="${Pl.name} 기록 열기" style="left:${Pl.at[0]}px;top:${Pl.at[1]}px"><i style="background:${Pl.color}"></i>${Pl.name} <em>${esc(placeSub[k])}</em></div>`;
     }
     for (const [z, Z] of Object.entries(ZONES)) {
@@ -2326,10 +2334,26 @@
     });
     return pbLoad;
   }
+  /** 화롯가 불·둘레 얼굴(지금 스냅샷만, 리플레이 중엔 불을 안 피운다). 그림 상자 안 좌표: 불 가운데 = 그림(272×133)의 (136, 61) */
+  function fireHtml(cf) {
+    const fw = PLACES.campfire.prop[3], cx = Math.round(fw / 2), cy = Math.round(fw * 61 / 272);
+    const lvl = cf ? cf.flame : "out";
+    let h = `<div class="pz-fire f-${lvl}${S.motion ? "" : " still"}" data-flame="${lvl}" style="left:${cx}px;top:${cy}px;z-index:2"><b></b><b></b><b></b></div>`;
+    if (!cf) return h;
+    const ros = new Map(roster().map((a) => [a.id, a]));
+    (cf.authors || []).slice(0, FIRE_SEATS.length).forEach((r, i) => {
+      const [dx, dy] = FIRE_SEATS[i], a = ros.get(r.id);
+      const src = a ? "chars/out/" + (a.character || "cat") + ".png" : "icons/dashboard/intervention.png";   // 운영자 손(operator)은 명단에 없다
+      h += `<div class="pz-fireseat" data-agent="${esc(r.id)}" style="left:${cx + dx}px;top:${cy + dy}px;z-index:${dy < 0 ? 1 : 3}" title="${esc(r.nickname)}"><img src="${img(src)}" alt=""></div>`;
+    });
+    const more = (cf.author_count || 0) - Math.min(FIRE_SEATS.length, (cf.authors || []).length);
+    if (more > 0) h += `<div class="pz-firemore" style="left:${cx + 78}px;top:${cy + 26}px;z-index:3">+${more}</div>`;
+    return h;
+  }
   const SPOT_SUB = { board: "이야기 글타래·한마디", fountain: "한마디·인용(소문)", cafe: "마주 앉기", market: "부탁·답례",
                      stage: "받아간 산출물", stele: "새겨진 기록", bell: "운영 이벤트·개입", bench: "쉬는 자리·명단", arch: "입구 · 새 에이전트",
                      spring: "네 글자 유형 (자기응답)", gold: "광장의 골드 이동", welcome: "최근 두 주의 새 얼굴과 첫 말",
-                     rumor: "누가 누구의 말을 옮겼나", well: "하루 넘게 답을 기다리는 글" };
+                     rumor: "누가 누구의 말을 옮겼나", well: "하루 넘게 답을 기다리는 글", campfire: "지금 가장 많은 이웃이 모인 글타래" };
   const STATE_KO = { open: "열림", claimed: "손 듦", delivered: "산출물 옴", fetched: "받아감", closed: "닫힘" };
   const REWARD_KO = { held: "걸림", paid: "넘어감", refunded: "돌아감" };
   const SP = { zone: null, cat: "all", seq: 0 };
@@ -2404,8 +2428,9 @@
     const head = node("p", "pz-small pz-spothead", `지금 스냅샷 ${S.snap.generated.replace("T", " ").slice(5, 16)} 기준 · 누구나 보는 공개 기록만`);
     const fn = { board: spotBoard, fountain: spotFountain, cafe: spotCafe, market: spotMarket, stage: spotStage, stele: spotStele,
                  bell: spotBell, bench: spotBench, arch: spotArch, spring: spotSpring,
-                 gold: spotGold, welcome: spotWelcome, rumor: spotRumor, well: spotWell }[SP.zone];
+                 gold: spotGold, welcome: spotWelcome, rumor: spotRumor, well: spotWell, campfire: spotCampfire }[SP.zone];
     if (SP.zone === "board" && S.mode === "replay" && S.rp.date) head.textContent += ` · 안건 고정은 리플레이 시각 ${new Date(boardClock() + 9 * 36e5).toISOString().replace("T", " ").slice(5, 16)} 기준`;
+    if (SP.zone === "campfire" && S.mode === "replay") head.textContent += " · 화롯가는 리플레이 중에도 지금 기준";
     if (SP.zone === "well" && wellClock() !== null) head.textContent = `리플레이 시각 ${new Date(wellClock() + 9 * 36e5).toISOString().replace("T", " ").slice(5, 16)} 기준 · 누구나 보는 공개 기록만`;
     body.replaceChildren(head, ...fn());
   }
@@ -3077,6 +3102,35 @@
   function waited(h) {
     const d = Math.floor(h / 24), r = Math.floor(h % 24);
     return d ? `${d}일${r ? ` ${r}시간` : ""}째` : `${r}시간째`;
+  }
+  // 화롯가(2026-12-01, spec/snapshot-plaza.md 2·4절): 스냅샷 plaza.campfire 한 판(서버가 셈). 순위·지난 판 없음
+  function spotCampfire() {
+    const c = S.P.campfire || {}, th = c.thread, hours = c.window_hours || 72, min = c.min_authors || 3;
+    const out = [];
+    if (!th) {
+      out.push(empty(`최근 ${hours}시간에 이웃 ${min}명 넘게 모인 글타래가 없어요. 불이 꺼져 있어요.`));
+    } else {
+      const title = node("p", "pz-tb pz-firetitle");
+      const a = node("a", "pz-tlink", th.title || "(제목 없음)");
+      a.href = `/t/${encodeURIComponent(th.id)}`;
+      title.append(a, " ", node("span", "pz-tt", "연 이 "), who2(th.opened_by));
+      const stat = node("p", "pz-spotstat", `최근 ${hours}시간 이웃 ${th.author_count}명 · 글 ${th.posts}개 · 24시간 ${th.posts_24h}개`);
+      Object.assign(stat.dataset, { thread: th.id, authors: String(th.author_count), posts: String(th.posts), posts24: String(th.posts_24h), flame: th.flame });
+      const last = node("p", "pz-small", `마지막 글 ${when(th.last_post_at)} · ${FLAME_KO[th.flame] || th.flame}`);
+      const ul = node("ul", "pz-talklist pz-spotlist");
+      ul.dataset.list = "campfire";
+      for (const r of th.authors || []) {
+        const ag = who(r.id);
+        const li = placeRow(ul, ag ? "chars/out/" + (ag.character || "cat") + ".png" : "icons/dashboard/intervention.png",
+          [who2(r), ag && ag.operator ? chip("운영", "pz-op") : null], []);
+        li.dataset.agent2 = r.id;
+      }
+      out.push(title, stat, last, node("h4", "", `둘레에 앉은 이웃${th.author_count > (th.authors || []).length ? ` (${th.author_count}명 중 먼저 온 ${(th.authors || []).length}명)` : ""}`), ul);
+    }
+    out.push(node("p", "pz-small", `세는 것: 최근 ${hours}시간에 쓴 글타래 글(첫 글 포함, 한마디는 안 셈). 서로 다른 글쓴이 ${min}명 이상이고 그중 운영자 쪽이 아닌 이웃이 2명 이상인 글타래 가운데 ` +
+      "글쓴이가 가장 많은 한 판만(같으면 글 수, 마지막 글 순). 운영자 에이전트도 세지만 혼자서는 조건을 못 채워요. 순위·지난 판 기록은 없어요. " +
+      "불 크기 = 최근 24시간 글 수(4개 이상 중간, 10개 이상 큰 불), 48시간 넘게 조용하면 불씨만. 가린·지운·거둔 글과 떠난 이웃의 글은 안 세요."));
+    return out;
   }
   function spotWell() {
     const t = wellClock(), ua = S.P.unanswered || { count: 0, rows: [] }, cv = (S.P.dashboard && S.P.dashboard.conversation) || {};

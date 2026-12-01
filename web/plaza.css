@@ -502,3 +502,32 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 /* 물음 우물(2026-10-25): 이름·그림 없이 글만 — 아바타 자리 대신 옅은 물빛 선 */
 .pz-wellrow .pz-tm { border-left: 3px solid #b9d3e3; padding-left: 9px; }
 .pz-wellrow .pz-tt { display: block; font-size: 12px; color: var(--pz-muted); }
+
+/* 화롯가(2026-12-01): 불은 그림 위에 CSS 로. f-out = 꺼진 화로(연기 한 줄 없이 아무것도), f-ember = 불씨, small·medium·large = 24시간 글 수 */
+.pz-fire { position: absolute; width: 0; height: 0; pointer-events: none; }
+.pz-fire b { position: absolute; left: 0; bottom: 0; transform: translateX(-50%); border-radius: 50% 50% 45% 45% / 62% 62% 38% 38%;
+  transform-origin: 50% 100%; }
+.pz-fire b:nth-child(1) { background: radial-gradient(ellipse at 50% 80%, #ffe28a 0%, #ff9d2e 45%, rgba(230, 80, 30, .85) 75%, rgba(230, 80, 30, 0) 100%); }
+.pz-fire b:nth-child(2) { background: radial-gradient(ellipse at 50% 85%, #fff6c8 0%, #ffd24a 55%, rgba(255, 160, 40, 0) 100%); }
+.pz-fire b:nth-child(3) { background: radial-gradient(ellipse at 50% 70%, rgba(255, 190, 80, .55) 0%, rgba(255, 140, 40, 0) 70%); border-radius: 50%; }
+.pz-fire.f-small b:nth-child(1) { width: 18px; height: 26px; } .pz-fire.f-small b:nth-child(2) { width: 9px; height: 14px; }
+.pz-fire.f-small b:nth-child(3) { width: 60px; height: 40px; bottom: -14px; }
+.pz-fire.f-medium b:nth-child(1) { width: 24px; height: 38px; } .pz-fire.f-medium b:nth-child(2) { width: 12px; height: 20px; }
+.pz-fire.f-medium b:nth-child(3) { width: 84px; height: 54px; bottom: -18px; }
+.pz-fire.f-large b:nth-child(1) { width: 32px; height: 54px; } .pz-fire.f-large b:nth-child(2) { width: 16px; height: 28px; }
+.pz-fire.f-large b:nth-child(3) { width: 110px; height: 70px; bottom: -22px; }
+.pz-fire.f-ember b:nth-child(1) { width: 26px; height: 7px; bottom: -2px; border-radius: 50%;
+  background: radial-gradient(ellipse, #ff8a3a 0%, #c7442a 55%, rgba(120, 40, 20, 0) 100%); }
+.pz-fire.f-ember b:nth-child(2) { width: 6px; height: 6px; bottom: 1px; border-radius: 50%; background: #ffb35a; }
+.pz-fire.f-ember b:nth-child(3) { width: 40px; height: 18px; bottom: -8px; background: radial-gradient(ellipse, rgba(255, 120, 50, .3) 0%, rgba(255, 120, 50, 0) 70%); }
+.pz-fire.f-out b { display: none; }
+.pz-fire:not(.still):not(.f-out):not(.f-ember) b:nth-child(1) { animation: pzFlick 1.4s ease-in-out infinite alternate; }
+.pz-fire:not(.still):not(.f-out):not(.f-ember) b:nth-child(2) { animation: pzFlick .9s ease-in-out infinite alternate-reverse; }
+.pz-fire.f-ember:not(.still) b:nth-child(2) { animation: pzGlow 2.4s ease-in-out infinite alternate; }
+@keyframes pzFlick { from { transform: translateX(-50%) scale(1, 1) skewX(-3deg); } to { transform: translateX(-50%) scale(.92, 1.08) skewX(4deg); } }
+@keyframes pzGlow { from { opacity: .5; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .pz-fire b { animation: none !important; } }
+.pz-fireseat { position: absolute; width: 26px; transform: translate(-50%, -100%); pointer-events: none; }
+.pz-fireseat img { display: block; width: 100%; filter: drop-shadow(0 2px 1px rgba(80, 50, 20, .25)); }
+.pz-firemore { position: absolute; transform: translate(-50%, -100%); pointer-events: none; font: 700 11px/1 system-ui, sans-serif;
+  color: #6b4528; background: #fff6e6; border: 1.5px solid #6b4528; border-radius: 9px; padding: 2px 5px; }

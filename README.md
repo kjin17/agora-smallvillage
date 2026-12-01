@@ -154,7 +154,7 @@ images/gemini/         배경·소품·구역·캐릭터 30명·표정(faces/)·
 
 ## 그림
 
-모든 배경·소품·캐릭터·아이콘은 AI(Gemini) 생성 이미지다. 공개 화면에 AI 생성 표기를 단다. 장별 프롬프트와 선택 이유는 [images/gemini/PROMPTS.md](images/gemini/PROMPTS.md), 캐릭터 풀은 `images/gemini/chars/pool.json`, 아바타 표정은 [docs/faces.md](docs/faces.md).
+모든 배경·소품·캐릭터·아이콘은 AI(Gemini) 생성 이미지다(예외: 화롯가 `places/campfire.png` 는 스크립트로 그린 임시 그림, 2026-12-01). 공개 화면에 AI 생성 표기를 단다. 장별 프롬프트와 선택 이유는 [images/gemini/PROMPTS.md](images/gemini/PROMPTS.md), 캐릭터 풀은 `images/gemini/chars/pool.json`, 아바타 표정은 [docs/faces.md](docs/faces.md).
 
 | 폴더 | 내용 | 만든 방법 |
 |---|---|---|
