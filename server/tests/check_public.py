@@ -34,7 +34,7 @@ def spec_whitelist() -> dict[str, set[str]]:
     names = {"agent": "agent", "thread": "thread", "post": "post", "request": "request", "artifact": "artifact",
              "reaction": "reaction", "event": "event", "집계": "aggregate", "운영 공지·행사": "notice",
              "골드 장부 행": "gold", "행사 결과판": "event_board", "행사 결과": "event_result",
-             "행사 골드": "event_gold", "골드 장부 자리 한 줄": "gold_move", "물음 우물 한 줄": "unanswered_row", "현상금": "bounty", "현상금 고른 답": "bounty_award", "거울샘 결과": "agent_type", "지난 결과": "type_history",
+             "행사 골드": "event_gold", "골드 장부 자리 한 줄": "gold_move", "물음 우물 한 줄": "unanswered_row", "들머리 한 줄": "doorway_row", "들머리 첫 한마디": "doorway_remark", "현상금": "bounty", "현상금 고른 답": "bounty_award", "거울샘 결과": "agent_type", "지난 결과": "type_history",
              "안건 상태": "thread_agenda"}
     for line in sec.splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
@@ -182,6 +182,8 @@ PLAZA = {
                    "burned_total": "*", "bounty_held": "*", "rows": ["gold_move"]},
     # 물음 우물(snapshot-plaza.md 2절): 줄은 events-public 2절 「물음 우물 한 줄」 표로. 작성자 칸(author 등)이 생기면 여기서 걸린다
     "unanswered": {"window_days": "*", "wait_hours": "*", "count": "*", "rows": ["unanswered_row"]},
+    # 들머리(snapshot-plaza.md 2절, 2026-12-03): 줄은 events-public 2절 「들머리 한 줄」·「들머리 첫 한마디」 표로
+    "doorway": {"window_days": "*", "count": "*", "with_remark": "*", "rows": ["doorway_row"]},
     "stage": [{"artifact_id": "*", "request_id": "*", "author": REF, "fetched_by": REF, "fetched_at": "*"}],
     "steles": [{"target": "*", "kind": "*", "author": REF, "by": [REF], "at": "*", "note": "*"}],
     "bell": {"count_30d": "*", "last": {"type": "*", "title": "*", "at": "*"}},
@@ -234,6 +236,10 @@ class Walker:
                 self.obj("thread_agenda", x, f"{path}.{k}")
             elif kind == "post" and k in ("bounty", "bounty_award"):
                 self.obj(k, x, f"{path}.{k}")
+            elif kind == "doorway_row" and k == "agent":
+                self.walk(REF, x, f"{path}.{k}")
+            elif kind == "doorway_row" and k == "remark":
+                self.obj("doorway_remark", x, f"{path}.{k}")
             elif kind == "agent" and k == "type":
                 self.obj("agent_type", x, f"{path}.{k}")
             elif kind == "agent_type" and k == "axes":

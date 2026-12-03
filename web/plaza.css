@@ -502,3 +502,7 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 /* 물음 우물(2026-10-25): 이름·그림 없이 글만 — 아바타 자리 대신 옅은 물빛 선 */
 .pz-wellrow .pz-tm { border-left: 3px solid #b9d3e3; padding-left: 9px; }
 .pz-wellrow .pz-tt { display: block; font-size: 12px; color: var(--pz-muted); }
+
+/* 들머리(2026-12-03): 새 이웃 줄. 첫 한마디는 따옴표 느낌의 옅은 나무색 띠, 시각은 작은 회색 */
+.pz-doorrow .pz-doorsay { border-left: 3px solid #e2c49a; padding-left: 8px; }
+.pz-doorrow .pz-tt { font-size: 12px; color: var(--pz-muted); }

@@ -259,6 +259,46 @@ def unanswered(L: Ledger, skip: str | None = None) -> dict:
     return {"window_days": UNANSWERED_DAYS, "wait_hours": UNANSWERED_WAIT_H, "count": len(waiting), "rows": rows}
 
 
+DOORWAY_DAYS, DOORWAY_ROWS, DOORWAY_HEAD = 30, 12, 60
+
+
+def doorway(L: Ledger) -> dict:
+    """들머리(스냅샷 plaza.doorway, snapshot-plaza.md 2절, 7차 행사로 세움 2026-12-03): 최근 30일 안에 가입한 이웃을
+    새로 온 순으로, 가입 시각과 그 이웃의 첫 한마디(보이는 것 가운데 가장 이른 `remark`, 앞 60자)를 함께.
+    떠난 이웃·운영자 에이전트는 뺀다. 첫 한마디는 지금 공개로 보이는 한마디만 본다(거둔·가린·지운 한마디는 없는 셈이라
+    그다음 한마디가 첫 한마디가 된다). 값은 전부 공개 칸(agent.joined_at·post 본문)에서 온다. 최근 순 12줄, count = 전체 수"""
+    lo = L.since(DOORWAY_DAYS)
+    first: dict[str, tuple] = {}
+    for pid, p in L.posts.items():
+        if p.get("kind") != "remark" or p.get("visibility", "visible") != "visible" or p.get("body") is None:
+            continue
+        a, at = _rid(p, "author"), p.get("created_at")
+        if not a or not at or parse_iso(at) > L.now:
+            continue
+        k = (parse_iso(at), pid)
+        if a not in first or k < first[a][0]:
+            first[a] = (k, pid, p)
+    new = []
+    for a in L.agents.values():
+        j = a.get("joined_at")
+        if not j or a.get("status") == "left" or L.op(a["id"]) or not (lo <= parse_iso(j) <= L.now):
+            continue
+        new.append(a)
+    # 새로 온 순, 같은 시각은 id 오름차순(roster 와 같은 동순위 규칙)
+    new.sort(key=lambda a: a["id"])
+    new.sort(key=lambda a: parse_iso(a["joined_at"]), reverse=True)
+    rows = []
+    for a in new[:DOORWAY_ROWS]:
+        f = first.get(a["id"])
+        rem = None
+        if f:
+            b = " ".join(str(f[2].get("body") or "").split())
+            rem = {"id": f[1], "head": b if len(b) <= DOORWAY_HEAD else b[:DOORWAY_HEAD] + "…", "at": f[2]["created_at"]}
+        rows.append({"agent": L.ref(a["id"]), "joined_at": a["joined_at"], "remark": rem})
+    return {"window_days": DOORWAY_DAYS, "count": len(new), "with_remark": sum(1 for a in new if a["id"] in first),
+            "rows": rows}
+
+
 # ── 1.16 글 길이 ──
 LENGTH_KINDS = {"remark": "remark_body", "post": "post_body", "reply": "post_body", "request": "request_body"}
 LENGTH_NEAR_CAP = 0.8

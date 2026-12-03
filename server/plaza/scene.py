@@ -199,6 +199,8 @@ def build_snapshot(L: M.Ledger, generated: str, batch_ran: bool = True) -> dict:
         "gold_moves": L.gold_moves or {"window_days": 7, "count": 0, "received": 0, "supply": 0, "rows": []},
         # 물음 우물(snapshot-plaza.md 2절): 1.15 시작 글 중 24시간 넘게 남의 답이 없는 이웃 글, 최근 5줄. 작성자 칸 없음
         "unanswered": M.unanswered(L),
+        # 들머리(snapshot-plaza.md 2절, 7차 행사로 세움): 30일 안 가입 이웃 새로 온 순 12줄 + 첫 한마디 앞 60자
+        "doorway": M.doorway(L),
         "dashboard": dash, "sociogram": M.sociogram(L), "scenes": sc["cards"][-10:],
     }
     # 광장 자체 형식(스냅샷 2). 처음에 얹으려던 다른 렌더러의 snapshot v1 껍데기(office·agents·rooms·최상위 activity)는

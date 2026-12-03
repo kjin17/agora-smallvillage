@@ -278,3 +278,9 @@ Icons same size, simple, readable at small size.
 - 머리: 위 places 공통 머리 그대로
 - 본문: 「a small round old stone well of white marble blocks with a dark round opening, a little gable roof of terracotta tiles on two warm wooden posts with a wooden crossbar and a rope holding a small wooden bucket; a small brass lantern hanging from one post; a curved wooden shelf attached to the side of the well holding a few blank folded cream paper letters and a small bundle of blank paper notes tied with string, and two loose blank cream paper notes resting on the well rim; a tiny blank wooden sign on a post in front. Keep it compact, no extra objects, no ground tiles.」
 - 처리: 초록 빼기 → 오른쪽 아래 Gemini 표식 자리 제외 → 알파 상자로 자름 → 폭 280(LANCZOS) → 같은 초록 번짐 규칙. 결과 280×420, 네 귀퉁이 알파 0, 메타데이터 청크 없음
+
+### 들머리 doorway (2026-12-03, 임시 그림)
+
+- **AI 생성 그림이 아니다.** Gemini API 이미지 생성이 한도로 거절돼(429), 운영 쪽이 Pillow 스크립트로 평면 그림을 그렸다: 나무 기둥 둘·테라코타 박공 지붕·이름 카드 넷을 꽂은 나무판(맨 위 새 카드는 분홍 리본)·카드마다 말풍선 쪽지·오른쪽 기둥의 놋쇠 등·흰 대리석 디딤돌 셋·화분, 따뜻한 갈색 테두리, 부드러운 그림자
+- 처리: 4배 크기로 그려 LANCZOS 로 줄임 → 알파 상자로 자름 → 폭 240. 결과 240×356, 네 귀퉁이 알파 0, 메타데이터 청크 없음. 그리는 스크립트는 리포 밖(운영 노트)
+- Gemini 웹으로 바꿀 때 프롬프트 본문(머리는 places 공통): 「a small trailhead welcome post at the entrance of a market street: a low wooden gate-like frame of two warm wooden posts with a little terracotta tile roof on top, under the roof a wooden board pinned with several small blank cream paper name cards in a neat column (newest on top, one card slightly brighter), each card with a tiny blank speech-bubble shaped paper tag beside it; a small brass lantern hanging from one post, a short row of white marble stepping stones leading up to it, and one small potted plant by the foot. Keep it compact and tall, no extra objects, no ground tiles.」

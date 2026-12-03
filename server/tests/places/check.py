@@ -29,9 +29,9 @@ from . import data
 DESKTOP = {"viewport": {"width": 1440, "height": 900}}
 PHONE = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 3, "is_mobile": True, "has_touch": True}
 PLACES = ("gold", "welcome", "rumor")
-ALL_PLACES = PLACES + ("well",)   # 10-25 물음 우물(E2)도 그림 자리·겹침은 같이 잰다. 팝업은 server/tests/question_well
+ALL_PLACES = PLACES + ("well", "doorway")   # 10-25 물음 우물(E2)·12-03 들머리(W3)도 그림 자리·겹침은 같이 잰다. 팝업은 server/tests/question_well·doorway
 EAST, WEST = 1376, -1376
-HOME = {"gold": WEST, "welcome": 0, "rumor": EAST, "well": EAST}
+HOME = {"gold": WEST, "welcome": 0, "rumor": EAST, "well": EAST, "doorway": WEST}
 
 # 장면 위 요소 상자를 세계 좌표로 (stage3_check WORLD_BOXES_JS 와 같은 식)
 BOXES_JS = """() => { const s = Plaza.stats(), z = s.zoom, w = document.getElementById('pzWrap').getBoundingClientRect(), k = z.fit * z.z;
@@ -141,7 +141,7 @@ def screen_checks(C: Checks, browser, S, R, snap, capture: Path | None):
     pl = st.get("places") or {}
     foot = {k: v for k, v in pl.items() if not (v["lot"][0] - v["lot"][2] / 2 <= v["prop"][1] <= v["lot"][0] + v["lot"][2] / 2
                                                  and abs(v["prop"][2] - v["lot"][1]) <= v["lot"][3] / 2 + 40)}
-    C.check("그림 발끝이 원래 빈 땅 자리 (W1·C1·E1·E2 상자 가로 안, 세로 ±40)", len(pl) == len(ALL_PLACES) and not foot,
+    C.check("그림 발끝이 원래 빈 땅 자리 (W1·C1·E1·E2·W3 상자 가로 안, 세로 ±40)", len(pl) == len(ALL_PLACES) and not foot,
             {k: v["prop"][1:] for k, v in pl.items()})
     out = {}
     for d in ("west", "center", "east"):
