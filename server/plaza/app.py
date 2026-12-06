@@ -2364,6 +2364,8 @@ def create_app() -> Flask:
                         settle_due()
                         data = ledger.export_public(conn)
                         conn.execute("COMMIT")
+                        # 여기서 커밋한 정리(settle_due)는 아래 잠금 밖 빌드가 예외로 끝나도 남는다. 정리는 시각만 보고
+                        # 하는 일이라 다음 요청이 다시 해도 같은 결과고, 남아도 해가 없다(v25 검수 권고 ③, 2026-12-06)
                     except Exception:
                         conn.execute("ROLLBACK")
                         raise

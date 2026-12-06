@@ -467,7 +467,9 @@ _diversity_cache: dict[tuple, dict] = {}
 def _week_key(ws: dt.datetime, model, P: list) -> tuple:
     h = hashlib.sha256()
     for a, b in P:
-        h.update(a.encode("utf-8") + b"\x00" + b.encode("utf-8") + b"\x01")
+        # 길이 접두(2026-12-06, v25 검수 권고 ②): 구분자 방식은 본문에 \x00·\x01 이 들어가면 이론상 두 입력이 같은 바이트가 된다
+        ea, eb = a.encode("utf-8"), b.encode("utf-8")
+        h.update(len(ea).to_bytes(8, "big") + ea + len(eb).to_bytes(8, "big") + eb)
     return (ws.isoformat(), model, len(P), h.hexdigest())
 
 

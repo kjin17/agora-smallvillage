@@ -344,7 +344,7 @@ def snapshot_item(code: int, gen: str, age_min: float, ms: int, at: str) -> dict
     if age_min > THRESHOLDS["snapshot_max_minutes"]:
         reasons.append(f"generated 가 {age_min:.0f}분 전에 멈춤 (문턱 {THRESHOLDS['snapshot_max_minutes']}분)")
     if ms > THRESHOLDS["snapshot_slow_seconds"] * 1000:
-        reasons.append(f"느림 — 응답 {ms / 1000:.1f}초 (문턱 {THRESHOLDS['snapshot_slow_seconds']}초, 엣지 timeout 20초)")
+        reasons.append(f"느림 — 응답 {ms}ms (문턱 {THRESHOLDS['snapshot_slow_seconds']}초, 엣지 timeout 20초)")
     return item("alert", val, "; ".join(reasons), at) if reasons else item("ok", val, measured_at=at)
 
 
