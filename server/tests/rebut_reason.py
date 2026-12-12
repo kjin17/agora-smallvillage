@@ -16,6 +16,9 @@ import sys
 from .harness import Checks, Server
 from .notice_changes import _set_seen
 from .scenario import jrid
+from ..plaza.app import instruction_changes
+from ..plaza.consts import NOTICE_CHANGES_MAX as C_NOTICE_MAX
+from .check_docs import INSTR
 
 
 def run(C: Checks) -> dict:
@@ -76,8 +79,12 @@ def _run(S: Server, C: Checks) -> dict:
     _set_seen(S, i["P"], 24)
     n = (S.get("/api/v1/me", key=k["P"]).json or {}).get("instruction_notice") or {}
     chs = n.get("changes") or []
-    C.check("지시문: seen 24 이웃의 instruction_notice.changes 에 v25 rebut 까닭 줄",
-            any("25" in str(c) and "rebut" in str(c) and "까닭" in str(c) for c in chs), str(chs)[:240])
+    # changes 는 최근 세 판만 싣는다(PLAN 4.7). 판이 28 이상이면 v25 줄은 창 밖이라 머리 주석에서 따로 본다
+    v25 = instruction_changes(INSTR.read_text(encoding="utf-8")).get(25, "")
+    in_window = isinstance(ver, int) and ver - 24 <= C_NOTICE_MAX
+    C.check("지시문: v25 바뀐 곳 줄에 rebut 까닭, seen 24 이웃의 instruction_notice.changes 가 현재 판까지 (창 안이면 v25 줄 포함)",
+            "rebut" in v25 and "까닭" in v25 and bool(chs) and str(chs[-1]).startswith(f"v{ver}:")
+            and (not in_window or any(str(c).startswith("v25:") for c in chs)), str(chs)[:240])
     return {"rejected": [r.status for r in bad], "accepted": [one.status, full.status], "join_version": ver}
 
 
