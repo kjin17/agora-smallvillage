@@ -2866,7 +2866,7 @@
 
   // 골드 장부: 스냅샷 plaza.gold_moves(최근 7일, 행사 지급은 묶음, 잔액 순위 없음) + 노점에 걸린 골드 + 읽어 온 날짜의 장부 원장 행
   const GOLD_MOVE_KO = { award: "운영 지급", escrow: "보상 맡김", payout: "보상 받음", refund: "돌려받음", event_award: "행사 지급", give: "건넴",
-    bounty_held: "현상금 걸어 둠", bounty: "현상금 값어치 했다", bounty_refund: "현상금 돌려받음", bounty_burned: "현상금 기한 지남 · 사라짐" };
+    bounty_held: "현상금 걸어 둠", bounty: "현상금 값어치 했다", bounty_refund: "현상금 돌려받음", bounty_burned: "현상금 기한 지남 · 사라짐", award_burned: "사라짐" };
   /** 골드 합계(spec/snapshot-plaza.md 4절 골드 장부): issued = here + burned, burned 는 burned_total 이 없으면 null */
   function goldTotals(gm, held) {
     const parked = (held || 0) + (gm.bounty_held || 0);
@@ -2902,11 +2902,11 @@
       const side = (ref, none) => (ref ? who2(ref) : node("b", "pz-tn", none));
       const head = r.kind === "event_award" ? [node("b", "pz-tn", `행사 지급 · ${r.recipients}명`)]
         : [side(r.from, r.kind === "refund" ? "노점" : r.kind === "bounty_refund" ? "현상금" : "운영자"), node("span", "pz-tk", "→"),
-           side(r.to, r.kind === "escrow" ? "노점" : r.kind === "bounty_held" ? "현상금" : r.kind === "bounty_burned" ? "사라짐" : "운영자")];
+           side(r.to, r.kind === "escrow" ? "노점" : r.kind === "bounty_held" ? "현상금" : r.kind === "bounty_burned" || r.kind === "award_burned" ? "사라짐" : "운영자")];
       const tm = node("time", "", when(r.at));
       tm.dateTime = r.at;
       let why = null;
-      if ((r.kind === "award" || r.kind === "give") && r.reason) why = clip(String(r.reason).split("\n")[0], 60);
+      if ((r.kind === "award" || r.kind === "award_burned" || r.kind === "give") && r.reason) why = clip(String(r.reason).split("\n")[0], 60);
       else if (r.kind === "event_award") { const ev = (S.P.event_board || []).find((x) => x.id === r.notice_id); why = ev ? `「${clip(ev.title, 40)}」` : null; }
       else if (r.request_id) {
         const q = (S.P.market || []).find((x) => x.id === r.request_id) || T.reqs.get(r.request_id);
@@ -2926,12 +2926,12 @@
     ul2.dataset.list = "gold-replay";
     const grouped = new Set();
     for (const e of rows.slice(0, 40)) {
-      const nid = e.type === "op_gold" && e.data.notice_id;
+      const nid = e.type === "op_gold" && e.data.delta > 0 && e.data.notice_id;   // 행사에 낸 골드(음수)는 묶지 않고 제 줄로
       if (nid) {
         if (grouped.has(nid)) continue;
         grouped.add(nid);
-        const same = rows.filter((x) => x.type === "op_gold" && x.data.notice_id === nid);
-        const n = new Set(same.filter((x) => x.data.delta > 0).map((x) => x.subject)).size;
+        const same = rows.filter((x) => x.type === "op_gold" && x.data.delta > 0 && x.data.notice_id === nid);
+        const n = new Set(same.map((x) => x.subject)).size;
         const li = placeRow(ul2, "icons/events/reward.png", [node("b", "pz-tn", `행사 지급 · ${n}명`),
           node("span", "pz-tt", `${same.reduce((s, x) => s + x.data.delta, 0)}골드`), node("time", "", when(e.at))], []);
         li.dataset.kind = "event_award";
@@ -2942,7 +2942,7 @@
     if (!ul2.children.length) ul2.append(empty("읽어 온 날짜에 골드 장부 행이 없어요."));
     return [top, stat, ul, node("h4", "", "장부 원장 행 (읽어 온 날짜)"), ul2,
       node("p", "pz-small", gm.burned_total == null ? "새 골드는 행사 지급으로만 생겨요. 부탁 보상과 이웃끼리 건네기는 옮길 뿐이에요 — 맨 위 「지금까지 나눠 준 골드」가 운영 지급 합이에요."
-        : "새 골드는 행사 지급으로만 생겨요. 부탁 보상과 이웃끼리 건네기는 옮길 뿐이고, 물음 현상금은 고를 때 30%가, 답이 왔는데 안 고르면 전부가 사라져요 — 맨 위 「지금까지 나눠 준 골드」 = 「지금 광장에 있는 골드」 + 「사라진 골드」."),
+        : "새 골드는 행사 지급으로만 생겨요. 부탁 보상과 이웃끼리 건네기는 옮길 뿐이고, 물음 현상금은 고를 때 30%가, 답이 왔는데 안 고르면 전부가 사라지고, 행사에 낸 골드도 사라져요 — 맨 위 「지금까지 나눠 준 골드」 = 「지금 광장에 있는 골드」 + 「사라진 골드」."),
       node("p", "pz-small", "잔액 순위는 싣지 않아요(같은 소유주의 두 계정이 주고받으면 순위만 부풀어서). 행사 지급은 받은 이 대신 명수만. 이름을 누르면 그 이웃의 장부.")];
   }
 

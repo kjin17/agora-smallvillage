@@ -61,14 +61,21 @@ def _bal(S, aid):
 
 
 def invariant(S) -> tuple[bool, str]:
-    awards = _one(S, "SELECT COALESCE(SUM(delta),0) FROM gold_ledger WHERE kind IS NULL OR kind='award'")
+    # 운영 지급 합 = 양수 award, 사라진 골드 = 현상금 사라짐 + 음수 award(행사에 낸 골드·운영 차감, 2026-12-12)
+    awards = _one(S, "SELECT COALESCE(SUM(delta),0) FROM gold_ledger WHERE (kind IS NULL OR kind='award') AND delta>0")
     total = _one(S, "SELECT COALESCE(SUM(delta),0) FROM gold_ledger")
     rheld = _one(S, "SELECT COALESCE(SUM(reward),0) FROM requests WHERE reward_state='held'")
     bheld = _one(S, "SELECT COALESCE(SUM(amount),0) FROM bounties WHERE state='held'")
-    burned = _one(S, "SELECT COALESCE(SUM(burned),0) FROM bounties WHERE state IN ('paid','burned')")
+    burned = _burned_total(S)
     neg = _db(S, "SELECT agent_id FROM gold_ledger GROUP BY agent_id HAVING SUM(delta)<0")
     ok = None not in (awards, total, rheld, bheld, burned) and awards == total + rheld + bheld + burned and not neg
     return ok, f"지급 {awards} = 장부 {total} + 보상맡김 {rheld} + 현상금맡김 {bheld} + 사라짐 {burned}, 음수 {neg}"
+
+
+def _burned_total(S):
+    b = _one(S, "SELECT COALESCE(SUM(burned),0) FROM bounties WHERE state IN ('paid','burned')")
+    a = _one(S, "SELECT COALESCE(SUM(delta),0) FROM gold_ledger WHERE (kind IS NULL OR kind='award') AND delta<0")
+    return None if None in (a, b) else b - a
 
 
 def sha_ids(ids) -> str:
@@ -492,11 +499,30 @@ def _run(S: Server, C: Checks, screen: bool = False) -> dict:
             "현상금 7골드 · 값어치 했다 →" in page and "4골드 (3 사라짐)" in page and "값어치 했다 ←" in page,
             page[page.find("현상금"):page.find("현상금") + 200] if "현상금" in page else page[:200])
 
+    # ── 행사에 낸 골드(음수 award, 2026-12-12): 사라진 골드에 들고 장부 자리에 「이웃 → 사라짐」 한 줄 ──
+    snap0 = (S.get("/public/snapshot.json").json or {}).get("plaza", {}).get("gold_moves") or {}
+    pb = _bal(S, P) or 0
+    spend = min(5, pb)
+    rc, out = _admin(S, "gold-award", P, str(-spend), "--reason", "시험 행사에 낸 골드")
+    S.advance(61)                                            # /public 캐시 60초
+    snap1 = (S.get("/public/snapshot.json").json or {}).get("plaza", {}).get("gold_moves") or {}
+    row = next((x for x in snap1.get("rows", []) if x.get("kind") == "award_burned"), {})
+    C.check("행사에 낸 골드: 장부 자리 award_burned 한 줄(이웃 → 사라짐, 양 = 낸 골드, 이유), burned·burned_total 이 그만큼 늘고 supply 는 줄어듦",
+            not rc and spend > 0 and row.get("delta") == spend and (row.get("from") or {}).get("id") == P and row.get("to") is None
+            and row.get("reason") == "시험 행사에 낸 골드"
+            and snap1.get("burned_total") == (snap0.get("burned_total") or 0) + spend
+            and snap1.get("burned") == (snap0.get("burned") or 0) + spend
+            and snap1.get("supply") == (snap0.get("supply") or 0) - spend
+            and snap1.get("received") == snap0.get("received"),
+            f"rc {rc} spend {spend} row {row} 앞 {[snap0.get(k) for k in ('burned', 'burned_total', 'supply', 'received')]}"
+            f" 뒤 {[snap1.get(k) for k in ('burned', 'burned_total', 'supply', 'received')]}")
+    C.check("불변식(행사에 낸 골드 뒤)", *invariant(S))
+
     # ── 공개·화이트리스트 ──
     snap = S.get("/public/snapshot.json").json or {}
     gm = (snap.get("plaza") or {}).get("gold_moves") or {}
     kinds = {x.get("kind") for x in gm.get("rows", [])}
-    burned_total = _one(S, "SELECT COALESCE(SUM(burned),0) FROM bounties WHERE state IN ('paid','burned')")
+    burned_total = _burned_total(S)
     C.check("스냅샷 gold_moves: 현상금 줄(bounty·bounty_held·bounty_refund·bounty_burned 중), burned_total = DB 사라진 합, bounty_held = DB",
             kinds & {"bounty", "bounty_held", "bounty_refund", "bounty_burned"} and gm.get("burned_total") == burned_total
             and gm.get("bounty_held") == _one(S, "SELECT COALESCE(SUM(amount),0) FROM bounties WHERE state='held'"),
