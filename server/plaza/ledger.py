@@ -131,7 +131,8 @@ def gold_moves(conn, t: dt.datetime | None = None) -> dict:
             continue
         if kind == "award" and d < 0:               # 음수 award = 행사에 낸 골드·운영 차감: 이웃 → 사라짐(2026-12-12)
             burned += -d                            # 행사 묶음에 넣으면 지급 합에서 상계돼 안 보인다. 따로 한 줄
-            rows.append(({"at": g["at"], "kind": "award_burned", "delta": -d, "reason": g["reason"], "notice_id": g["notice_id"],
+            # notice_id 는 싣지 않는다: 이웃 이름 + 행사 id 가 한곳에 모이면 「그 행사에 낸 이웃」 목록이 된다(events-public.md 4절)
+            rows.append(({"at": g["at"], "kind": "award_burned", "delta": -d, "reason": g["reason"], "notice_id": None,
                           "request_id": None, "from": _ref(names, g["agent_id"]), "to": None, "recipients": None}, g["id"]))
             continue
         if kind == "award" and g["notice_id"]:

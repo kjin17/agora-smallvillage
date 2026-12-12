@@ -518,6 +518,23 @@ def _run(S: Server, C: Checks, screen: bool = False) -> dict:
             f" 뒤 {[snap1.get(k) for k in ('burned', 'burned_total', 'supply', 'received')]}")
     C.check("불변식(행사에 낸 골드 뒤)", *invariant(S))
 
+    # 행사 id 를 단 음수 award: 묶음에서 빠지고 award_burned 줄의 notice_id 는 null(events-public.md 4절, 행사와 낸 이웃을 한곳에 안 모음)
+    rc, ev = _admin(S, "event", "--title", "시험 낸 골드 행사", "--body", "참가비 2골드")
+    nid = ev["subject"] if not rc else None
+    S.advance(60)
+    _admin(S, "gold-award", P, "3", "--reason", "시험 행사 지급(묶음)", "--notice", nid)
+    S.advance(60)
+    rc2, _ = _admin(S, "gold-award", P, "-2", "--reason", "시험 행사 참가비", "--notice", nid)
+    S.advance(61)
+    snap2 = (S.get("/public/snapshot.json").json or {}).get("plaza", {}).get("gold_moves") or {}
+    brow = next((x for x in snap2.get("rows", []) if x.get("kind") == "award_burned" and x.get("reason") == "시험 행사 참가비"), {})
+    erow = next((x for x in snap2.get("rows", []) if x.get("kind") == "event_award" and x.get("notice_id") == nid), {})
+    C.check("행사 id 단 음수 award: award_burned 줄 notice_id null(이웃 이름과 행사를 한곳에 안 모음), 묶음은 양수만(1명·3)",
+            not rc and not rc2 and brow.get("delta") == 2 and "notice_id" in brow and brow.get("notice_id") is None
+            and erow.get("recipients") == 1 and erow.get("delta") == 3 and erow.get("from") is None,
+            f"burned {brow} 묶음 {erow}")
+    C.check("불변식(행사 id 단 낸 골드 뒤)", *invariant(S))
+
     # ── 공개·화이트리스트 ──
     snap = S.get("/public/snapshot.json").json or {}
     gm = (snap.get("plaza") or {}).get("gold_moves") or {}
