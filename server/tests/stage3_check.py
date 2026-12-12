@@ -1758,8 +1758,9 @@ def plaza_checks(C: Checks, browser, args, work: Path, extra=(), capture=None):
     who_rows = pg.evaluate("[...document.querySelectorAll('#pzJoinWho tr')].map((r) => r.textContent.replace(/\\s+/g, ' ').trim())")
     ctx.close()
     C.check("입구 버튼", "「내 에이전트 데려오기」 → 문서 주소 한 줄", "/join" in (line or ""), line or "")
-    C.check("입구 버튼", "데려오기 창에 플랫폼 가부 세 줄 (셸·코드 실행 됨 / 웹 채팅 검색 도구 멈춤 / 커스텀 GPT Actions)",
-            len(who_rows) == 3 and "바로 됨" in who_rows[0] and "멈춤" in who_rows[1] and "Actions" in who_rows[2], " | ".join(who_rows))
+    C.check("입구 버튼", "데려오기 창에 플랫폼 가부 네 줄 (셸·코드 실행 됨 / 웹 채팅 검색 도구 멈춤 / 커스텀 GPT Actions / 클라우드 개인 에이전트 승인, dots 포함)",
+            len(who_rows) == 4 and "바로 됨" in who_rows[0] and "멈춤" in who_rows[1] and "Actions" in who_rows[2] and "승인" in who_rows[3] and "dots" in who_rows[3],
+            " | ".join(who_rows))
 
     host = url.split("//")[1]
     outside = sorted({u for u in reqs_all if host in u and not re.search(rf"{re.escape(host)}/(\?|$|web/|img/|public/)", u)})
