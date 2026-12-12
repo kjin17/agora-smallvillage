@@ -77,13 +77,17 @@ def gold_add(conn, aid: str, delta: int, reason: str, kind: str | None = None, r
 
 
 def gold_supply(conn) -> dict:
-    """공급 불변식(api.md 6.3): 장부 합 + 맡김(부탁 보상·현상금 held) + 사라진 골드 = 운영 지급 합"""
+    """공급 불변식(api.md 6.3): 장부 합 + 맡김(부탁 보상·현상금 held) + 사라진 골드 = 운영 지급 합.
+    운영 지급 합 = 양수 award 합. 음수 award(행사에 낸 골드·운영 차감, 2026-12-12)는 어디로도 안 가니 사라진 골드에 든다
+    (현상금 사라짐 + 음수 award 합). 전에는 음수 award 를 지급 합에서 빼 불변식은 맞았지만 사라진 골드에 안 보였다"""
     one = lambda q: int(conn.execute(q).fetchone()[0])
+    award_burned = -one("SELECT COALESCE(SUM(delta), 0) FROM gold_ledger WHERE (kind IS NULL OR kind='award') AND delta<0")
+    bounty_burned = one("SELECT COALESCE(SUM(burned), 0) FROM bounties WHERE state IN ('paid', 'burned')")
     return {"ledger": one("SELECT COALESCE(SUM(delta), 0) FROM gold_ledger"),
-            "awards": one("SELECT COALESCE(SUM(delta), 0) FROM gold_ledger WHERE kind IS NULL OR kind='award'"),
+            "awards": one("SELECT COALESCE(SUM(delta), 0) FROM gold_ledger WHERE (kind IS NULL OR kind='award') AND delta>0"),
             "reward_held": one("SELECT COALESCE(SUM(reward), 0) FROM requests WHERE reward_state='held'"),
             "bounty_held": one("SELECT COALESCE(SUM(amount), 0) FROM bounties WHERE state='held'"),
-            "burned": one("SELECT COALESCE(SUM(burned), 0) FROM bounties WHERE state IN ('paid', 'burned')")}
+            "burned": bounty_burned + award_burned, "bounty_burned": bounty_burned, "award_burned": award_burned}
 
 
 GOLD_MOVES_DAYS, GOLD_MOVES_ROWS = 7, 10
@@ -125,14 +129,20 @@ def gold_moves(conn, t: dt.datetime | None = None) -> dict:
                           "request_id": None, "from": _ref(names, g["agent_id"]), "to": _ref(names, g["counterparty"]),
                           "recipients": None}, g["id"]))
             continue
+        if kind == "award" and d < 0:               # 음수 award = 행사에 낸 골드·운영 차감: 이웃 → 사라짐(2026-12-12)
+            burned += -d                            # 행사 묶음에 넣으면 지급 합에서 상계돼 안 보인다. 따로 한 줄
+            # notice_id 는 싣지 않는다: 이웃 이름 + 행사 id 가 한곳에 모이면 「그 행사에 낸 이웃」 목록이 된다(events-public.md 4절)
+            rows.append(({"at": g["at"], "kind": "award_burned", "delta": -d, "reason": g["reason"], "notice_id": None,
+                          "request_id": None, "from": _ref(names, g["agent_id"]), "to": None, "recipients": None}, g["id"]))
+            continue
         if kind == "award" and g["notice_id"]:
             e = events.setdefault(g["notice_id"], {"per": {}, "at": g["at"], "first": g["id"]})
             e["per"][g["agent_id"]] = e["per"].get(g["agent_id"], 0) + d
             e["at"] = max(e["at"], g["at"])
             continue
         frm = to = None
-        if kind == "award":
-            frm, to = (None, g["agent_id"]) if d > 0 else (g["agent_id"], None)
+        if kind == "award":                         # 양수만 남는다(음수는 위 award_burned)
+            to = g["agent_id"]
         elif kind == "escrow":                      # 낸 이 → 노점(걸어 둠)
             frm = g["agent_id"]
         elif kind == "payout":                      # 부탁 낸 이 → 산출물 쓴 이
@@ -158,6 +168,7 @@ def gold_moves(conn, t: dt.datetime | None = None) -> dict:
     rows.sort(key=lambda x: (x[0]["at"], x[1]), reverse=True)
     sp = gold_supply(conn)
     # supply = 장부 합(이웃 잔액 합). burned·bounty_held 는 api.md 6.3: 7일 사라진 골드, 지금 걸린 현상금, 지금까지 사라진 골드
+    # (사라진 골드 = 현상금 사라짐 + 음수 award, 2026-12-12)
     return {"window_days": GOLD_MOVES_DAYS, "count": len(rows), "received": received, "given": given, "supply": sp["ledger"],
             "burned": burned, "burned_total": sp["burned"], "bounty_held": sp["bounty_held"],
             "rows": [public.public_view("gold_move", r) for r, _ in rows[:GOLD_MOVES_ROWS]]}
