@@ -31,6 +31,7 @@ PHONE = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 3, "i
 PLACES = ("gold", "welcome", "rumor")
 ALL_PLACES = PLACES + ("well", "doorway", "seedbox")   # 10-25 물음 우물(E2)·12-03 들머리(W3)·12-13 씨앗함(E3)도 그림 자리·겹침은 같이 잰다. 팝업은 server/tests/question_well·doorway·seed_box
 EAST, WEST = 1376, -1376
+EXTRA_PICS = 1   # 12-13 씨앗함은 그림이 둘(상자 + 단계 흙더미 places/seed/<단계>.png). 흙더미도 같은 겹침·틀 검사를 받는다
 HOME = {"gold": WEST, "welcome": 0, "rumor": EAST, "well": EAST, "doorway": WEST, "seedbox": EAST}
 
 # 장면 위 요소 상자를 세계 좌표로 (stage3_check WORLD_BOXES_JS 와 같은 식)
@@ -136,7 +137,7 @@ def screen_checks(C: Checks, browser, S, R, snap, capture: Path | None):
     st = pg.evaluate("Plaza.stats()")
     C.check("장소 셋이 그려짐 (이름표·그림), 구역 이름표 열은 그대로",
             st.get("placesShown") == list(ALL_PLACES) and len(st.get("zonesShown") or []) == 10
-            and pg.evaluate("document.querySelectorAll('#pzThings .pz-thing[data-place]').length") == len(ALL_PLACES),
+            and pg.evaluate("document.querySelectorAll('#pzThings .pz-thing[data-place]').length") == len(ALL_PLACES) + EXTRA_PICS,
             f"장소 {st.get('placesShown')} · 구역 {len(st.get('zonesShown') or [])}")
     pl = st.get("places") or {}
     foot = {k: v for k, v in pl.items() if not (v["lot"][0] - v["lot"][2] / 2 <= v["prop"][1] <= v["lot"][0] + v["lot"][2] / 2
@@ -155,8 +156,8 @@ def screen_checks(C: Checks, browser, S, R, snap, capture: Path | None):
     frame = [f"{m['place']} {[round(x) for x in m['box']]}" for m in mine
              if not (HOME[m["place"]] <= m["box"][0] and m["box"][2] <= HOME[m["place"]] + 1376 and 0 <= m["box"][1] and m["box"][3] <= 768)]
     over = hits(allitems, mine)
-    C.check("장소 그림·이름표가 그 동네 틀 안", len(mine) == 2 * len(ALL_PLACES) and not frame, frame or f"{len(mine)}개")
-    C.check("장소 그림·이름표가 다른 그림·이름표·문 팻말·노점 팻말·등·서로와 안 겹침", len(mine) == 2 * len(ALL_PLACES) and not over,
+    C.check("장소 그림·이름표가 그 동네 틀 안", len(mine) == 2 * len(ALL_PLACES) + EXTRA_PICS and not frame, frame or f"{len(mine)}개")
+    C.check("장소 그림·이름표가 다른 그림·이름표·문 팻말·노점 팻말·등·서로와 안 겹침", len(mine) == 2 * len(ALL_PLACES) + EXTRA_PICS and not over,
             over[:4] or f"잰 상자 {len(allitems)}")
     zone_m = next((i for i in allitems if i["zone"] == "market" and "pz-zone" in i["cls"]), None)
     probe = [dict(m) for m in mine]

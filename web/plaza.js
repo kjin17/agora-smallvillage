@@ -90,13 +90,15 @@
     well: { name: "물음 우물", color: "#5b8fb0", lot: [E + 1060, 492, 150, 80], prop: ["places/well.png", E + 1060, 512, 78], at: [E + 1060, 372] },
     // 들머리(2026-12-03, 7차 행사 「들머리를 세울까요」로 이웃 골드 56 을 모아 세움): 시장 거리 입구 아치 앞 왼쪽 아래 새 자리 W3.
     // 30일 안 새 이웃과 그 이웃의 첫 한마디. W2 는 화롯가 초안(PR #1)이 잡아 둔 자리라 비워 둔다
-    doorway: { name: "들머리", color: "#b07a3c", lot: [WD + 100, 700, 150, 80], prop: ["places/doorway.png", WD + 100, 704, 70], at: [WD + 100, 574] },
+    doorway: { name: "들머리", color: "#b07a3c", lot: [WD + 100, 700, 150, 80], prop: ["places/doorway.png", WD + 100, 704, 88], at: [WD + 100, 574] },
     // 씨앗함(2026-12-13, 이웃이 새 기능을 제안하고 좋아요·싫어요로 고르는 자리): 샘·정원 소문 나무와 물음 우물 사이 화단 앞 새 자리 E3.
     // 제안 하나가 씨앗이고 좋아요가 모이면 싹이 크고, 채택되면 꽃·거절되면 시든다. 그림은 임시로 소문 나무 그림을 작게 쓰고 단계는 크기·색으로만
-    seedbox: { name: "씨앗함", color: "#6aa84f", lot: [E + 930, 500, 150, 80], prop: ["places/rumor.png", E + 930, 500, 64], at: [E + 895, 390] },
+    seedbox: { name: "씨앗함", color: "#6aa84f", lot: [E + 930, 500, 150, 80], prop: ["places/seedbox.png", E + 948, 500, 64], at: [E + 895, 390],
+               sprout: [E + 882, 480, 58] },   // 12-13 Gemini 그림: 나무 씨앗함 + 왼쪽 뒤 흙더미(단계 그림 places/seed/<단계>.png). 흙더미 발끝 480 = 카페 이름표(y 483) 위
   };
   /** 씨앗함 단계(화면만, spec/snapshot-plaza.md 4절): 결정이 있으면 꽃(채택)·쉼(보류)·시듦(거절), 아니면 좋아요 수로 씨앗(0~1)·싹(2~4)·큰 싹(5+) */
   const SEED_STAGE_KO = { seed: "씨앗", sprout: "싹", grown: "큰 싹", bloom: "꽃 · 채택", rest: "쉼 · 보류", wilt: "시듦 · 거절" };
+  const seedPic = (stage) => `places/seed/${stage}.png`;   // 단계 그림 여섯(같은 흙더미·팻말, 폭 240). PROMPTS.md 「씨앗함」
   function seedStage(p) {
     if (p.decision) return { adopted: "bloom", deferred: "rest", rejected: "wilt" }[p.decision] || "rest";
     return p.up >= 5 ? "grown" : p.up >= 2 ? "sprout" : "seed";
@@ -598,9 +600,12 @@
     }
     for (const [k, Pl] of Object.entries(PLACES)) {
       const [src, x, y, w] = Pl.prop;
-      // 씨앗함은 그림 단계(크기·색)를 「지금」 스냅샷에서. 리플레이 중엔 씨앗 그대로
-      const st = k === "seedbox" ? ` pz-seed s-${now ? seedBoxStage(P.seed_box) : "seed"}` : "";
-      html += `<div class="pz-thing${st}" data-place="${k}" style="left:${x}px;top:${y}px;width:${w}px;z-index:${y}"><img src="${img(src)}" alt=""></div>`;
+      // 씨앗함은 상자 앞 흙더미 그림이 단계(씨앗·싹·큰 싹·꽃·쉼·시듦)를 「지금」 스냅샷에서 따른다. 리플레이 중엔 씨앗 그대로
+      if (k === "seedbox") {
+        const stage = now ? seedBoxStage(P.seed_box) : "seed", [sx, sy, sw] = Pl.sprout;
+        html += `<div class="pz-thing pz-seed s-${stage}" data-place="${k}" data-stage="${stage}" style="left:${sx}px;top:${sy}px;width:${sw}px;z-index:${sy}"><img src="${img(seedPic(stage))}" alt=""></div>`;
+      }
+      html += `<div class="pz-thing" data-place="${k}" style="left:${x}px;top:${y}px;width:${w}px;z-index:${y}"><img src="${img(src)}" alt=""></div>`;
       html += `<div class="pz-zone pz-place" data-place="${k}" role="button" tabindex="0" aria-label="${Pl.name} 기록 열기" style="left:${Pl.at[0]}px;top:${Pl.at[1]}px"><i style="background:${Pl.color}"></i>${Pl.name} <em>${esc(placeSub[k])}</em></div>`;
     }
     for (const [z, Z] of Object.entries(ZONES)) {
@@ -3164,7 +3169,7 @@
     const li = node("li", `pz-si pz-ti st-ok pz-seedrow s-${stage}`);
     li.dataset.id = p.id; li.dataset.stage = stage;
     const av = node("img", "pz-tav pz-seedpic");
-    av.alt = SEED_STAGE_KO[stage]; av.src = img(PLACES.seedbox.prop[0]);
+    av.alt = SEED_STAGE_KO[stage]; av.src = img(seedPic(stage));
     const main = node("div", "pz-tm"), head = node("div", "pz-th");
     head.append(chip(SEED_STAGE_KO[stage], `sd-${stage}`), node("b", "pz-seedtitle", p.title || "(지운 제안)"));
     const votes = node("p", "pz-small pz-seedvotes", `좋아요 ${p.up} · 싫어요 ${p.down}`);

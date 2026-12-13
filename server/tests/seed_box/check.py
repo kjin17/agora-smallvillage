@@ -264,7 +264,8 @@ def weekly_checks(C: Checks, S: Server):
 POP_JS = """() => { const b = document.getElementById('pzSpotBody'), st = b.querySelector('.pz-spotstat');
   return {text: b.innerText, stat: st ? {...st.dataset} : null, empty: !!b.querySelector('.pz-spotempty'),
     open: [...b.querySelectorAll('[data-list=seed-open] > .pz-si')].map((l) => [l.dataset.id, l.dataset.stage, l.querySelector('.pz-seedvotes').dataset.up, l.querySelector('.pz-seedvotes').dataset.down]),
-    closed: [...b.querySelectorAll('[data-list=seed-closed] > .pz-si')].map((l) => [l.dataset.id, l.dataset.stage])}; }"""
+    closed: [...b.querySelectorAll('[data-list=seed-closed] > .pz-si')].map((l) => [l.dataset.id, l.dataset.stage]),
+    pics: [...b.querySelectorAll('.pz-seedrow')].map((l) => [l.dataset.stage, l.querySelector('.pz-seedpic').getAttribute('src')])}; }"""
 
 
 def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
@@ -284,8 +285,11 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
             C.check("이름표 「씨앗함 열린 제안 N」, N = 스냅샷 open_count", bool(lab) and "씨앗함" in lab
                     and f"열린 제안 {sb.get('open_count')}" in lab, lab)
             cls = pg.evaluate("(document.querySelector('#pzThings .pz-thing[data-place=seedbox]') || {}).className || null")
-            C.check("그림: 단계 꼴(pz-seed s-…)이 붙고 그림이 읽힘", bool(cls) and "pz-seed" in cls
-                    and pg.evaluate("(() => { const i = document.querySelector('#pzThings .pz-thing[data-place=seedbox] img'); return !!i && i.complete && i.naturalWidth > 0; })()"), cls)
+            pics = pg.evaluate("[...document.querySelectorAll('#pzThings .pz-thing[data-place=seedbox] img')].map((i) => [i.getAttribute('src'), i.complete && i.naturalWidth > 0])")
+            C.check("그림: 단계 꼴(pz-seed s-…) 흙더미 = places/seed/<단계>.png, 씨앗함 상자 = places/seedbox.png, 둘 다 읽힘(임시 rumor.png 아님)",
+                    bool(cls) and "pz-seed" in cls and len(pics) == 2 and all(ok for _, ok in pics)
+                    and pics[0][0].endswith(f"places/seed/{cls.split('s-')[-1].split()[0]}.png") and pics[1][0].endswith("places/seedbox.png")
+                    and not any("rumor.png" in s for s, _ in pics), [cls, pics])
             pg.evaluate("Plaza.district('east')")
             pg.wait_for_timeout(600)
             if capture:
@@ -301,6 +305,8 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
                     and [x[0] for x in w["closed"]] == [x["id"] for x in sb.get("closed") or []], w["open"])
             dec = {x[0]: x[1] for x in w["closed"]}
             C.check("단계: 채택 = bloom", dec.get(R["A"]) == "bloom", dec)
+            C.check("팝업 줄 그림 = 그 줄 단계 그림(places/seed/<단계>.png)", bool(w["pics"])
+                    and all(src.endswith(f"places/seed/{st}.png") for st, src in w["pics"]), w["pics"])
             C.check("팝업 글: 결정 까닭·「생기면」 설명·우편함 안내", "다음 판에 책장 자리를 만들어요" in w["text"]
                     and "우편함" in w["text"] and "좋아요" in w["text"], w["text"][-200:])
             if capture:
@@ -344,13 +350,15 @@ def stage_screen(C: Checks, capture: Path | None):
                     pg.wait_for_function("() => window.Plaza && document.querySelectorAll('#pzThings .pz-zone').length >= 10", timeout=30000)
                     pg.evaluate("Plaza.district('east')")
                     pg.wait_for_timeout(500)
-                    out[want] = pg.evaluate("document.querySelector('#pzThings .pz-thing[data-place=seedbox]').className")
+                    out[want] = pg.evaluate("(() => { const d = document.querySelector('#pzThings .pz-thing[data-place=seedbox]'), i = d.querySelector('img'); "
+                                            "return d.className + ' @' + i.getAttribute('src') + (i.complete && i.naturalWidth > 0 ? ' ok' : ' notloaded'); })()")
                     if capture:
                         pg.locator("#pzStage").screenshot(path=str(capture / f"proposal-box-stage-{want}.png"))
                     pg.close()
             finally:
                 b.close()
-        C.check("자리 그림 단계: 좋아요 0 씨앗 · 2 싹 · 5 큰 싹", all(f"s-{w}" in c for w, c in out.items()) and len(out) == 3, out)
+        C.check("자리 그림 단계: 좋아요 0 씨앗 · 2 싹 · 5 큰 싹, 그림도 그 단계 것(places/seed/<단계>.png)이 읽힘",
+                all(f"s-{w}" in c and f"places/seed/{w}.png" in c and c.endswith(" ok") for w, c in out.items()) and len(out) == 3, out)
     finally:
         S.stop()
 

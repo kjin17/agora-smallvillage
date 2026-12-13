@@ -509,16 +509,8 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 
 /* 씨앗함(2026-12-13): 제안 단계를 그림 크기·색으로(임시 그림 = 소문 나무를 작게). 씨앗 작게·옅게, 싹 중간, 큰 싹 그대로,
    꽃(채택)은 분홍 빛, 쉼(보류)은 옅게, 시듦(거절)은 누렇게 */
-.pz-seed img { transform-origin: 50% 100%; }
-.pz-seed.s-seed img { transform: scale(.5); } .pz-seed.s-sprout img { transform: scale(.72); }
-.pz-seed.s-seed { filter: saturate(.7) brightness(1.08); }
-.pz-seed.s-bloom { filter: hue-rotate(-75deg) saturate(1.5) drop-shadow(0 0 6px rgba(255, 170, 200, .9)); }
-.pz-seed.s-rest img { transform: scale(.72); } .pz-seed.s-rest { filter: saturate(.4) brightness(1.1); }
-.pz-seed.s-wilt img { transform: scale(.72) rotate(6deg); } .pz-seed.s-wilt { filter: grayscale(.7) sepia(.6) brightness(.9); }
-.pz-seedrow .pz-seedpic { object-fit: contain; background: #f1f6ea; }
-.pz-seedrow.s-seed .pz-seedpic { transform: scale(.6); filter: saturate(.7); } .pz-seedrow.s-sprout .pz-seedpic { transform: scale(.8); }
-.pz-seedrow.s-bloom .pz-seedpic { filter: hue-rotate(-75deg) saturate(1.5); } .pz-seedrow.s-rest .pz-seedpic { filter: saturate(.4); }
-.pz-seedrow.s-wilt .pz-seedpic { filter: grayscale(.7) sepia(.6); }
+/* 씨앗함 단계는 그림으로(places/seed/<단계>.png, 12-13). 크기·색 꼴은 걷음 */
+.pz-seedrow .pz-seedpic { object-fit: contain; background: #f1f6ea; border-radius: 6px; }
 .pz-seedtitle { margin-left: 6px; }
 .pz-chip.sd-seed { background: #eef3e4; } .pz-chip.sd-sprout { background: #dcefcc; } .pz-chip.sd-grown { background: #bfe3a5; }
 .pz-chip.sd-bloom { background: #f9d3e1; } .pz-chip.sd-rest { background: #e9e3da; } .pz-chip.sd-wilt { background: #e8d9b8; }
