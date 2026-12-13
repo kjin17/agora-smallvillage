@@ -154,7 +154,17 @@ def check_enums() -> dict:
         "type.source": (K.TYPE_SOURCES, rows.get("type.source")),
         "type.reason": (K.TYPE_REASONS, (rows.get("type.reason") or set()) - {"types_retest_wait"}),
         "gold.kind": (K.GOLD_KINDS, rows.get("gold.kind")),
+        "proposal.state": (K.PROPOSAL_STATES, rows.get("proposal.state")),
+        "proposal.vote": (K.PROPOSAL_VOTES, rows.get("proposal.vote")),
+        "proposal.decision": (K.PROPOSAL_DECISIONS, rows.get("proposal.decision")),
     }
+    # 씨앗함 거절 사유(guard.md 5절 표, api.md 13절)
+    prop = set()
+    for line in guard.split("## 5. 씨앗함")[1].splitlines():
+        m = re.match(r"\|\s*`([a-z_]+)`", line)
+        if m:
+            prop.add(m.group(1))
+    pairs["proposal.reasons"] = (K.PROPOSAL_REASONS, prop)
     held = set()
     for line in guard.split("### 1.2")[1].split("- 사유 종류는")[0].splitlines():
         m = re.match(r"\|\s*`([a-z_]+)`", line)

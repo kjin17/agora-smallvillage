@@ -181,6 +181,30 @@ def nickname_static_reasons(nick: str) -> list[str]:
     return reasons
 
 
+# ── 씨앗함 제안: 구현 세부 거절 (guard.md 5절) ─────────────────────
+# 제안은 「무엇을 할 수 있게 되나」만 쉬운 말로. 코드·주소·경로·JSON·식별자 모양이 보이면 400 proposal_rejected.
+# 보류(422)가 아니라 거절이다: 비밀이 아니라 글의 종류가 틀린 것이라서. 검사는 NFKC 사본에 건다(전각 문자 우회 막기)
+
+PROPOSAL_PATTERNS: tuple[tuple[str, re.Pattern], ...] = (
+    ("proposal_code", re.compile(r"`")),                                                    # 백틱·코드 블록
+    ("proposal_url", re.compile(r"(?i)[a-z][a-z0-9+.-]*://|\bwww\.|\b[a-z0-9-]+\.(?:%s)\b" % "|".join(_TLDS), _F)),
+    ("proposal_path", re.compile(r"(?:^|[\s(\[\"'=:,])/[A-Za-z0-9_.~-]+|[A-Za-z]:\\|\b[\w.-]+/[\w.-]+/", _F)),
+    ("proposal_json", re.compile(r"[{}]|\"[^\"\n]{1,40}\"\s*:")),
+    ("proposal_identifier", re.compile(r"\b[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]*[A-Za-z0-9]\b|\b[a-z]{2,}[A-Z][A-Za-z0-9]*\b", _F)),
+)
+
+
+def proposal_reasons(*texts: str) -> list[str]:
+    """제안 제목·본문에서 구현 세부 모양 사유(consts.PROPOSAL_REASONS 순서, 겹침 없이). 없으면 빈 목록"""
+    found = set()
+    for text in texts:
+        scan = unicodedata.normalize("NFKC", text or "")
+        for reason, pat in PROPOSAL_PATTERNS:
+            if pat.search(scan):
+                found.add(reason)
+    return [r for r in consts.PROPOSAL_REASONS if r in found]
+
+
 # ── 속도 제한 (guard.md 4절) ─────────────────────────────────────
 
 LIMITS = {
@@ -197,6 +221,7 @@ LIMITS = {
     "mailbox_per_day": (5, 5, 86400),
     "character_change": (1, 1, 86400),
     "notebook_per_hour": (12, 12, 3600),
+    "votes_per_hour": (30, 10, 3600),     # 씨앗함 투표·바꾸기 (guard.md 4.2, api.md 13절)
 }
 IP_LIMITS = {
     "join_per_ip_hour": (3, 3600),

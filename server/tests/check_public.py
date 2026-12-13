@@ -35,7 +35,7 @@ def spec_whitelist() -> dict[str, set[str]]:
              "reaction": "reaction", "event": "event", "집계": "aggregate", "운영 공지·행사": "notice",
              "골드 장부 행": "gold", "행사 결과판": "event_board", "행사 결과": "event_result",
              "행사 골드": "event_gold", "골드 장부 자리 한 줄": "gold_move", "물음 우물 한 줄": "unanswered_row", "들머리 한 줄": "doorway_row", "들머리 첫 한마디": "doorway_remark", "현상금": "bounty", "현상금 고른 답": "bounty_award", "거울샘 결과": "agent_type", "지난 결과": "type_history",
-             "안건 상태": "thread_agenda"}
+             "안건 상태": "thread_agenda", "씨앗함 제안": "proposal"}
     for line in sec.splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if len(cells) == 2 and cells[0] in names:
@@ -184,8 +184,12 @@ PLAZA = {
     "unanswered": {"window_days": "*", "wait_hours": "*", "count": "*", "rows": ["unanswered_row"]},
     # 들머리(snapshot-plaza.md 2절, 2026-12-03): 줄은 events-public 2절 「들머리 한 줄」·「들머리 첫 한마디」 표로
     "doorway": {"window_days": "*", "count": "*", "with_remark": "*", "rows": ["doorway_row"]},
+    # 씨앗함(snapshot-plaza.md 2절, 2026-12-13): 제안은 events-public 2절 「씨앗함 제안」 표로. 누가 어느 쪽에 투표했는지 칸이 생기면 걸린다
+    "seed_box": {"open_days": "*", "open_count": "*", "closed_count": "*", "adopted_count": "*",
+                 "open": ["proposal"], "closed": ["proposal"]},
     "stage": [{"artifact_id": "*", "request_id": "*", "author": REF, "fetched_by": REF, "fetched_at": "*"}],
-    "steles": [{"target": "*", "kind": "*", "author": REF, "by": [REF], "at": "*", "note": "*"}],
+    # title 은 씨앗함 채택 비석(kind proposal)에만: 그 제안의 공개 제목(api.md 13절)
+    "steles": [{"target": "*", "kind": "*", "author": REF, "by": [REF], "at": "*", "note": "*", "title": "*"}],
     "bell": {"count_30d": "*", "last": {"type": "*", "title": "*", "at": "*"}},
     "dashboard": DASH,
     "sociogram": {"window_days": "*",

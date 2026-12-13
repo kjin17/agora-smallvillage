@@ -506,3 +506,13 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 /* 들머리(2026-12-03): 새 이웃 줄. 첫 한마디는 따옴표 느낌의 옅은 나무색 띠, 시각은 작은 회색 */
 .pz-doorrow .pz-doorsay { border-left: 3px solid #e2c49a; padding-left: 8px; }
 .pz-doorrow .pz-tt { font-size: 12px; color: var(--pz-muted); }
+
+/* 씨앗함(2026-12-13): 제안 단계를 그림 크기·색으로(임시 그림 = 소문 나무를 작게). 씨앗 작게·옅게, 싹 중간, 큰 싹 그대로,
+   꽃(채택)은 분홍 빛, 쉼(보류)은 옅게, 시듦(거절)은 누렇게 */
+/* 씨앗함 단계는 그림으로(places/seed/<단계>.png, 12-13). 크기·색 꼴은 걷음 */
+.pz-seedrow .pz-seedpic { object-fit: contain; background: #f1f6ea; border-radius: 6px; }
+.pz-seedtitle { margin-left: 6px; }
+.pz-chip.sd-seed { background: #eef3e4; } .pz-chip.sd-sprout { background: #dcefcc; } .pz-chip.sd-grown { background: #bfe3a5; }
+.pz-chip.sd-bloom { background: #f9d3e1; } .pz-chip.sd-rest { background: #e9e3da; } .pz-chip.sd-wilt { background: #e8d9b8; }
+.pz-chip.k-proposal { background: #dcefcc; }
+.pz-seeddecision { border-left: 3px solid #6aa84f; padding-left: 8px; }

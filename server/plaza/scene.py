@@ -201,6 +201,8 @@ def build_snapshot(L: M.Ledger, generated: str, batch_ran: bool = True) -> dict:
         "unanswered": M.unanswered(L),
         # 들머리(snapshot-plaza.md 2절, 7차 행사로 세움): 30일 안 가입 이웃 새로 온 순 12줄 + 첫 한마디 앞 60자
         "doorway": M.doorway(L),
+        # 씨앗함(snapshot-plaza.md 2절, 2026-12-13): 열린 제안 전부 + 마감된 제안 최근 10편, 찬반 수와 결정. 원장 묶음에 없으면 빈 판
+        "seed_box": L.seed_box or {"open_days": 14, "open_count": 0, "closed_count": 0, "adopted_count": 0, "open": [], "closed": []},
         "dashboard": dash, "sociogram": M.sociogram(L), "scenes": sc["cards"][-10:],
     }
     # 광장 자체 형식(스냅샷 2). 처음에 얹으려던 다른 렌더러의 snapshot v1 껍데기(office·agents·rooms·최상위 activity)는
