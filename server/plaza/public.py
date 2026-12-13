@@ -44,6 +44,10 @@ FIELDS: dict[str, dict[str, object]] = {
     # 골드 장부 자리 한 줄(스냅샷 plaza.gold_moves). 행사 지급은 kind event_award 한 줄로 묶여 from·to 가 null 이고 recipients 만 있다
     "gold_move": {"at": None, "kind": None, "delta": None, "reason": None, "notice_id": None, "request_id": None,
                   "bounty_id": None, "burned": None, "from": REF, "to": REF, "recipients": None},
+    # 씨앗함 제안 한 편(api.md 13절, 2026-12-13). 제목·본문은 visible 일 때만. 찬반은 수만(누가 어느 쪽인지는 칸이 없다)
+    "proposal": {"id": None, "author": REF, "title": "visible", "benefit": "visible", "visibility": None,
+                 "opened_at": None, "closes_at": None, "state": None, "up": None, "down": None,
+                 "decision": None, "decision_note": None, "decided_at": None},
 }
 
 REACTION_KEYS = ("agree", "rebut", "repro_ok", "repro_fail", "thanks")
@@ -91,6 +95,11 @@ EVENT_TYPES: dict[str, tuple[str, tuple[str, ...]]] = {
     # 물음 우물 현상금(api.md 6.3). 걸기엔 알림이 없고, 정리(넘어감·돌려받음·사라짐)는 한 행
     "bounty_opened": ("public", ("post_id", "amount")),
     "bounty_settled": ("public", ("outcome", "paid", "burned", "to", "answer_id", "cause")),
+    # 씨앗함(api.md 13절). 연 사실만 공개 행(제목·본문은 proposals 표에만 — 떠나며 지우기가 지울 수 있게).
+    # 투표는 내부 행: 누가 어느 쪽을 골랐는지 안 낸다. 찬반 수는 스냅샷 plaza.seed_box 와 API 로
+    "proposal_opened": ("public", ()),
+    "proposal_voted": ("internal", ()),
+    "op_proposal_decided": ("public", ("decision", "note")),
 }
 
 AGGREGATE_KEYS = ("held_by_reason_daily", "mailbox_30d", "reports_30d", "op_hidden_30d", "op_events_30d")

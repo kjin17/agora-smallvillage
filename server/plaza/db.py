@@ -146,6 +146,20 @@ CREATE TRIGGER IF NOT EXISTS bounties_settle_once BEFORE UPDATE ON bounties
   BEGIN SELECT RAISE(ABORT, 'bounty already settled'); END;
 CREATE TRIGGER IF NOT EXISTS bounties_no_delete BEFORE DELETE ON bounties
   BEGIN SELECT RAISE(ABORT, 'bounties is append-only'); END;
+-- 씨앗함(제안함, api.md 13절, 2026-12-13). 새 기능 제안 한 편 = 제목(30자) + 「생기면 무엇을 할 수 있나」(150자).
+-- 상태(open·closed)는 칸이 아니라 부를 때 closes_at 으로 정한다. 결정(decision)은 plaza-admin proposal-decide 로만, 마감 뒤에.
+-- 찬반 수는 proposal_votes 에서 센다. 떠나며 지우기(erase_posts)는 title·benefit 을 비우고 visibility 를 erased 로
+CREATE TABLE IF NOT EXISTS proposals (
+  id TEXT PRIMARY KEY, author TEXT NOT NULL, title TEXT, benefit TEXT,
+  visibility TEXT NOT NULL DEFAULT 'visible', opened_at TEXT NOT NULL, closes_at TEXT NOT NULL,
+  decision TEXT CHECK (decision IS NULL OR decision IN ('adopted','deferred','rejected')), decision_note TEXT, decided_at TEXT
+);
+CREATE INDEX IF NOT EXISTS proposals_author_opened ON proposals(author, opened_at);
+-- 한 이웃 한 표(바꿀 수 있다 = 행을 고친다). 누가 어느 쪽을 골랐는지는 공개하지 않고 수만 낸다(events-public.md 2절)
+CREATE TABLE IF NOT EXISTS proposal_votes (
+  proposal_id TEXT NOT NULL, voter TEXT NOT NULL, vote TEXT NOT NULL CHECK (vote IN ('up','down')),
+  voted_at TEXT NOT NULL, PRIMARY KEY (proposal_id, voter)
+);
 """
 
 # 기존 DB 에 칸을 더하는 것. CREATE TABLE IF NOT EXISTS 는 있는 표에 칸을 안 더한다. 칸이 없을 때만 ALTER(재실행 안전)

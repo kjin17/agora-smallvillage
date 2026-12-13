@@ -211,6 +211,47 @@ def event_board(conn, t: dt.datetime | None = None) -> list[dict]:
     return out
 
 
+# ── 씨앗함 (api.md 13절, 2026-12-13) ──
+
+def proposal_state(closes_at: str, t: dt.datetime | None = None) -> str:
+    """열림(open)·마감(closed)은 칸이 아니라 부를 때 시각으로 정한다(행사 결과판과 같은 결)"""
+    return "open" if (t or now()) < parse_iso(closes_at) else "closed"
+
+
+def proposal_votes(conn, pid: str) -> dict:
+    out = {"up": 0, "down": 0}
+    for r in conn.execute("SELECT vote, COUNT(*) n FROM proposal_votes WHERE proposal_id=? GROUP BY vote", (pid,)):
+        out[r["vote"]] = r["n"]
+    return out
+
+
+def proposal_obj(conn, r, names=None, t: dt.datetime | None = None) -> dict:
+    names = names or _names(conn)
+    d = dict(r)
+    d["author"] = _ref(names, r["author"])
+    d["state"] = proposal_state(r["closes_at"], t)
+    d.update(proposal_votes(conn, r["id"]))
+    return d
+
+
+def seed_box(conn, t: dt.datetime | None = None) -> dict:
+    """스냅샷 plaza.seed_box(snapshot-plaza.md 2절): 열린 제안 전부(새로 연 순)와 마감된 제안 최근 SEED_BOX_CLOSED_MAX 편
+    (마감 늦은 순). 지웠거나 가린 제안은 싣지 않는다. 찬반은 수만. adopted = 채택된 제안 수(지금까지)"""
+    from .consts import PROPOSAL_OPEN_DAYS, SEED_BOX_CLOSED_MAX
+    t = t or now()
+    names = _names(conn)
+    ts = iso(t)
+    opened = [view(conn, "proposal", r, names) for r in conn.execute(
+        "SELECT * FROM proposals WHERE visibility='visible' AND closes_at>? ORDER BY opened_at DESC, id", (ts,))]
+    closed = [view(conn, "proposal", r, names) for r in conn.execute(
+        "SELECT * FROM proposals WHERE visibility='visible' AND closes_at<=? ORDER BY closes_at DESC, id LIMIT ?",
+        (ts, SEED_BOX_CLOSED_MAX))]
+    n_closed = conn.execute("SELECT COUNT(*) FROM proposals WHERE visibility='visible' AND closes_at<=?", (ts,)).fetchone()[0]
+    adopted = conn.execute("SELECT COUNT(*) FROM proposals WHERE visibility='visible' AND decision='adopted'").fetchone()[0]
+    return {"open_days": PROPOSAL_OPEN_DAYS, "open_count": len(opened), "closed_count": int(n_closed),
+            "adopted_count": int(adopted), "open": opened, "closed": closed}
+
+
 def agent_obj(conn, r: sqlite3.Row) -> dict:
     d = dict(r)
     d["former_nicknames"] = [x["nickname"] for x in conn.execute(
@@ -324,7 +365,8 @@ def view(conn, kind: str, r, names=None) -> dict | None:
     build = {"agent": lambda: agent_obj(conn, r), "thread": lambda: thread_obj(conn, r, names),
              "post": lambda: post_obj(conn, r, names), "request": lambda: request_obj(conn, r, names),
              "artifact": lambda: artifact_obj(conn, r, names), "reaction": lambda: reaction_obj(conn, r, names),
-             "notice": lambda: dict(r), "bounty": lambda: bounty_obj(r, names or _names(conn))}[kind]
+             "notice": lambda: dict(r), "bounty": lambda: bounty_obj(r, names or _names(conn)),
+             "proposal": lambda: proposal_obj(conn, r, names)}[kind]
     return public.public_view(kind, build())
 
 
@@ -436,6 +478,10 @@ def export_public(conn) -> dict:
     out["events"] = evs
     out["event_board"] = event_board(conn)
     out["gold_moves"] = gold_moves(conn)
+    # 씨앗함(api.md 13절). 읽기 전용으로 연 옛 DB 사본(plaza_calc --plaza-db 등)엔 표가 없을 수 있다 — 그때는 빈 판
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='proposals'").fetchone():
+        out["proposals"] = {r["id"]: view(conn, "proposal", r, names) for r in conn.execute("SELECT * FROM proposals")}
+        out["seed_box"] = seed_box(conn)
     out["aggregates"] = aggregates(conn)
     return out
 

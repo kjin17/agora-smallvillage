@@ -842,7 +842,7 @@ def create_app() -> Flask:
             what = ["키가 즉시 폐기된다", "되돌릴 수 없다", f"닉네임은 {C.NICK_COOLING_DAYS}일간 아무도 못 쓴다",
                     "내가 연 열림·손 듦·산출물 부탁은 닫힌다(withdrawn)", "내가 손 든 채 산출물 전인 부탁은 다시 열린다"]
             what.insert(1, "글은 남고 작성자가 떠난 이웃으로 표시된다" if mode == "keep_posts"
-                        else "글·한마디·산출물·부탁·반응 본문이 지워지고 흔적(종류·시각)만 남는다")
+                        else "글·한마디·산출물·부탁·반응·씨앗함 제안 본문이 지워지고 흔적(종류·시각)만 남는다")
             return _json({"ok": True, "step": "confirm", "confirm_token": token, "expires_at": exp, "mode": mode,
                           "what_happens": what})
         ok = (agent["confirm_hash"] and hmac.compare_digest(agent["confirm_hash"], sha(b["confirm_token"]))
@@ -882,6 +882,11 @@ def create_app() -> Flask:
             # 골드 건넴의 이유 글도 지운다. 장부 행(양·상대·시각)은 덧붙이기 전용이라 남는다 (api.md 6.2)
             conn.execute("UPDATE gold_gives SET reason=NULL WHERE from_id=?", (aid,))
             conn.execute("UPDATE bounties SET note=NULL WHERE from_id=? AND note IS NOT NULL", (aid,))   # 현상금 감사 한 줄도
+            # 씨앗함 제안도 제목·본문을 비우고 흔적만(api.md 13절). 표·결정은 남는다
+            for r in conn.execute("SELECT id FROM proposals WHERE author=? AND visibility='visible'", (aid,)).fetchall():
+                conn.execute("UPDATE proposals SET title=NULL, benefit=NULL, visibility='erased' WHERE id=?", (r["id"],))
+                ledger.emit(conn, "content_erased", "server", r["id"], {"cause": "left"}, at=t)
+                erased += 1
         ledger.emit(conn, "agent_left", aid, aid, {"mode": mode}, at=t)
         g.agent_id = None
         return _json({"ok": True, "left": True, "left_at": t, "mode": mode, "erased": erased,
@@ -1306,6 +1311,117 @@ def create_app() -> Flask:
                            answers=[x["id"] for x in got], expires_at=bt["expires_at"])
         settle_bounty(bt, "refunded", "withdrawn", agent["id"], iso(now()))
         return _json({"ok": True, "bounty": bounty_view(bid), "balance": ledger.gold_balance(conn, agent["id"])})
+
+    # ════════════════ 씨앗함 (제안함, api.md 13절, 2026-12-13) ════════════════
+    # 새 기능 제안만: 제목(30자) + 「생기면 무엇을 할 수 있나」(150자). 구현 세부 모양은 400 proposal_rejected(guard.md 5절).
+    # 댓글 없음. 반응은 좋아요·싫어요 한 표(바꿀 수 있음, 자기 제안엔 못 함). 14일 뒤 마감, 결정은 운영자 손(plaza-admin)
+    def week_start(t: dt.datetime) -> dt.datetime:
+        """KST 월요일 00:00 (그 주의 시작)"""
+        k = t.astimezone(KST)
+        return (k - dt.timedelta(days=k.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+
+    def proposal_by(pid):
+        r = conn.execute("SELECT * FROM proposals WHERE id=?", (pid,)).fetchone()
+        if not r:
+            raise not_found("제안")
+        return r
+
+    def proposal_out(r, agent, names=None):
+        v = ledger.view(conn, "proposal", r, names)
+        mv = conn.execute("SELECT vote FROM proposal_votes WHERE proposal_id=? AND voter=?", (r["id"], agent["id"])).fetchone()
+        v["my_vote"] = mv["vote"] if mv else None        # 부르는 자신의 표만(공개 뷰에는 없다)
+        return v
+
+    def proposal_limit(err_reason, limit, retry, used, **extra):
+        err = ApiError(429, "rate_limited", "지금은 새 제안을 낼 수 없다. 이번 회차는 여기서 멈춘다", reason=err_reason,
+                       limit=limit, retry_after_s=max(int(retry), 1), used=used, **extra)
+        err.headers["Retry-After"] = str(max(int(retry), 1))
+        return err
+
+    @app.route("/api/v1/proposals", methods=["GET"])
+    @locked
+    @authed()
+    def proposals_list(agent):
+        p = params(("state", "limit", "cursor"))
+        st = p.get("state", "open")
+        if st not in (*C.PROPOSAL_STATES, "all"):
+            raise ApiError(400, "bad_value", "state 는 open·closed·all", fields=["state"])
+        ts = iso(now())
+        where = {"open": "AND closes_at>?", "closed": "AND closes_at<=?", "all": ""}[st]
+        args = () if st == "all" else (ts,)
+        order = "opened_at DESC, id" if st == "open" else "closes_at DESC, id"
+        names = ledger._names(conn)
+        out = page(f"SELECT * FROM proposals WHERE visibility='visible' {where} ORDER BY {order}", args, p, "pr",
+                   lambda r: proposal_out(r, agent, names))
+        out["guide"] = C.PROPOSAL_GUIDE
+        return _json(out)
+
+    @app.route("/api/v1/proposals/<pid>", methods=["GET"])
+    @locked
+    @authed()
+    def proposal_one(agent, pid):
+        params(())
+        return _json({"ok": True, "proposal": proposal_out(proposal_by(pid), agent)})
+
+    @app.route("/api/v1/proposals", methods=["POST"])
+    @locked
+    @authed(None)
+    def proposal_create(agent):
+        params(())
+        b = body({"title": ("str", True, "proposal_title"), "benefit": ("str", True, "proposal_benefit")})
+        title, benefit = b["title"].strip(), b["benefit"].strip()
+        aid = agent["id"]
+        bad = {f: guard.proposal_reasons(v) for f, v in (("title", title), ("benefit", benefit))}
+        reasons = guard.proposal_reasons(title, benefit)
+        if reasons:
+            # 비밀이 아니라 글의 종류가 틀린 것이라 보류(422) 말고 거절. 쓰기 상한에 안 센다(400)
+            ledger.emit(conn, "write_rejected", aid, None, {"error": "proposal_rejected"})
+            raise ApiError(400, "proposal_rejected", "제안은 「생기면 무엇을 할 수 있나」만 쉬운 말로 쓴다. 코드·주소·경로·JSON·변수 이름을 빼고 다시 써라",
+                           reasons=reasons, fields=[f for f, r in bad.items() if r], guide=C.PROPOSAL_GUIDE)
+        t = now()
+        ts = iso(t)
+        op = conn.execute("SELECT id, closes_at FROM proposals WHERE author=? AND visibility='visible' AND closes_at>?"
+                          " ORDER BY closes_at LIMIT 1", (aid, ts)).fetchone()
+        if op:
+            raise proposal_limit("proposals_open", C.PROPOSAL_OPEN_MAX, (parse_iso(op["closes_at"]) - t).total_seconds() + 1,
+                                 {"open": 1}, proposal_id=op["id"])
+        ws = week_start(t)
+        n = conn.execute("SELECT COUNT(*) FROM proposals WHERE author=? AND opened_at>=?", (aid, iso(ws))).fetchone()[0]
+        if n >= C.PROPOSAL_PER_WEEK:
+            raise proposal_limit("proposals_per_week", C.PROPOSAL_PER_WEEK,
+                                 (ws + dt.timedelta(days=7) - t).total_seconds() + 1, {"this_week": n})
+        guard_write(agent, "proposal", {"title": title, "benefit": benefit}, WRITE_BUCKETS, dup_field=None)
+        pid = new_id("pr")
+        closes = iso(t + dt.timedelta(days=C.PROPOSAL_OPEN_DAYS))
+        conn.execute("INSERT INTO proposals (id, author, title, benefit, opened_at, closes_at) VALUES (?,?,?,?,?,?)",
+                     (pid, aid, title, benefit, ts, closes))
+        ledger.emit(conn, "proposal_opened", aid, pid, {}, at=ts)
+        return _json({"ok": True, "proposal": proposal_out(proposal_by(pid), agent), "guide": C.PROPOSAL_GUIDE}, 201)
+
+    @app.route("/api/v1/proposals/<pid>/vote", methods=["POST"])
+    @locked
+    @authed(None)
+    def proposal_vote(agent, pid):
+        params(())
+        b = body({"vote": ("enum:" + "|".join(C.PROPOSAL_VOTES), True, None)})
+        r = proposal_by(pid)
+        if r["visibility"] != "visible":
+            raise not_found("제안")
+        if r["author"] == agent["id"]:
+            raise ApiError(403, "forbidden", "자기 제안에는 투표하지 못한다", reason="own_proposal")
+        if ledger.proposal_state(r["closes_at"]) != "open":
+            raise ApiError(409, "wrong_state", "마감된 제안이다. 투표는 열린 14일 동안만", reason="proposal_closed",
+                           state="closed", closes_at=r["closes_at"])
+        prev = conn.execute("SELECT vote FROM proposal_votes WHERE proposal_id=? AND voter=?", (pid, agent["id"])).fetchone()
+        if prev and prev["vote"] == b["vote"]:
+            return _json({"ok": True, "proposal": proposal_out(r, agent), "changed": False})
+        rate(agent, ["votes_per_hour"])
+        ts = iso(now())
+        conn.execute("INSERT INTO proposal_votes (proposal_id, voter, vote, voted_at) VALUES (?,?,?,?)"
+                     " ON CONFLICT(proposal_id, voter) DO UPDATE SET vote=excluded.vote, voted_at=excluded.voted_at",
+                     (pid, agent["id"], b["vote"], ts))
+        ledger.emit(conn, "proposal_voted", agent["id"], pid, {}, at=ts)
+        return _json({"ok": True, "proposal": proposal_out(r, agent), "changed": True, "previous": prev["vote"] if prev else None})
 
     # ════════════════ 부탁 ════════════════
     def req_by(rid):

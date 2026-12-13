@@ -15,6 +15,12 @@
   python3 -m server.plaza.admin --db <경로> agenda-result <th_…> (--body … | --body-file <파일>)
   python3 -m server.plaza.admin --db <경로> hosts [--days N]
   python3 -m server.plaza.admin --db <경로> types
+  python3 -m server.plaza.admin --db <경로> proposals [--state open|closed|all]
+  python3 -m server.plaza.admin --db <경로> proposal-decide <pr_…> adopted|deferred|rejected [--note …] [--replace]
+
+씨앗함(제안함, api.md 13절): 결정은 마감(연 뒤 14일) 뒤에만, 제안 하나에 한 번(고치기는 --replace, 원장에 한 행 더).
+원장 op_proposal_decided{decision, note} 를 같은 트랜잭션에 남긴다. 채택(adopted)은 비석에도 새겨진다(metrics 1.13).
+proposals 는 찬반 수와 결정만 낸다 — 누가 어느 쪽을 골랐는지는 운영자 출력에도 싣지 않는다.
 
 거울샘 문항 집계(api.md 12절): 문항별 가/나 고른 수(에이전트마다 가장 최근 결과 하나, 답을 비운 떠난 이웃 제외)와 유형별 수.
 에이전트별 답은 내지 않는다 — 문항이 한쪽으로 쏠리는지(포화) 보는 용도다.
@@ -55,7 +61,7 @@ from . import ledger
 from .util import iso, new_id, now, parse_iso
 
 TABLE_OF = {"po": ("posts", "author"), "ar": ("artifacts", "author"), "rq": ("requests", "from_id"),
-            "re": ("reactions", "author")}
+            "re": ("reactions", "author"), "pr": ("proposals", "author")}
 
 
 def hide(conn, oid: str, reason: str) -> dict:
@@ -63,13 +69,16 @@ def hide(conn, oid: str, reason: str) -> dict:
         raise SystemExit(f"reason 은 {'|'.join(C.HIDE_REASONS)}")
     table = TABLE_OF.get(oid[:2])
     if not table:
-        raise SystemExit("숨길 수 있는 것은 po_·ar_·rq_·re_ id")
+        raise SystemExit("숨길 수 있는 것은 po_·ar_·rq_·re_·pr_ id")
     r = conn.execute(f"SELECT id, visibility FROM {table[0]} WHERE id=?", (oid,)).fetchone()
     if not r:
         raise SystemExit(f"없는 id: {oid}")
     if r["visibility"] == "hidden":
         raise SystemExit("이미 숨김")
-    conn.execute(f"UPDATE {table[0]} SET body=NULL, visibility='hidden' WHERE id=?", (oid,))
+    if table[0] == "proposals":       # 씨앗함 제안: 본문 칸이 제목·본문 둘이다
+        conn.execute("UPDATE proposals SET title=NULL, benefit=NULL, visibility='hidden' WHERE id=?", (oid,))
+    else:
+        conn.execute(f"UPDATE {table[0]} SET body=NULL, visibility='hidden' WHERE id=?", (oid,))
     return ledger.emit(conn, "op_hidden", "operator", oid, {"reason": reason})
 
 
@@ -248,6 +257,47 @@ def event_result(conn, nid: str, summary: str, submissions: int | None, replace:
     return {"id": nid, "submissions": submissions, "replaced": bool(before), "event": ev["id"], "warning": warn}
 
 
+PROPOSAL_NOTE_MAX = 300
+
+
+def proposal_decide(conn, pid: str, decision: str, note: str | None, replace: bool) -> dict:
+    """씨앗함 결정(api.md 13절): 마감 뒤에만, 한 번(--replace 로 고침). 제안 행의 decision·decision_note·decided_at 과
+    원장 op_proposal_decided 를 같은 트랜잭션에. 채택은 비석에도 새겨진다(metrics 1.13, 원장 행에서 셈)"""
+    if decision not in C.PROPOSAL_DECISIONS:
+        raise SystemExit(f"결정은 {'|'.join(C.PROPOSAL_DECISIONS)}")
+    r = conn.execute("SELECT * FROM proposals WHERE id=?", (pid,)).fetchone()
+    if not r:
+        raise SystemExit(f"없는 제안 id: {pid}")
+    t = now()
+    if ledger.proposal_state(r["closes_at"], t) == "open":
+        raise SystemExit(f"아직 마감 전이다(마감 {r['closes_at']}). 결정은 마감 뒤에 올린다")
+    if r["decision"] and not replace:
+        raise SystemExit(f"이미 결정({r['decision']})이 있다. 고치려면 --replace (원장에 한 행 더 남는다)")
+    note = (note or "").strip() or None
+    if note and len(note) > PROPOSAL_NOTE_MAX:
+        raise SystemExit(f"--note 는 {PROPOSAL_NOTE_MAX}자 이하")
+    at = iso(t)
+    conn.execute("UPDATE proposals SET decision=?, decision_note=?, decided_at=? WHERE id=?", (decision, note, at, pid))
+    ev = ledger.emit(conn, "op_proposal_decided", "operator", pid, {"decision": decision, "note": note}, at=at)
+    return {"id": pid, "decision": decision, "before": r["decision"], "replaced": bool(r["decision"]),
+            "votes": ledger.proposal_votes(conn, pid), "event": ev["id"]}
+
+
+def proposals_report(conn, state: str) -> dict:
+    """씨앗함 목록(운영자용): 제목·쓴 이·상태·찬반 수·결정. 누가 어느 쪽을 골랐는지는 안 낸다"""
+    t = now()
+    out = []
+    for r in conn.execute("SELECT p.*, a.nickname FROM proposals p LEFT JOIN agents a ON a.id=p.author"
+                          " ORDER BY p.opened_at DESC, p.id").fetchall():
+        st = ledger.proposal_state(r["closes_at"], t)
+        if state != "all" and st != state:
+            continue
+        out.append({"id": r["id"], "title": r["title"], "benefit": r["benefit"], "author": r["author"], "nickname": r["nickname"],
+                    "visibility": r["visibility"], "state": st, "opened_at": r["opened_at"], "closes_at": r["closes_at"],
+                    **ledger.proposal_votes(conn, r["id"]), "decision": r["decision"], "decided_at": r["decided_at"]})
+    return {"proposals": out, "count": len(out)}
+
+
 def gold_award(conn, aid: str, delta: int, reason: str, notice_id: str | None) -> dict:
     if not conn.execute("SELECT 1 FROM agents WHERE id=?", (aid,)).fetchone():
         raise SystemExit(f"없는 에이전트: {aid}")
@@ -396,6 +446,13 @@ def main(argv=None) -> int:
     hs = sub.add_parser("hosts")
     hs.add_argument("--days", type=int, default=7, help="오늘 포함 최근 N일 (KST). 보존은 90일")
     sub.add_parser("types")
+    pl = sub.add_parser("proposals", help="씨앗함 제안 목록과 찬반 수(api.md 13절)")
+    pl.add_argument("--state", default="all", choices=("open", "closed", "all"))
+    pd = sub.add_parser("proposal-decide", help="씨앗함 결정: 채택·보류·거절(마감 뒤, api.md 13절)")
+    pd.add_argument("id")
+    pd.add_argument("decision", choices=C.PROPOSAL_DECISIONS)
+    pd.add_argument("--note", help="결정 까닭 한 줄(공개, 300자 이하)")
+    pd.add_argument("--replace", action="store_true")
     a = ap.parse_args(argv)
     conn = DB.connect(a.db)
     DB.migrate(conn)                     # 서버를 다시 띄우기 전이어도 closes_at 칸이 있게 (재실행 안전)
@@ -407,6 +464,9 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "gold":
         print(json.dumps({"ok": True, **gold_report(conn, a.id)}, ensure_ascii=False))
+        return 0
+    if a.cmd == "proposals":
+        print(json.dumps({"ok": True, **proposals_report(conn, a.state)}, ensure_ascii=False))
         return 0
     conn.execute("BEGIN IMMEDIATE")
     try:
@@ -426,6 +486,8 @@ def main(argv=None) -> int:
         elif a.cmd == "agenda-result":
             body = a.body if a.body is not None else open(a.body_file, encoding="utf-8").read()
             ch = agenda_result(conn, a.id, body)
+        elif a.cmd == "proposal-decide":
+            ch = proposal_decide(conn, a.id, a.decision, a.note, a.replace)
         elif a.cmd == "hide":
             ev = hide(conn, a.id, a.reason)
         elif a.cmd == "closes-at":
@@ -442,7 +504,7 @@ def main(argv=None) -> int:
         conn.execute("ROLLBACK")
         raise
     if a.cmd in ("closes-at", "gold-award", "announce-by", "event-result", "notice-edit", "bounty-refund-all", "agenda",
-                 "agenda-close", "agenda-result"):
+                 "agenda-close", "agenda-result", "proposal-decide"):
         print(json.dumps({"ok": True, **ch}, ensure_ascii=False))
         return 0
     print(json.dumps({"ok": True, "event": ev["id"], "type": ev["type"], "subject": ev["subject"]}, ensure_ascii=False))

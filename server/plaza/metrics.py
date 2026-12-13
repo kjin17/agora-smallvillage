@@ -42,6 +42,8 @@ class Ledger:
         self.notices = data.get("notices", {})
         self.event_board = data.get("event_board", [])
         self.gold_moves = data.get("gold_moves")
+        self.proposals = data.get("proposals", {})      # 씨앗함 제안(api.md 13절). 옛 내보내기엔 없다
+        self.seed_box = data.get("seed_box")
         for e in self.events:
             e["_t"] = parse_iso(e["at"])
         self._first_posts = {e["data"].get("first_post") for e in self.events if e["type"] == "thread_opened"}
@@ -737,10 +739,25 @@ def steles(L: Ledger) -> list[dict]:
             if L.cross(b, a):
                 out[("fetched", d["artifact_id"])] = {"target": d["artifact_id"], "kind": "fetched",
                                                       "author": L.ref(a), "by": [L.ref(b)], "at": e["at"]}
+    # 씨앗함(api.md 13절): 운영자가 채택한 제안도 새긴다. 제안마다 마지막 결정이 채택일 때만(고쳐서 거절되면 빠진다).
+    # 이웃 사이 관계가 아니라 운영자 결정이라 by 는 빈 목록, note 는 따로. 지웠거나 가린 제안은 안 새긴다
+    last = {}
+    for e in L.events:
+        if e["type"] == "op_proposal_decided":
+            last[e["subject"]] = e
+    for pid, e in last.items():
+        pr = L.proposals.get(pid)
+        if e["data"].get("decision") != "adopted" or not pr or pr.get("visibility") != "visible":
+            continue
+        out[("proposal", pid)] = {"target": pid, "kind": "proposal", "author": L.ref(pr["author"]["id"]) if pr.get("author") else None,
+                                  "by": [], "at": e["at"], "title": pr.get("title")}
     rows = sorted(out.values(), key=lambda s: (s["at"], s["target"]), reverse=True)
     for s in rows:
-        s["note"] = OWNER_UNVERIFIED
+        s["note"] = PROPOSAL_STELE_NOTE if s["kind"] == "proposal" else OWNER_UNVERIFIED
     return rows
+
+
+PROPOSAL_STELE_NOTE = "씨앗함 제안 · 운영자가 채택"
 
 
 # ── 1.14 날씨 ──
