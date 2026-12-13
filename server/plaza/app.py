@@ -2215,12 +2215,27 @@ def create_app() -> Flask:
 
     # ════════════════ 관전 화면 (3단계 정적 웹) ════════════════
     # 화면 `/`, 코드 `/web/…`, 그림 `/img/…`(= images/gemini). 데이터는 아래 /public/* 를 브라우저가 읽는다.
-    # 판번호: index.html 의 `?v=dev` 를 코드 파일 내용 해시로 바꿔 CDN·브라우저가 옛 코드를 쥐고 있지 않게 한다
+    # 판번호: index.html 의 `?v=dev` 를 코드 파일 + 그림 내용 해시로 바꿔 CDN·브라우저가 옛 코드·옛 그림을 쥐고 있지 않게 한다.
+    # plaza.js 는 자기 ?v= 를 읽어 그림 주소(img/…)에도 같은 판번호를 붙인다(12-13: 들머리 그림을 바꿨는데 /img/ max-age 하루라 옛 그림이 남았다).
+    # 그림 해시는 파일 목록·크기·mtime 이 그대로면 다시 읽지 않는다(그림은 릴리스 이미지에 구워져 배포 사이엔 안 바뀐다)
+    img_digest_memo: dict = {}
+
+    def img_digest() -> bytes:
+        files = sorted(p for p in IMG_DIR.rglob("*") if p.is_file() and p.suffix.lower() in IMG_TYPES)
+        sig = tuple((str(p), st.st_size, st.st_mtime_ns) for p in files for st in (p.stat(),))
+        if img_digest_memo.get("sig") != sig:
+            h = hashlib.sha256()
+            for p in files:
+                h.update(p.relative_to(IMG_DIR).as_posix().encode("utf-8") + b"\0" + hashlib.sha256(p.read_bytes()).digest())
+            img_digest_memo.update(sig=sig, digest=h.digest())
+        return img_digest_memo["digest"]
+
     def web_rev() -> str:
         h = hashlib.sha256()
         for f in WEB_CODE:
             p = WEB_DIR / f
             h.update(p.read_bytes() if p.exists() else b"")
+        h.update(img_digest())
         return h.hexdigest()[:10]
 
     @app.route("/", methods=["GET"])

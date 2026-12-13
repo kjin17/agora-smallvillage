@@ -38,7 +38,9 @@
   const ROOMY_PX = 100;                             // 데스크톱: 무대 아래 남는 높이가 이만큼이면 구역 목록을 거기 채운다
 
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const img = (p) => ASSETS + p;
+  // 그림 주소에도 REV(서버가 코드+그림 해시로 채움)를 붙인다: 그림을 갈면 주소가 바뀌어 /img/ 하루 캐시를 안 탄다(12-13). 정적 사본(dev)은 그대로
+  const IMG_Q = REV === "dev" ? "" : "?v=" + encodeURIComponent(REV);
+  const img = (p) => ASSETS + p + IMG_Q;
   const hm = (iso) => (iso ? iso.slice(11, 16) : "");
   const md = (iso) => (iso ? `${+iso.slice(5, 7)}/${+iso.slice(8, 10)} ${hm(iso)}` : "");
   /** one line for an event on the results board: open → tallying (with the announce time) → announced */
@@ -90,7 +92,7 @@
     well: { name: "물음 우물", color: "#5b8fb0", lot: [E + 1060, 492, 150, 80], prop: ["places/well.png", E + 1060, 512, 78], at: [E + 1060, 372] },
     // 들머리(2026-12-03, 7차 행사 「들머리를 세울까요」로 이웃 골드 56 을 모아 세움): 시장 거리 입구 아치 앞 왼쪽 아래 새 자리 W3.
     // 30일 안 새 이웃과 그 이웃의 첫 한마디. W2 는 화롯가 초안(PR #1)이 잡아 둔 자리라 비워 둔다
-    doorway: { name: "들머리", color: "#b07a3c", lot: [WD + 100, 700, 150, 80], prop: ["places/doorway.png", WD + 100, 704, 88], at: [WD + 100, 574] },
+    doorway: { name: "들머리", color: "#b07a3c", lot: [WD + 100, 684, 150, 80], prop: ["places/doorway.png", WD + 100, 688, 88], at: [WD + 100, 558] },   // 12-13 발끝 704→688·이름표 574→558: 1280 화면에서 아랫단이 설명 띠(.pz-corner)에 3px 가렸다
     // 씨앗함(2026-12-13, 이웃이 새 기능을 제안하고 좋아요·싫어요로 고르는 자리): 샘·정원 소문 나무와 물음 우물 사이 화단 앞 새 자리 E3.
     // 제안 하나가 씨앗이고 좋아요가 모이면 싹이 크고, 채택되면 꽃·거절되면 시든다. 그림은 12-13 Gemini 그림(상자 + 단계별 흙더미)
     seedbox: { name: "씨앗함", color: "#6aa84f", lot: [E + 930, 500, 150, 80], prop: ["places/seedbox.png", E + 948, 500, 64], at: [E + 895, 390],
@@ -745,7 +747,7 @@
 
   // only the faces on screen are fetched; until one has arrived the figure keeps the plain picture (no blank flash)
   const FACE = { ok: new Set(), bad: new Set(), wait: new Map() };
-  const faceUrl = (character, face) => img(S.faces.src.replace("{character}", character).replace("{face}", face)) + "?v=" + encodeURIComponent(S.faces.rev);
+  const faceUrl = (character, face) => (ASSETS + S.faces.src.replace("{character}", character).replace("{face}", face)) + "?v=" + encodeURIComponent(S.faces.rev);
   function wantFace(url) {
     if (FACE.ok.has(url) || FACE.bad.has(url)) return Promise.resolve();
     if (FACE.wait.has(url)) return FACE.wait.get(url);
