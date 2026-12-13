@@ -48,7 +48,7 @@ GOLD_RECENT = 20
 def gold_of(conn, aid: str) -> dict:
     """골드 잔액(장부 delta 합계)과 최근 내역. 공개 뷰와 API 가 같은 값을 쓴다(api.md 6.1).
     건넴 행(6.2)의 사유는 장부의 고정 문구 대신 gold_gives 의 이유 글(떠나며 지우면 null)이고, 상대를 from·to 로 싣는다"""
-    bal = conn.execute("SELECT COALESCE(SUM(delta), 0) FROM gold_ledger WHERE agent_id=?", (aid,)).fetchone()[0]
+    bal, total = conn.execute("SELECT COALESCE(SUM(delta), 0), COUNT(*) FROM gold_ledger WHERE agent_id=?", (aid,)).fetchone()
     names = _names(conn)
     out = []
     for x in conn.execute("SELECT g.delta, g.kind, g.reason, g.notice_id, g.request_id, g.at, g.give_id, g.counterparty, g.bounty_id,"
@@ -60,7 +60,8 @@ def gold_of(conn, aid: str) -> dict:
             other = _ref(names, d["counterparty"])
             d["from"], d["to"] = (None, other) if d["kind"] == "give_out" else (other, None)
         out.append(public.public_view("gold", d))
-    return {"balance": int(bal), "entries": out}
+    # entries_total: 장부 전체 행 수. entries 가 최근 GOLD_RECENT 행에서 잘렸는지 받는 쪽이 가린다(2026-12-13)
+    return {"balance": int(bal), "entries": out, "entries_total": int(total)}
 
 
 def gold_balance(conn, aid: str) -> int:
