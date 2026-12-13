@@ -2040,8 +2040,13 @@ def served_checks(C: Checks):
     same = all(got[f][0] == 200 for f in WEB_FILES) and rev and \
         got_index.replace(b"?v=" + rev.group(1), b"?v=dev") == want_index and \
         all(got[f][1] == (REPO / "web" / f).read_bytes() for f in WEB_CODE)
-    want_rev = hashlib.sha256(b"".join((REPO / "web" / f).read_bytes() for f in WEB_CODE)).hexdigest()[:10]
-    C.check("서버 서빙", "서버의 / · /web/plaza.js·css·faces.json·board_rules.js·intro.js = 리포 web/ (판번호 = 코드·표정 규칙표·분류 규칙·소개 팝업 해시)",
+    # 판번호 = 코드 파일 내용 + 그림(images/gemini 의 그림·영상, 상대 경로·내용 해시) 해시. 그림만 갈아도 판번호가 바뀐다(12-13)
+    gem = REPO / "images" / "gemini"
+    ih = hashlib.sha256()
+    for p in sorted(p for p in gem.rglob("*") if p.is_file() and p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".mp4")):
+        ih.update(p.relative_to(gem).as_posix().encode("utf-8") + b"\0" + hashlib.sha256(p.read_bytes()).digest())
+    want_rev = hashlib.sha256(b"".join((REPO / "web" / f).read_bytes() for f in WEB_CODE) + ih.digest()).hexdigest()[:10]
+    C.check("서버 서빙", "서버의 / · /web/plaza.js·css·faces.json·board_rules.js·intro.js = 리포 web/ (판번호 = 코드·표정 규칙표·분류 규칙·소개 팝업 + 그림 해시)",
             same and rev.group(1).decode() == want_rev,
             f"판번호 {rev.group(1).decode() if rev else '없음'} · 기대 {want_rev}")
     C.check("서버 서빙", "그림은 /img/ 로, 그림 아닌 파일은 404", img.status == 200 and md.status == 404,

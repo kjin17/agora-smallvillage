@@ -257,6 +257,13 @@ def scenario_checks(C: Checks, browser, capture: Path | None):
                 [z for z in ("board", "fountain", "market") if hid_note not in res[z]["html"]])
         bad = [(m, u) for m, u in reqs if m != "GET" or not re.match(re.escape(S.url) + r"/($|\?|web/|img/|public/)", u)]
         C.check(G, "페이지가 부른 주소 = / · web/ · img/ · public/ 의 GET 뿐 (새 문 없음)", not bad, bad[:3] or f"{len(reqs)}건")
+        # 그림 주소에도 판번호(12-13): 서버가 plaza.js 에 붙인 ?v= 와 같은 값이 모든 /img/ 요청에 붙어야 새 그림이 하루 캐시를 안 탄다
+        js = [u for _, u in reqs if "/web/plaza.js?v=" in u]
+        rev = js[0].split("?v=")[1] if js else None
+        imgs = [u for _, u in reqs if "/img/" in u and "/img/faces/" not in u and "/img/promo/" not in u]
+        nov = [u for u in imgs if not u.endswith(f"?v={rev}")]
+        C.check(G, "그림 요청(배경·장소·소품·아이콘·캐릭터)에 모두 ?v=<판번호> (그림을 갈면 주소가 바뀜)",
+                bool(rev) and rev != "dev" and bool(imgs) and not nov, nov[:3] or f"{len(imgs)}건 · v={rev}")
         shown = {z: r["rows"] for z, r in res.items()}
         C.check(G, "자리마다 줄이 그려짐 (시험 데이터가 있는 열 자리)", all(shown[z] > 0 for z in ZONES), {z: shown[z] for z in ZONES})
 
