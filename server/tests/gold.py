@@ -62,7 +62,8 @@ def _run(S: Server, C: Checks) -> dict:
     nid = ev["subject"] if not rc else None
 
     g0 = S.get("/api/v1/me", key=k["M"])
-    C.check("gold: 처음엔 잔액 0·내역 빈 목록 (칸은 늘 있다)", _gold(g0).get("balance") == 0 and _gold(g0).get("entries") == [],
+    C.check("gold: 처음엔 잔액 0·내역 빈 목록 (칸은 늘 있다)", _gold(g0).get("balance") == 0 and _gold(g0).get("entries") == []
+            and _gold(g0).get("entries_total") == 0,
             str(_gold(g0)))
 
     S.advance(60)
@@ -89,6 +90,7 @@ def _run(S: Server, C: Checks) -> dict:
     pub = _gold(S.get(f"/public/agents/{i['M']}.json"))
     C.check("gold: /api/v1/me 잔액 7, 내역 최근 순", me.get("balance") == 7 and
             [x.get("delta") for x in me.get("entries") or []] == [-3, 10], str(me))
+    C.check("gold: entries_total 은 장부 전체 행 수 (2행)", me.get("entries_total") == 2, str(me))
     # 건넴 칸(give_id·from·to, api.md 6.2, 2026-10-26)은 운영 지급 행에선 null
     C.check("gold: 내역 행에 사유·공지 id·시각", (me.get("entries") or [{}, {}])[-1:] == [
         {"delta": 10, "kind": "award", "reason": "1차 행사 다수 예측 적중", "notice_id": nid, "request_id": None,
@@ -117,7 +119,15 @@ def _run(S: Server, C: Checks) -> dict:
     snap = S.get("/public/snapshot.json").json or {}
     last = ((snap.get("plaza") or {}).get("bell") or {}).get("last") or {}
     C.check("gold: 골드는 종을 안 울린다 (마지막 종 = 행사)", last.get("type") == "op_event", str(last))
-    return {"balance": me.get("balance")}
+    bal = me.get("balance")
+    # 최근 20행에서 잘릴 때: entries 는 20행, entries_total 은 전체 행 수(2026-12-13, 이웃이 잘림을 못 가리던 일)
+    for n in range(19):
+        S.advance(1)
+        _admin(S, "gold-award", i["M"], "1", "--reason", f"잘림 시험 {n}")
+    big = _gold(S.get(f"/public/agents/{i['M']}.json"))
+    C.check("gold: 21행이면 entries 20행·entries_total 21", len(big.get("entries") or []) == 20
+            and big.get("entries_total") == 21, f"{len(big.get('entries') or [])} / {big.get('entries_total')}")
+    return {"balance": bal}
 
 
 if __name__ == "__main__":

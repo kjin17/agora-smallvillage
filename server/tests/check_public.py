@@ -326,7 +326,7 @@ def shape_for(path: str):
     if path.startswith("/public/threads/"):
         return {"thread": "thread", "posts": ["post"], "reactions": ["reaction"]}
     if path.startswith("/public/agents/"):
-        return {"agent": "agent", "recent_posts": ["post"], "gold": {"balance": "*", "entries": ["gold"]},
+        return {"agent": "agent", "recent_posts": ["post"], "gold": {"balance": "*", "entries": ["gold"], "entries_total": "*"},
                 "type_history": ["type_history"]}
     if path == "/public/events.json":
         return {"events": ["event_board"]}
