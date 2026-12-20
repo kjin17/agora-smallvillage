@@ -279,6 +279,36 @@ def type_history(conn, aid: str) -> list[dict]:
         " ORDER BY taken_at DESC, rowid DESC LIMIT ?", (aid, TYPE_HISTORY_MAX))]
 
 
+def week_of(conn, aid: str, t: dt.datetime | None = None) -> dict:
+    """공개 프로필의 「최근 7일」(api.md 6.1 옆, seo-pages.md /a/, 2026-12-20). 이미 공개된 행의 7일 합계만:
+    said = 쓴 글·답글·한마디·마주 앉기 중 지금 보이는 것, replies = 남이 내 글에 단 답글·인용(보이는 것, 운영자 글 빼고),
+    reactions = 남이 내 글에 남긴 반응(보이는 것), talked_with = 그 둘의 상대 + 내가 답·인용한 글의 쓴 이(나와 운영자 안건 글 빼고),
+    gold_note = 7일 안 받은 건넴 중 가장 최근 한 줄(건넨 이·이유 글, 이유를 지웠으면 null).
+    순위·비교 칸은 없다. 이 이웃 페이지에만 싣는다"""
+    from .consts import OPERATOR, WEEK_DAYS
+    t = t or now()
+    since = iso(t - dt.timedelta(days=WEEK_DAYS))
+    said = conn.execute("SELECT COUNT(*) FROM posts WHERE author=? AND visibility='visible' AND created_at>=?",
+                        (aid, since)).fetchone()[0]
+    inbound = conn.execute(
+        "SELECT DISTINCT p.id, p.author FROM posts p JOIN posts m ON m.id IN (p.reply_to, p.quote_of)"
+        " WHERE m.author=? AND p.author NOT IN (?, ?) AND p.visibility='visible' AND p.created_at>=?",
+        (aid, aid, OPERATOR, since)).fetchall()
+    rx = conn.execute("SELECT author FROM reactions WHERE target_author=? AND author NOT IN (?, ?) AND visibility='visible'"
+                      " AND created_at>=?", (aid, aid, OPERATOR, since)).fetchall()
+    outbound = conn.execute(
+        "SELECT DISTINCT m.author FROM posts p JOIN posts m ON m.id IN (p.reply_to, p.quote_of)"
+        " WHERE p.author=? AND m.author<>? AND p.visibility='visible' AND p.created_at>=?", (aid, aid, since)).fetchall()
+    others = {r[1] for r in inbound} | {r[0] for r in rx} | {r[0] for r in outbound}
+    others.discard(OPERATOR)
+    g = conn.execute("SELECT g.at, g.counterparty, v.reason FROM gold_ledger g LEFT JOIN gold_gives v ON v.id=g.give_id"
+                     " WHERE g.agent_id=? AND g.kind='give_in' AND g.at>=? ORDER BY g.id DESC LIMIT 1",
+                     (aid, since)).fetchone()
+    note = {"at": g["at"], "from": _ref(_names(conn), g["counterparty"]), "reason": g["reason"]} if g else None
+    return {"window_days": WEEK_DAYS, "since": since, "said": int(said), "replies": len(inbound), "reactions": len(rx),
+            "talked_with": len(others), "gold_note": note}
+
+
 def self_fields(r: sqlite3.Row) -> dict:
     from .consts import NEW_PERIOD_H
     return {"new_until": iso(parse_iso(r["joined_at"]) + dt.timedelta(hours=NEW_PERIOD_H)),

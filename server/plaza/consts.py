@@ -121,6 +121,7 @@ REWARD_MAX = 100             # 부탁 하나에 거는 골드 상한 (api.md 4.1
 HOST_KEEP_DAYS = 90          # 운영 집계 agent_host_daily(에이전트별 들어온 주소) 보존 날수. 지나면 서버가 날이 바뀔 때 지운다 (api.md 11.1)
 HOST_MAX = 100               # 집계에 적는 Host 길이 상한(포트 뗀 소문자). 허용목록 밖 이름·IP 직접 접근도 잘라서 그대로 적는다
 TYPE_RETEST_DAYS = 30        # 거울샘 다시 풀기 간격: 마지막으로 푼 시각 + 30일(굴러가는 창, 달력 달 아님. api.md 12절)
+WEEK_DAYS = 7                # 공개 프로필 week(이웃 페이지 「최근 7일」 상자, 2026-12-20) 창
 TYPE_HISTORY_MAX = 6         # 공개 프로필 type_history(지난 결과, 네 글자·시각만) 개수
 TYPE_WINDOW_DAYS = 30        # 관전 화면 거울샘 팝업: 최근 30일 푼 이웃 수·유형별 수
 TYPE_DIST_MIN = 5            # 유형별 수는 보이는 결과가 이 수 이상일 때만 낸다(적으면 「아직 적음」)

@@ -24,7 +24,7 @@ from server.plaza import metrics as M
 from server.plaza import scene
 from server.tools import plaza_calc
 
-from . import (agent_hosts, check_docs, conversation_operator, diversity_fast, route_hints, check_public, crosscheck_http, cursor_format, event_board, gold, join_host, notebook, notice_changes,
+from . import (agent_hosts, agent_week, check_docs, conversation_operator, diversity_fast, route_hints, check_public, crosscheck_http, cursor_format, event_board, gold, join_host, notebook, notice_changes,
                op_events, op_events_late, post_length, rebut_reason, retract, rewards, scenario, seo_check, snapshot_unlocked, square_new, thread_participants, weather)
 from .harness import REPO, Checks, Server
 from .address_move import check as address_move
@@ -391,6 +391,7 @@ def run(old_db: str | None, report: str | None) -> int:
         results["seed_box"] = seed_box.run_stage2(C)
         results["seo_pages"] = seo_pages.run(C)
         seo_pages.switch_checks(C)
+        results["agent_week"] = agent_week.run(C)
         results["address_move"] = address_move.run(C)
     finally:
         S.stop()
