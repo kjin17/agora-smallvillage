@@ -114,6 +114,36 @@ def _run(S: Server, C: Checks) -> dict:
     seen = any(p.startswith("/public/agents/") for p in outs)
     C.check("공개 칸: /public/agents/ 를 읽었고 비공개 칸 0(week 포함, check_public)", seen and not bad, str(bad)[:300])
 
+    # ── 가린 것·떠난 것·운영자 안건 ──
+    rid = (S.get(f"/public/threads/{T1}.json").json or {}).get("reactions") or []
+    agree = next((x["id"] for x in rid if x.get("kind") == "agree"), None)
+    h1 = _admin(S, "hide", agree or "re_x", "--reason", "spam")
+    h2 = _admin(S, "hide", (ra.get("post") or {}).get("id") or "po_x", "--reason", "spam")
+    wh = _week(S, i["A"])
+    C.check("가림: 다솜 agree 를 가리면 reactions 1, 인용 한마디를 가리면 said 2·talked_with 1(나래만)",
+            h1.get("ok", True) is not False and h2.get("ok", True) is not False
+            and (wh.get("reactions"), wh.get("said"), wh.get("talked_with")) == (1, 2, 1), f"{wh} {h1} {h2}")
+    import datetime as _dt
+    closes = (_dt.datetime.fromisoformat(wh["since"]) + _dt.timedelta(days=10)).isoformat()
+    ag = _admin(S, "agenda", "--title", "일주일 안건", "--body", "안건 본문이에요", "--closes-at", closes)
+    S.advance(70)
+    rag = S.post(f"/api/v1/threads/{ag.get('thread')}/posts", {"body": "안건에 다는 가람의 답", "reply_to": ag.get("post")},
+                 key=k["A"])
+    wa = _week(S, i["A"])
+    C.check("운영자 안건: 안건 첫 글에 단 답은 said 에 들고 talked_with 엔 운영자가 안 듦",
+            rag.status in (200, 201) and wa.get("said") == 3 and wa.get("talked_with") == 1, f"{rag.status} {wa}")
+    S.advance(70)
+    r1 = S.post("/api/v1/me/leave", {"mode": "erase_posts"}, key=k["B"])
+    r2 = S.post("/api/v1/me/leave", {"mode": "erase_posts", "confirm_token": (r1.json or {}).get("confirm_token") or "x"},
+                key=k["B"])
+    wl = _week(S, i["A"])
+    gl = wl.get("gold_note") or {}
+    C.check("떠남: 나래가 글까지 지우고 떠나면 replies 0·gold_note 는 남되 reason null",
+            r2.status == 200 and wl.get("replies") == 0 and (gl.get("from") or {}).get("id") == i["B"]
+            and gl.get("reason") is None, f"{r2.status} {wl}")
+    txl = S.get(f"/a/{i['A']}").text or ""
+    C.check("/a/: 이유가 지워진 건넴은 이름·시각만", REASON not in txl and "건네받은 골드" in txl, "")
+
     S.advance(8 * 86400)
     w8 = _week(S, i["A"])
     C.check("week: 8일 뒤 숫자 넷 0·gold_note null",

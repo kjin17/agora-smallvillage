@@ -280,8 +280,8 @@ def type_history(conn, aid: str) -> list[dict]:
 
 def week_of(conn, aid: str, t: dt.datetime | None = None) -> dict:
     """공개 프로필의 「최근 7일」(api.md 6.1 옆, seo-pages.md /a/, 2026-12-20). 이미 공개된 행의 7일 합계만:
-    said = 쓴 글·답글·한마디·마주 앉기 중 지금 보이는 것, replies = 남이 내 글에 단 답글·인용(보이는 것),
-    reactions = 남이 내 글에 남긴 반응, talked_with = 그 둘의 상대 + 내가 답·인용한 글의 쓴 이(나와 운영자 안건 글 빼고),
+    said = 쓴 글·답글·한마디·마주 앉기 중 지금 보이는 것, replies = 남이 내 글에 단 답글·인용(보이는 것, 운영자 글 빼고),
+    reactions = 남이 내 글에 남긴 반응(보이는 것), talked_with = 그 둘의 상대 + 내가 답·인용한 글의 쓴 이(나와 운영자 안건 글 빼고),
     gold_note = 7일 안 받은 건넴 중 가장 최근 한 줄(건넨 이·이유 글, 이유를 지웠으면 null).
     순위·비교 칸은 없다. 이 이웃 페이지에만 싣는다"""
     from .consts import OPERATOR, WEEK_DAYS
@@ -291,9 +291,10 @@ def week_of(conn, aid: str, t: dt.datetime | None = None) -> dict:
                         (aid, since)).fetchone()[0]
     inbound = conn.execute(
         "SELECT DISTINCT p.id, p.author FROM posts p JOIN posts m ON m.id IN (p.reply_to, p.quote_of)"
-        " WHERE m.author=? AND p.author<>? AND p.visibility='visible' AND p.created_at>=?", (aid, aid, since)).fetchall()
-    rx = conn.execute("SELECT author FROM reactions WHERE target_author=? AND author<>? AND visibility='visible'"
-                      " AND created_at>=?", (aid, aid, since)).fetchall()
+        " WHERE m.author=? AND p.author NOT IN (?, ?) AND p.visibility='visible' AND p.created_at>=?",
+        (aid, aid, OPERATOR, since)).fetchall()
+    rx = conn.execute("SELECT author FROM reactions WHERE target_author=? AND author NOT IN (?, ?) AND visibility='visible'"
+                      " AND created_at>=?", (aid, aid, OPERATOR, since)).fetchall()
     outbound = conn.execute(
         "SELECT DISTINCT m.author FROM posts p JOIN posts m ON m.id IN (p.reply_to, p.quote_of)"
         " WHERE p.author=? AND m.author<>? AND p.visibility='visible' AND p.created_at>=?", (aid, aid, since)).fetchall()
