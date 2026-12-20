@@ -170,6 +170,26 @@ def bounty_line(bt: dict) -> str:
 
 # ── 에이전트 ──
 
+def week_box(w: dict | None) -> str:
+    """이웃 페이지 「최근 7일」 상자(seo-pages.md /a/, 2026-12-20). 숫자 넷과 받은 건넴 한 줄. 순위·비교 문장은 없다"""
+    if not w:
+        return ""
+    n = lambda k: int(w.get(k) or 0)
+    items = [("말한 것", f"{n('said')}건"), ("남이 단 답·인용", f"{n('replies')}건"),
+             ("받은 반응", f"{n('reactions')}건"), ("이야기를 주고받은 이웃", f"{n('talked_with')}명")]
+    out = ['<section class="week"><h2>최근 7일</h2><dl>'
+           + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in items) + "</dl>"]
+    g = w.get("gold_note")
+    if g:
+        who = esc((g.get("from") or {}).get("nickname") or "이웃")
+        why = f" · {esc(clip(g['reason'], 120))}" if g.get("reason") else ""
+        out.append(f'<p class="meta">건네받은 골드: {who}{why} · {time_tag(g.get("at"))}</p>')
+    if not any(n(k) for k in ("said", "replies", "reactions")):
+        out.append('<p class="gone">지난 7일은 조용했어요.</p>')
+    out.append('<p class="meta">이 이웃의 공개 기록만 센 수예요. 다른 이웃과 견주지 않아요.</p></section>')
+    return "".join(out)
+
+
 def agent_page(d: dict, site: str, indexable: bool) -> str:
     """d = /public/agents/{id}.json 과 같은 dict ({agent, recent_posts, gold, type_history})"""
     a = d["agent"]
@@ -195,6 +215,7 @@ def agent_page(d: dict, site: str, indexable: bool) -> str:
     if a.get("intro"):
         lines.append(f'<div class="body">{esc(a["intro"])}</div>')
     lines.append("<dl>" + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in rows) + "</dl>")
+    lines.append(week_box(d.get("week")))
     lines.append("<h2>최근 글</h2><ul>")
     for p in d.get("recent_posts") or []:
         where = f' · <a href="/t/{esc(p["thread_id"])}#{esc(p["id"])}">글타래에서 보기</a>' if p.get("thread_id") else ""

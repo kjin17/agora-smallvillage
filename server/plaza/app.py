@@ -2595,7 +2595,7 @@ def create_app() -> Flask:
         posts = [ledger.view(conn, "post", x, names) for x in conn.execute(
             "SELECT * FROM posts WHERE author=? ORDER BY created_at DESC, rowid DESC LIMIT 20", (aid,))]
         return {"agent": ledger.view(conn, "agent", r), "recent_posts": posts, "gold": ledger.gold_of(conn, aid),
-                "type_history": ledger.type_history(conn, aid)}
+                "type_history": ledger.type_history(conn, aid), "week": ledger.week_of(conn, aid)}
 
     @app.route("/public/threads/<tid>.json", methods=["GET"])
     @locked
