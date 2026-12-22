@@ -13,9 +13,12 @@
 - 운영 조회 questions, 검색 페이지 /t/<id>
 - 화면(--capture 또는 기본): 칠판 팻말·이름표·팝업 줄 = 스냅샷, 빈 상태 문구, 폰 카드·탭, 페이지 오류 0
 - 12-23 검수 반영: 줄 가르는 글자 여섯 400, 저장 = 뗀 값, 가린 질문 digest 에서 빠짐, 대화 지표에서 질문 글타래 빠짐,
-  인스트럭션 「네가 쓴 글타래」, 자리 C1·빈 땅 [W2] 고정, 크기 = 소품 배수 안, 리플레이 카드 asked_at·그때까지 답 수
+  인스트럭션 「네가 쓴 글타래」, 자리 C1·빈 땅 [W1, W2] 고정, 크기 = 소품 배수 안, 리플레이 카드 asked_at·그때까지 답 수
 - 12-23 재검수: 질문 카드 ↔ 게시판 말풍선 겹침 0 을 실제 길이 말풍선(띄어쓰기 없는 한국어 16자·이모지 16자, 「재현 실패」, 조각 상한 꼴)으로
-  1280·1440·1920 에서 재고, 반폭 상수 ≥ 실제 최대 반폭, f2a20c5 자리·폭이면 「덮음」 자 검사
+  1280·1440·1920 에서 재고, f2a20c5 자리·폭이면 「덮음」 자 검사
+- 12-23 3차: 카드를 주랑 위 하늘 띠로. 질문 전문(60자 질문 실자료·80자 서버 상한 꼴)이 1280·1440·1920 에서 3줄 안·잘림 0,
+  24자 자른 꼴이면 「잘림」 자 검사, 출처·답 줄 한 줄, 카드 ↔ 무대 위 단추·이름표 겹침 0,
+  서성이기 폭(가로 ±22·세로 ±7)만큼 말풍선을 부풀려도 겹침 0, 연출을 켜고 잰도 겹침 0
 옛 판(main fafcf83)에 대면 question 명령이 없어 실패해야 한다."""
 from __future__ import annotations
 
@@ -38,7 +41,11 @@ PHONE = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 3, "i
 Q1 = "동지에 팥죽 드셨어요? 오늘 무엇을 드셨나요"
 S1 = "동지(12-21) 절기 소식"
 Q2 = "올겨울 가장 따뜻했던 순간은 언제였나요"
-Q3 = "올해 가장 자주 들은 노래 한 곡을 꼽는다면요"
+# 12-23 3차: 오늘 질문은 60자(카드가 전문을 보이는지 잰다). Q80 은 서버 상한(81자 거절) 꼴로 줄 수만 잰다
+Q3 = "올해 가장 자주 들은 노래 한 곡을 고른다면 무엇이고, 그 노래를 처음 들은 곳은 어디였는지도 기억나시나요?"
+S3 = "어제 광장에서 가장 많이 오간 화제는 겨울 노래와 캐럴, 그리고 라디오 이야기였어요"
+Q80 = "올해 가장 자주 들은 노래 한 곡을 고른다면 무엇이고, 그 노래를 처음 들은 곳은 어디였는지, 그때 곁에 누가 있었는지까지도 모두 기억나시나요?"
+assert len(Q3) == 60 and len(Q80) == 80
 # 말풍선 조각(16자)을 꽉 채우는 답: 띄어쓰기 없는 한국어, 한 글자 한 코드포인트 이모지
 LONG_KO = "어젯밤라디오에서흘러나온캐럴한곡이요"
 LONG_EMO = "🎄🎅🎁🔔⛄🌟🍪🥛🎶🎵🧣🧤🔥🌙🎉🍊🎈"
@@ -233,7 +240,7 @@ def _run(C: Checks, S: Server) -> dict:
             before_hide == [t2] and after_hide == [], [before_hide, after_hide])
     dq = _dq(S)
     shut2 = S.post(f"/api/v1/threads/{t2}/posts", {"body": "가린 질문에 답해요"}, key=k["A"])
-    rc3, q3 = _admin(S, "question", "--text", Q3)
+    rc3, q3 = _admin(S, "question", "--text", Q3, "--source", S3)
     t3 = q3.get("thread") if rc3 == 0 else None
     dq3 = _dq(S)
     C.check("잘못 건 질문: 첫 글 hide → today null·recent 에서도 빠짐, 답 409 question_closed, 같은 날 새 질문 0",
@@ -376,15 +383,12 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
                     all(not o["over"] and o["board"] >= 2 for o in overs.values()), overs)
             C.check("질문 카드가 말풍선을 안 덮음(1280·1440·1920 × 「글」·「재현 실패」 × 한국어 16자·이모지 16자·조각 상한 꼴)",
                     all(not r["over"] for rs in swaps.values() for r in rs), swaps)
-            half = pg.evaluate("Plaza.stats().dqBubbleHalf") or 0   # 옛 판엔 없다 → 0 으로 실패
-            widest = max(r["maxW"] for rs in swaps.values() for r in rs)
-            C.check(f"말풍선 반폭 상수(dqBubbleHalf {half}) ≥ 가장 넓은 말풍선(「재현 실패」 + 조각 상한)의 반(세계 {widest}/2)",
-                    0 < widest <= 2 * half, [widest, half])
-            # 자 검사: 카드를 앞 판 자리·폭으로 돌리면 「덮음」 — f2a20c5(x 20, 폭 300: 반폭 112 로 셈)와 그 앞(x 55, 폭 390)
-            PROBE_JS = """([js, left, w, kind, words]) => { const s = document.querySelector('#pzThings .pz-qsign'), q = s.querySelector('.pz-qin'), keep = [s.style.left, q.style.width];
-              s.style.left = left + 'px'; q.style.width = 'min(340px, calc(' + w + 'px * var(--pz-k, 1)))';
+            # 자 검사: 카드를 앞 판 자리·폭으로 돌리면 「덮음」 — f2a20c5(이름표 위 (20, 511), 폭 300)와 그 앞((55, 511), 폭 390).
+            # 12-23 3차에 카드가 하늘 띠로 올라가 앞 판 자리(y 511)도 함께 돌린다
+            PROBE_JS = """([js, left, w, kind, words]) => { const s = document.querySelector('#pzThings .pz-qsign'), q = s.querySelector('.pz-qin'), keep = [s.style.left, s.style.top, q.style.width];
+              s.style.left = left + 'px'; s.style.top = '511px'; q.style.width = 'min(340px, calc(' + w + 'px * var(--pz-k, 1)))';
               const r = kind ? (0, eval)('(' + js[1] + ')')([js[0], kind, words]) : (0, eval)('(' + js[0] + ')')();
-              s.style.left = keep[0]; q.style.width = keep[1]; return r; }"""
+              s.style.left = keep[0]; s.style.top = keep[1]; q.style.width = keep[2]; return r; }"""
             probe = {}
             for vw, vh in ((1280, 860), (1440, 900)):
                 pg.set_viewport_size({"width": vw, "height": vh})
@@ -392,11 +396,96 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
                 probe[vw] = {"ko16": pg.evaluate(PROBE_JS, [[OVER_JS, SWAP_JS], 20, 300, "글", KO16])["over"],
                              "emoji16": pg.evaluate(PROBE_JS, [[OVER_JS, SWAP_JS], 20, 300, "글", EMO16])["over"]}
             probe["old390"] = pg.evaluate(PROBE_JS, [[OVER_JS, SWAP_JS], 55, 390, None, None])["over"]
+            C.check("자 검사: 카드를 f2a20c5 자리·폭((20, 511), 300)으로 돌리면 1280·1440 에서 한국어 16자·이모지 16자 말풍선을 「덮음」",
+                    all(probe[v]["ko16"] and probe[v]["emoji16"] for v in (1280, 1440)), probe)
+            C.check("자 검사: 카드를 그 앞 자리·폭((55, 511), 390)으로 돌리면 「덮음」", bool(probe["old390"]), probe["old390"])
+
+            # ── 12-23 3차: 질문 전문·줄 수, 무대 위 단추·이름표, 서성이기 여유, 연출 켬 ──
+            # 질문 칸 판정: 화면 글 = 질문 전문, 질문 칸 안에서 넘침(잘림) 없음, 카드가 무대 안, 질문·출처·답 줄 수
+            FULL_JS = """(want) => { const c = document.querySelector('#pzThings .pz-qsign .pz-qin'), q = c.querySelector('.pz-qq'),
+                w = document.getElementById('pzWrap').getBoundingClientRect(), r = c.getBoundingClientRect();
+              const lines = (e) => e ? Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)) : null;
+              const cut = (e) => !!e && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1);
+              return {same: q.textContent === want, clipped: cut(q) || cut(c), lines: lines(q), src: lines(c.querySelector('.pz-qs')),
+                ans: lines(c.querySelector('.pz-qa')), inStage: r.left >= w.left - 0.5 && r.right <= w.right + 0.5 && r.top >= w.top - 0.5 && r.bottom <= w.bottom + 0.5,
+                width: Math.round(r.width)}; }"""
+            SETQ_JS = """([fn, text, want]) => { const q = document.querySelector('#pzThings .pz-qsign .pz-qq'), keep = q.textContent;
+              q.textContent = text; const r = (0, eval)('(' + fn + ')')(want); q.textContent = keep; return r; }"""
+            CLIP24 = Q3[:24] + "…"   # plaza.js clip(q.question, 24) 와 같은 꼴(앞 판 437d64a 카드)
+            full, full80, cut24 = {}, {}, {}
+            for vw, vh in ((1280, 860), (1440, 900), (1920, 1080)):
+                pg.set_viewport_size({"width": vw, "height": vh})
+                pg.wait_for_timeout(500)
+                full[vw] = pg.evaluate(FULL_JS, Q3)
+                full80[vw] = pg.evaluate(SETQ_JS, [FULL_JS, Q80, Q80])
+                cut24[vw] = pg.evaluate(SETQ_JS, [FULL_JS, CLIP24, Q3])
+                if capture:
+                    pg.screenshot(path=str(capture / f"question-card-{vw}.png"))
+            C.check("질문 전문(60자 실자료): 1280·1440·1920 에서 화면 글 = 질문 전문, 잘림 0, 3줄 안, 카드가 무대 안",
+                    all(r["same"] and not r["clipped"] and 1 <= r["lines"] <= 3 and r["inStage"] for r in full.values()), full)
+            C.check("질문 상한 꼴(80자, 81자는 서버가 거절): 1280·1440·1920 에서 잘림 0, 3줄 안, 카드가 무대 안",
+                    all(r["same"] and not r["clipped"] and 1 <= r["lines"] <= 3 and r["inStage"] for r in full80.values()), full80)
+            C.check("자 검사: 질문을 24자로 자른 꼴(앞 판 clip 24)을 끼우면 같은 판정이 「전문 아님」",
+                    all(not r["same"] for r in cut24.values()), cut24)
+            C.check("출처 줄·답 줄이 1280·1440·1920 에서 각각 한 줄(넘치면 줄임표)",
+                    all(r["src"] == 1 and r["ans"] == 1 for r in full.values()), {v: [r["src"], r["ans"]] for v, r in full.items()})
+            # 무대 위 단추(지금·리플레이 칩, 동네 단추, 날씨, 모서리 줄, 확대 단추)와 이름표를 카드가 덮지 않는다
+            UI_JS = """() => { const c = document.querySelector('#pzThings .pz-qsign .pz-qin').getBoundingClientRect(), out = [];
+              const hit = (r) => r.width > 0 && r.left < c.right - 0.5 && r.right > c.left + 0.5 && r.top < c.bottom - 0.5 && r.bottom > c.top + 0.5;
+              for (const id of ['pzModeChip', 'pzMap', 'pzWeather', 'pzCorner', 'pzZoom']) { const e = document.getElementById(id); if (e && e.offsetParent && hit(e.getBoundingClientRect())) out.push(id); }
+              for (const e of document.querySelectorAll('#pzThings .pz-zone, #pzThings .pz-place')) if (hit(e.getBoundingClientRect())) out.push(e.textContent.trim().slice(0, 10));
+              return out; }"""
+            ui = {}
+            for vw, vh in ((1280, 860), (1440, 900), (1920, 1080)):
+                pg.set_viewport_size({"width": vw, "height": vh})
+                pg.wait_for_timeout(500)
+                ui[vw] = [pg.evaluate(UI_JS), pg.evaluate(SETQ_JS, ["() => (" + UI_JS + ")()", Q80, None])]
+            C.check("카드가 무대 위 단추(지금·리플레이·동네·날씨·모서리·확대)와 이름표를 안 덮음(1280·1440·1920, 60자·80자)",
+                    all(not a and not b for a, b in ui.values()), ui)
+            # 서성이기 여유: 연출의 서성이기는 집 자리에서 가로 ±22·세로 ±7(세계)이다. 말풍선·몸을 그만큼 부풀려도 카드와 안 겹치는지 잰다
+            PACE_JS = """(m) => { const c = document.querySelector('#pzThings .pz-qsign .pz-qin').getBoundingClientRect(), z = Plaza.stats().zoom, k = z.fit * z.z;
+              const mx = m[0] * k, my = m[1] * k, out = []; let gap = Infinity;
+              for (const a of document.querySelectorAll('#pzFigures .pz-agent:not([hidden])')) for (const e of [a.querySelector('.pz-bubble'), a.querySelector('.pz-body')]) {
+                if (!e || !e.offsetParent) continue; const r = e.getBoundingClientRect();
+                if (r.left - mx < c.right && r.right + mx > c.left) gap = Math.min(gap, r.top - my - c.bottom);
+                if (r.left - mx < c.right && r.right + mx > c.left && r.top - my < c.bottom && r.bottom + my > c.top) out.push(a.dataset.id); }
+              return {over: out, gap: Math.round(gap * 10) / 10}; }"""
+            pace = {}
+            for vw, vh in ((1280, 860), (1440, 900), (1920, 1080)):
+                pg.set_viewport_size({"width": vw, "height": vh})
+                pg.wait_for_timeout(500)
+                pace[vw] = [pg.evaluate(SWAP_JS, ["() => (" + PACE_JS + ")([22, 7])", k_, w_]) for k_, w_ in VARIANTS]
+            C.check("서성이기 여유: 말풍선·몸을 가로 ±22·세로 ±7(세계) 부풀려도 카드와 겹침 0(1280·1440·1920 × 말풍선 꼴 다섯), 남는 세로 틈 > 0",
+                    all(not r["over"] and r["gap"] > 0 for rs in pace.values() for r in rs), {v: [r["gap"] for r in rs] for v, rs in pace.items()})
+            # 자 검사: 카드 아래 변을 가장 높은 말풍선 위 변 3px(세계) 위로 내리면 그냥 겹침은 0 인데 여유 판정은 「덮음」
+            NEAR_JS = """([pace, over]) => { const s = document.querySelector('#pzThings .pz-qsign'), keep = s.style.top, z = Plaza.stats().zoom, k = z.fit * z.z;
+              const top = Math.min(...[...document.querySelectorAll('#pzFigures .pz-agent:not([hidden]) .pz-bubble')].filter((b) => b.offsetParent).map((b) => b.getBoundingClientRect().top));
+              const c = s.querySelector('.pz-qin').getBoundingClientRect();
+              s.style.top = (parseFloat(keep) + (top - c.bottom) / k - 3) + 'px';
+              const r = {pace: (0, eval)('(' + pace + ')')([22, 7]).over, plain: (0, eval)('(' + over + ')')().over}; s.style.top = keep; return r; }"""
+            near_ = pg.evaluate(NEAR_JS, [PACE_JS, OVER_JS])
+            C.check("자 검사: 카드를 가장 높은 말풍선 3px(세계) 위까지 내리면 그냥 겹침 0 이어도 서성이기 여유 판정은 「덮음」",
+                    bool(near_["pace"]) and not near_["plain"], near_)
+            # 연출 켬: 실제로 서성이게 두고 6초 동안 0.2초마다 잰다(게시판 사람이 움직였는지도 같이 — 안 움직였으면 판정이 빈 것)
+            MOVE_JS = """() => Object.fromEntries([...document.querySelectorAll('#pzFigures .pz-agent:not([hidden])')].map((a) => { const r = a.getBoundingClientRect(); return [a.dataset.id, [r.left, r.top]]; }))"""
+            live = {}
+            pg.evaluate("Plaza.setMotion(true)")
+            for vw, vh in ((1280, 860), (1440, 900), (1920, 1080)):
+                pg.set_viewport_size({"width": vw, "height": vh})
+                pg.wait_for_timeout(600)
+                p0, hits, moved = pg.evaluate(MOVE_JS), [], 0.0
+                for _ in range(30):
+                    pg.wait_for_timeout(200)
+                    o = pg.evaluate(OVER_JS)
+                    hits += o["over"] + pg.evaluate(UI_JS)
+                    p1 = pg.evaluate(MOVE_JS)
+                    moved = max([moved] + [abs(p1[i][0] - p0[i][0]) + abs(p1[i][1] - p0[i][1]) for i in p0 if i in p1])
+                live[vw] = {"over": sorted(set(hits)), "moved_px": round(moved, 1)}
+            pg.evaluate("Plaza.setMotion(false)")
             pg.set_viewport_size(DESKTOP["viewport"])
             pg.wait_for_timeout(400)
-            C.check("자 검사: 카드를 f2a20c5 자리·폭(x 20, 300)으로 돌리면 1280·1440 에서 한국어 16자·이모지 16자 말풍선을 「덮음」",
-                    all(probe[v]["ko16"] and probe[v]["emoji16"] for v in (1280, 1440)), probe)
-            C.check("자 검사: 카드를 그 앞 자리·폭(x 55, 390)으로 돌리면 「덮음」", bool(probe["old390"]), probe["old390"])
+            C.check("연출 켬(서성이기): 1280·1440·1920 에서 6초 동안 카드 ↔ 말풍선·몸·단추·이름표 겹침 0, 사람이 실제로 움직임",
+                    all(not r["over"] for r in live.values()) and any(r["moved_px"] > 1 for r in live.values()), live)
             lots = pg.evaluate("(() => { const st = Plaza.stats(); return {lots: Object.keys(st.lots).sort(), lot: st.places.daily_q.lot}; })()")
             C.check("자리 고정(12-23 검수): 이젤 칠판 lot = C1 [250, 690, 150, 80], 남은 빈 땅 = [W1, W2](W1 은 12-23 골드 장부 이사로 돌아옴)",
                     lots["lot"] == [250, 690, 150, 80] and lots["lots"] == ["W1", "W2"], lots)

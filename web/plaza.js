@@ -110,26 +110,24 @@
     seedbox: { name: "씨앗함", color: "#6aa84f", lot: [E + 930, 500, 150, 80], prop: ["places/seedbox.png", E + 958, 510, 76], at: [E + 895, 378],   // 12-23 64→76, 발끝 (E+948,500)→(E+958,510): 제 이름표와 안 겹치게. 이름표 390→378, 흙더미 480→472: 카페 이름표가 y 474 로 올라와 흙더미가 그 위로 비켜야 해서
                sprout: [E + 882, 472, 58] },   // 12-13 Gemini 그림: 나무 씨앗함 + 왼쪽 뒤 흙더미(단계 그림 places/seed/<단계>.png). 흙더미 발끝 472 = 카페 이름표(12-23 y 483→474) 위
     // 이젤 칠판(daily_q, 2026-12-22, 가안 자리 C1 — 옛 환영 정자 자리. 보이는 이름은 DQ_NAME): 광장이 하루 한 번 거는 질문과 이웃의 한 줄 답(api.md 11.4).
-    // 자리·크기는 이 한 줄만 고친다: 그림(prop)·이름표(at)·질문 카드(dqCardAt 가 at 에서 셈)·빈 땅 목록(LOTS 가 lot 으로 셈)이 따라온다.
+    // 자리·크기는 이 한 줄만 고친다: 그림(prop)·이름표(at)·질문 카드(dqCardAt 가 그 동네 하늘 띠에서 셈)·빈 땅 목록(LOTS 가 lot 으로 셈)이 따라온다.
     // 12-22 디자인(서브 대조 반영): 발끝 (250, 685). 그림 places/question.png 는 12-23 Gemini 그림 D(240×306).
     // 12-23 시설 크기 검증안(운영자 00:38·00:51 「권장대로」, motion-and-map.md 「중앙 C1 에 오늘의 질문 자리」 절): 폭 96(높이 122 = 캐릭터 키 94 의 1.3배, 소품 0.85~1.55 안),
     // 이름표 553 → 534(그림 위 끝 563 과 안 겹치게)
     daily_q: { name: DQ_NAME, color: DQ_COLOR, lot: SPARE_LOTS.C1, prop: ["places/question.png", 250, 685, 96], at: [250, 534] },
   };
   const LOTS = Object.fromEntries(Object.entries(SPARE_LOTS).filter(([, b]) => !Object.values(PLACES).some((p) => p.lot.join() === b.join())));
-  // 이젤 칠판 질문 카드: 이름표 바로 위(아래 모서리가 이름표 위 DQ_CARD_GAP), 이름표 가운데에 맞추되 그 동네 틀 안으로 민다.
-  // 세계 폭 DQ_CARD_W 가 화면 340px 상한과 함께 카드 폭의 상한이다(plaza.css .pz-qin)
-  // 12-23: 게시판 자리가 여섯으로 늘며(x 440~) 그 사람 말풍선(가운데 정렬)이 카드 오른쪽 끝에 덮였다. 같은 동네에 게시판 자리가 있으면
-  // 카드 오른쪽 끝을 「가장 왼쪽 게시판 자리 − 말풍선 반폭 − 8」 안으로 민다. 반폭은 말풍선이 될 수 있는 가장 넓은 폭의 반이다:
-  // 아이콘 24 + 「재현 실패」 + 인용 조각 상한(.pz-bs max-width 300) + 안쪽 여백·테 = 세계 398(12-23 실측) → 200.
-  // (처음 잡은 112 는 짧은 시험 글로 잰 값이라 한국어 16자 245~265·이모지 16자 373 에 모자랐다.) 그래서 카드 세계 폭은
-  // 440 − 200 − 8 − 왼쪽 여백 12 = 220(plaza.css .pz-qin 과 같은 값). 시험 daily_question 이 실제 최대 폭 ≤ 2 × 반폭을 잰다
-  const DQ_CARD_W = 220, DQ_CARD_GAP = 23, DQ_CARD_PAD = 12, DQ_BUBBLE_HALF = 200;
+  // 이젤 칠판 질문 카드(12-23 3차 고침): 주랑 위 하늘 띠에 건다. 아래 모서리 = 그 동네 y DQ_CARD_SKY[1](게시판 이름표 위 끝 256 보다 12 위,
+  // 사람 말풍선 위 끝은 가장 높아도 약 354 라 100 넘게 떨어져 연출의 서성이기(가로 ±22·세로 ±7)와 말풍선 길이에 상관없다),
+  // 왼쪽 끝 = 동네 x0 + DQ_CARD_SKY[0](이젤 위쪽, 왼쪽 위 「지금·리플레이」 칩 오른쪽). 세계 폭 DQ_CARD_W 가 화면 400px 상한과 함께
+  // 폭의 상한이다(plaza.css .pz-qin). 560 이면 오른쪽 끝 800 이 오른쪽 위 동네 단추(1280 화면에서 세계 x 914~) 앞에 선다.
+  // 앞 판(437d64a)은 이름표 바로 위에 두고 게시판 말풍선 반폭(200)만큼 비켜 폭이 세계 220(1280 화면 133px)이라 질문을 24자에서
+  // 잘라야 했다. 그 반폭 200 의 근거 398 은 인용 조각 상한(300)을 시험용으로 채운 꼴이고, 실제 자료로 나오는 가장 넓은 말풍선은
+  // 「재현 실패」 + 이모지 16자 373 이었다. 하늘 띠로 올리며 가로로 비킬 일이 없어져 반폭 상수는 뺐다. 시험 daily_question 이 잰다
+  const DQ_CARD_W = 560, DQ_CARD_SKY = [240, 244];
   function dqCardAt(Pl) {
-    const [ax, ay] = Pl.at, x0 = DISTRICTS[distOf(ax)].x0;
-    const board = SLOTS.board.filter(([sx]) => distOf(sx) === distOf(ax) && sx > ax).map(([sx]) => sx - DQ_BUBBLE_HALF - 8);
-    const right = Math.min(x0 + W - DQ_CARD_PAD, ...board);
-    return [Math.max(x0 + DQ_CARD_PAD, Math.min(right - DQ_CARD_W, ax - DQ_CARD_W / 2)), ay - DQ_CARD_GAP];
+    const x0 = DISTRICTS[distOf(Pl.at[0])].x0;
+    return [x0 + DQ_CARD_SKY[0], DQ_CARD_SKY[1]];
   }
   /** 씨앗함 단계(화면만, spec/snapshot-plaza.md 4절): 결정이 있으면 꽃(채택)·쉼(보류)·시듦(거절), 아니면 좋아요 수로 씨앗(0~1)·싹(2~4)·큰 싹(5+) */
   const SEED_STAGE_KO = { seed: "씨앗", sprout: "싹", grown: "큰 싹", bloom: "꽃 · 채택", rest: "쉼 · 보류", wilt: "시듦 · 거절" };
@@ -3692,7 +3690,7 @@
     let cls = "", body = "", attrs = "";
     if (now && dq.today) {
       const q = dq.today, a = (q.answers || [])[0];
-      body = `<b class="pz-qk">${esc(DQ_NAME)}</b><span class="pz-qq">${esc(clip(q.question, 24))}</span>` +
+      body = `<b class="pz-qk">${esc(DQ_NAME)}</b><span class="pz-qq">${esc(q.question)}</span>` +   // 질문은 전문(서버 상한 80자)
         (q.source ? `<span class="pz-qs">어제 화제: ${esc(clip(q.source, 22))}</span>` : "") +
         (a ? `<span class="pz-qa">${esc(clip(a.author ? a.author.nickname : "", 6))} · ${esc(clip(a.body, 22))}</span>` : `<span class="pz-qa note">첫 답을 기다리는 중</span>`) +
         `<em class="pz-qn">답 ${q.answer_count}</em>`;
@@ -3706,7 +3704,7 @@
       if (!q) return "";
       cls = " past";
       attrs = ` data-asked="${esc(q.asked_at)}" data-thread="${esc(q.id)}"`;
-      body = `<b class="pz-qk">${esc(q.date.slice(5).replace("-", "/"))} 기록</b><span class="pz-qq">${esc(clip(q.question, 24))}</span><em class="pz-qn" title="리플레이 시각까지 단 답">답 0</em>`;
+      body = `<b class="pz-qk">${esc(q.date.slice(5).replace("-", "/"))} 기록</b><span class="pz-qq">${esc(q.question)}</span><em class="pz-qn" title="리플레이 시각까지 단 답">답 0</em>`;
     } else return "";
     return `<div class="pz-note pz-qsign${cls}" data-place="daily_q"${attrs} role="button" tabindex="0" aria-label="${esc(DQ_NAME)} 열기" style="left:${x}px;top:${y}px;z-index:880">` +
       `<div class="pz-qin">${body}</div></div>`;
@@ -4410,7 +4408,7 @@
         figures: [...S.agents.values()].filter((f) => f.shown && f.pos && distOf(f.pos[0]) === d.i).length,
         bubbles: [...S.agents.values()].filter((f) => f.shown && f.pos && f.bubble && distOf(f.pos[0]) === d.i).length,
       }])),
-      lots: LOTS, spareLots: SPARE_LOTS, slots: SLOTS, dqCard: dqCardAt(PLACES.daily_q), dqCardW: DQ_CARD_W, dqBubbleHalf: DQ_BUBBLE_HALF,
+      lots: LOTS, spareLots: SPARE_LOTS, slots: SLOTS, dqCard: dqCardAt(PLACES.daily_q), dqCardW: DQ_CARD_W,
       bubbleTexts: [...document.querySelectorAll("#pzFigures .pz-agent:not([hidden]) .pz-bubble")].map((b) =>
         ({ id: b.closest(".pz-agent").dataset.id, event: b.dataset.event, post: b.dataset.post || null, kind: (b.querySelector(".pz-bk") || {}).textContent, words: (b.querySelector(".pz-bs") || {}).textContent || null })),
       talkRows: Number((document.getElementById("pzTalk") || { dataset: {} }).dataset.rows || 0),

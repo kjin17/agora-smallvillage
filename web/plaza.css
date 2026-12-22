@@ -614,16 +614,18 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
   .pz-how summary { min-height: 44px; }
 }
 /* 오늘의 질문(2026-12-22, C1, 12-22 Gemini 디자인 + 서브 대조). 카드: 세계 좌표 앵커(크기 0) 안의 .pz-qin 을 배율 역보정해 화면 픽셀로.
-   폭은 화면 340px, 다만 세계 폭 220(무대 왼쪽 12 ~ 232, 게시판 자리 말풍선이 가장 넓을 때의 왼쪽 끝 240 앞)을 넘지 않게. 글자 질문 14px·출처 11px */
+   12-23 3차: 주랑 위 하늘 띠(세계 x 240~800, 아래 모서리 y 244)로 올려 폭을 되찾음. 폭은 화면 400px, 다만 세계 폭 560 을 넘지 않게.
+   질문은 전문(자르지 않음), 출처·답 줄은 한 줄(넘치면 줄임표). 글자 질문 14px·출처 11px */
 .pz-qsign { width: 0; height: 0; padding: 0; background: none; border: 0; transform: none; overflow: visible; }
 .pz-qin { position: absolute; left: 0; bottom: 0; transform-origin: left bottom; transform: scale(calc(1 / var(--pz-k, 1)));
-  width: min(340px, calc(220px * var(--pz-k, 1)));   /* 220 = plaza.js DQ_CARD_W (12-23 390 → 300 → 220, 게시판 말풍선 최대 폭과 안 겹치게) */ box-sizing: border-box; display: flex; flex-direction: column; gap: 2px;
+  width: min(400px, calc(560px * var(--pz-k, 1)));   /* 560 = plaza.js DQ_CARD_W (12-23 3차: 하늘 띠로 옮기며 220 → 560) */ box-sizing: border-box; display: flex; flex-direction: column; gap: 2px;
   white-space: normal; line-height: 1.3; padding: 7px 10px 8px; border-radius: 10px; cursor: pointer; pointer-events: auto;
   background: rgba(255, 253, 248, .97); border: 1.5px solid #3a2e2b; border-left: 5px solid #a34d7e; box-shadow: 0 2px 6px rgba(58, 46, 43, .18); }
 .pz-qin .pz-qk { font-size: 11px; font-weight: 800; color: #a34d7e; }
 .pz-qin .pz-qq { font-size: 14px; font-weight: 700; color: #2b221e; word-break: keep-all; overflow-wrap: anywhere; }
 .pz-qin .pz-qs { font-size: 11px; color: #76655d; }
 .pz-qin .pz-qa { font-size: 12px; color: #4a3e38; }
+.pz-qin .pz-qs, .pz-qin .pz-qa { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .pz-qin .pz-qn { font-style: normal; font-size: 11px; color: #76655d; }
 .pz-qsign.past .pz-qin { border-left-color: #8a7f78; }
 .pz-qin .note, .pz-qcard .note { font-style: italic; opacity: .85; }
