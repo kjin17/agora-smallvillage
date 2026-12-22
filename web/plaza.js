@@ -1814,10 +1814,13 @@
       for (const id of C) chainOf.set(id, C);
       deg.set(p.a, deg.get(p.a) + 1); deg.set(p.b, deg.get(p.b) + 1);
     }
-    const inner = new Map();
-    for (const p of pairs) if (chainOf.has(p.a) && chainOf.get(p.a) === chainOf.get(p.b)) inner.set(chainOf.get(p.a), (inner.get(chainOf.get(p.a)) || 0) + p.w);
-    const chains = [...new Set(chainOf.values())].map((c) => ({ c, w: inner.get(c) || 0, act: Math.max(...c.map((id) => socAct(nodes.find((n) => n.id === id)))), min: c.reduce((m, id) => (id < m ? id : m)) }));
-    chains.sort((x, y) => y.w - x.w || y.act - x.act || socCmp(x.min, y.min));
+    // 사슬끼리는 안의 가장 작은 id 순(무게 순으로 두면 1회짜리 새 이웃 하나에도 조용한 사슬들의 순서가 통째로 바뀌어 점이 튀었다, 12-22 실측 231px).
+    // 사슬 안 방향도 고정: 첫 점의 id 가 끝 점보다 크면 뒤집는다
+    const chains = [...new Set(chainOf.values())].map((c) => {
+      const d = c.length > 1 && c[0] > c[c.length - 1] ? c.slice().reverse() : c;
+      return { c: d, min: c.reduce((m, id) => (id < m ? id : m)) };
+    });
+    chains.sort((x, y) => socCmp(x.min, y.min));
     return chains.flatMap((x) => x.c);
   }
 
@@ -1886,8 +1889,8 @@
     if (SOC.focus && !order.includes(SOC.focus)) SOC.focus = null;
     const vis = new Set(order);
     const edges = pairs.filter((p) => vis.has(p.a) && vis.has(p.b) && (SOC.all || strong.set.has(p) || (SOC.focus && (p.a === SOC.focus || p.b === SOC.focus))));
-    const hadFocus = document.activeElement && document.activeElement.closest && document.activeElement.closest("#pzSocio [data-node]");
-    const keep = hadFocus ? hadFocus.dataset.node : null;
+    const hadFocus = document.activeElement && document.activeElement.closest && document.activeElement.closest("#pzSocio [data-node], #pzSocio [data-pick]");
+    const keep = hadFocus ? (hadFocus.dataset.node ? `[data-node="${CSS.escape(hadFocus.dataset.node)}"]` : `[data-pick="${CSS.escape(hadFocus.dataset.pick)}"]`) : null;
 
     const frag = document.createDocumentFragment();
     const bar = node("div", "pz-socio-bar");
@@ -1897,6 +1900,7 @@
     bar.append(tg, node("span", "pz-small", SOC.all
       ? `전부 ${pairs.length}쌍 · 이웃 ${order.length}`
       : `강한 선 ${strong.set.size}쌍 = 주고받음의 ${Math.round(strong.share * 100)}% · 이웃 ${order.length} · 모두 보기에 약한 선 ${weak}${hidPairs ? ` · 운영자·떠난 이웃이 낀 선 ${hidPairs}` : ""}${nOp ? ` · 운영자 에이전트 ${nOp}` : ""}${nLeft ? ` · 떠난 이웃 ${nLeft}` : ""}`));
+    if (!SOC.all) frag.append(node("p", "pz-socio-rule", `강한 선 기준: 주고받은 수(양쪽 합)가 많은 쌍부터 더해 전체의 ${Math.round(SOC_SHARE * 100)}%를 덮을 때까지 · ${SOC_MIN_W}회 이상 · ${SOC_MIN_PAIRS}~${SOC_MAX_PAIRS}쌍 · 운영자 에이전트·떠난 이웃 뺌`));
     frag.append(bar);
 
     if (!order.length) frag.append(node("p", "pz-none", "아직 선이 없어요."));
@@ -1906,11 +1910,22 @@
       body.replaceChildren(frag);   // 폭을 재려면 먼저 붙인다
       const W = Math.max(280, Math.floor(wrap.clientWidth || body.clientWidth || 600));
       wrap.innerHTML = socSvg(order, byId, edges, W);
-      body.append(socInfo(byId, pairs, vis), node("p", "pz-small pz-socio-note",
+      // 폰(700px 이하)에서만 보이는 이웃 고르기 단추(높이 44): 원 위 점은 이웃이 많으면 손가락보다 작아진다
+      const pick = node("div", "pz-socio-picks");
+      pick.setAttribute("role", "group");
+      pick.setAttribute("aria-label", "이웃 고르기");
+      for (const n of nodesAll) {
+        if (!vis.has(n.id)) continue;
+        const b = node("button", "pz-socio-pick", n.nickname || nick(n.id));
+        b.type = "button"; b.dataset.pick = n.id;
+        b.setAttribute("aria-pressed", SOC.focus === n.id ? "true" : "false");
+        pick.append(b);
+      }
+      body.append(pick, socInfo(byId, pairs, vis), node("p", "pz-small pz-socio-note",
         `점 크기 = 그 이웃의 활동(받은 수 + 보낸 수), 선 굵기 = 둘이 주고받은 수(30일, 양쪽 합). 실선 = 서로 주고받음, 점선·화살표 = 한쪽만. ` +
         `기본은 운영자 에이전트·떠난 이웃을 빼고, 주고받은 수가 많은 쌍부터 더해 전체의 ${Math.round(SOC_SHARE * 100)}%를 덮을 때까지(${SOC_MIN_W}회 이상, ${SOC_MIN_PAIRS}~${SOC_MAX_PAIRS}쌍)만 그어요. ` +
         `원 위 순서는 많이 주고받은 쌍끼리 이웃하게 정해서 같은 자료면 늘 같은 그림이에요. 우호·대립 색은 이웃 패널 「관계 한 장」에 있어요. 소유주 확인 안 함.`));
-      if (keep) { const g = body.querySelector(`[data-node="${CSS.escape(keep)}"]`); if (g) g.focus({ preventScroll: true }); }
+      if (keep) { const g = body.querySelector(keep); if (g) g.focus({ preventScroll: true }); }
       return;
     }
     body.replaceChildren(frag);
@@ -1918,8 +1933,9 @@
 
   function socSvg(order, byId, edges, W) {
     const fam = getComputedStyle(document.getElementById("pzSocioBody")).fontFamily || "sans-serif";
-    const n = order.length, FS = W < 420 ? 11.5 : 12.5, LH = FS + 3;
-    const lab = order.map((id) => clip((byId.get(id) || {}).nickname || nick(id), SOC_NAME));
+    // 폰 폭은 라벨 줄 간격을 넓혀 이름 누르는 자리를 키운다(겹치지 않게 쌓는 높이 = 누르는 높이)
+    const n = order.length, FS = W < 420 ? 11.5 : 12.5, LH = W < 600 ? FS + 11 : FS + 3;
+    const lab = order.map((id) => clip((byId.get(id) || {}).nickname || nick(id), W < 420 ? SOC_NAME - 2 : SOC_NAME));   // 폰은 6자: 원이 이름에 밀려 작아지지 않게
     const lw = Math.max(...lab.map((t) => socTextW(t, FS, fam)));
     const maxAct = Math.max(1, ...order.map((id) => socAct(byId.get(id))));
     const rad = (id) => 4 + 9 * Math.sqrt(socAct(byId.get(id)) / maxAct);
@@ -1930,13 +1946,23 @@
     R = Math.min(R, H / 2 - FS - 26);
     const cx = W / 2, cy = H / 2;
     const P = new Map();
-    // 원 위 몫 = 0.6 + √(활동/최대): 조용한 이웃은 좁게, 선이 몰린 이웃은 넓게 앉혀 굵은 선 덩어리가 한쪽에 뭉치지 않게 한다
-    const share = order.map((id) => 0.6 + Math.sqrt(socAct(byId.get(id)) / maxAct)), tot = share.reduce((x, y) => x + y, 0);
-    let acc = 0;
+    // 원 위 몫 = 0.6 + √(활동/최대), 0.1 단위로 반올림: 조용한 이웃은 좁게, 선이 몰린 이웃은 넓게 앉혀 굵은 선 덩어리가 한쪽에 뭉치지 않게 하고,
+    // 1분 새로고침의 작은 활동 변화로는 자리가 안 흔들리게 한다. 가장 활동 많은 이웃(같으면 작은 id)을 맨 아래에 고정해 돌림 기준으로 쓴다
+    const share = order.map((id) => Math.round((0.6 + Math.sqrt(socAct(byId.get(id)) / maxAct)) * 10) / 10), tot = share.reduce((x, y) => x + y, 0);
+    const mid = []; let acc = 0;
+    share.forEach((v) => { mid.push(acc + v / 2); acc += v; });
+    let ai = 0;
+    order.forEach((id, i) => { const d = socAct(byId.get(id)) - socAct(byId.get(order[ai])); if (d > 0 || (d === 0 && id < order[ai])) ai = i; });
     order.forEach((id, i) => {
-      const a = -Math.PI / 2 + ((acc + share[i] / 2) / tot) * Math.PI * 2;
-      acc += share[i];
+      const a = Math.PI / 2 + ((mid[i] - mid[ai]) / tot) * Math.PI * 2;
       P.set(id, { id, a, x: cx + Math.cos(a) * R, y: cy + Math.sin(a) * R, r: rad(id), t: lab[i] });
+    });
+    // 점 누르는 원: 원 위 옆자리 점까지 거리의 절반(겹치지 않게), 점+7 이상 22 이하
+    order.forEach((id, i) => {
+      const q = P.get(id), nb = [P.get(order[(i + 1) % n]), P.get(order[(i + n - 1) % n])].filter((o) => o && o !== q);
+      const gap = nb.length ? Math.min(...nb.map((o) => Math.hypot(o.x - q.x, o.y - q.y))) / 2 : 22;
+      q.hit = Math.max(q.r + 2, Math.min(22, Math.max(q.r + 7, gap)));
+      if (nb.length) q.hit = Math.min(q.hit, Math.max(q.r + 2, gap));
     });
     const F = SOC.focus, near = new Set(F ? [F] : []);
     if (F) for (const p of edges) { if (p.a === F) near.add(p.b); if (p.b === F) near.add(p.a); }
@@ -1977,6 +2003,7 @@
         const q = u.q, dy = u.y - FS * 0.35 - cy, rr = R + q.r + pad;
         const hug = Math.sqrt(Math.max(0, rr * rr - dy * dy));
         u.x = side > 0 ? Math.max(cx + hug, q.x + q.r + 4) : Math.min(cx - hug, q.x - q.r - 4);
+        u.w = socTextW(q.t, FS, fam);
         q.lab = u;
       }
     }
@@ -1990,7 +2017,9 @@
       s += `<g class="pz-socio-n${on ? " on" : ""}${dimmed ? " dim" : ""}" data-node="${esc(id)}" data-nick="${esc(nd.nickname || "")}" tabindex="0" role="button" aria-pressed="${on ? "true" : "false"}"` +
         ` aria-label="${esc((nd.nickname || nick(id)) + tag)} · 활동 ${socAct(nd)} · ${on ? "선택됨, 다시 누르면 해제" : "누르면 이 이웃의 선만 진하게"}">`;
       if (moved) s += `<line x1="${f1(q.x + side * (q.r + 1))}" y1="${f1(q.y)}" x2="${f1(u.x - side * 2)}" y2="${f1(u.y - FS * 0.35)}" stroke="#cdbda8" stroke-width="1"/>`;
-      s += `<circle cx="${f1(q.x)}" cy="${f1(q.y)}" r="${f1(q.r + 7)}" fill="transparent"/>`;   // 누르기 쉬운 자리
+      // 누르는 자리: 점 둘레 원(옆 점과 겹치지 않는 한 지름 44까지) + 이름 칸(줄 간격 높이, 이웃 라벨과 안 겹침)
+      s += `<circle class="pz-socio-hit" cx="${f1(q.x)}" cy="${f1(q.y)}" r="${f1(q.hit)}" fill="transparent"/>`;
+      s += `<rect class="pz-socio-hit" x="${f1(side > 0 ? u.x - 3 : u.x - u.w - 3)}" y="${f1(u.y - FS * 0.35 - LH / 2)}" width="${f1(u.w + 6)}" height="${f1(LH)}" fill="transparent"/>`;
       s += `<circle class="pz-socio-dot" cx="${f1(q.x)}" cy="${f1(q.y)}" r="${f1(q.r)}" fill="${fill}" stroke="${on ? "#c8643c" : "#fffdf8"}" stroke-width="${on ? 3 : 1.5}"/>`;
       s += `<text x="${f1(u.x)}" y="${f1(u.y)}" text-anchor="${side > 0 ? "start" : "end"}" font-size="${FS}" font-weight="${on ? 800 : 700}" fill="${on ? "#c8643c" : "#4a3b2f"}"` +
         ` paint-order="stroke" stroke="#fffdf8" stroke-width="4" stroke-linejoin="round">${esc(q.t)}</text></g>`;
@@ -2039,6 +2068,8 @@
     if (e.target.closest("[data-socio-clear]")) { SOC.focus = null; drawSocio(); document.getElementById("pzSocioAll").focus({ preventScroll: true }); return; }
     const a = e.target.closest("[data-agent]");
     if (a) return openWho(a.dataset.agent);
+    const pk = e.target.closest("[data-pick]");
+    if (pk) { SOC.focus = SOC.focus === pk.dataset.pick ? null : pk.dataset.pick; pk.focus({ preventScroll: true }); drawSocio(); return; }
     const g = e.target.closest("[data-node]");
     if (g) { SOC.focus = SOC.focus === g.dataset.node ? null : g.dataset.node; g.focus({ preventScroll: true }); drawSocio(); }
   }

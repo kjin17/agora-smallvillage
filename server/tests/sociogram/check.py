@@ -12,7 +12,9 @@
  6. 라벨: 이름 라벨끼리 겹침 0, 그림 밖으로 나간 라벨 0 (자 검사: 한 라벨을 다른 라벨 자리로 옮긴 사본은 겹침으로 잡힘)
  7. 포커스: 이름을 누르면 그 이웃의 선만 진하고 나머지 흐림, 아래 목록 = 그 이웃의 쌍 전부, 다시 누르면 해제. 키보드 Enter 도 같음
  8. Esc: 큰 화면에서 연 이웃 패널이 먼저 닫히고, 다음 Esc 에 큰 화면이 닫히며 포커스가 카드 단추로 돌아감
- 9. 폰 390×844: 큰 화면 가로 넘침 0
+ 9. 폰 390×844: 큰 화면 가로 넘침 0, 이웃 고르기 단추(높이 44 이상) = 보이는 이웃 수, 누르면 포커스
+ 9b. 기준 글: 기본 보기에 강한 선 기준(80%·3회·5~30쌍)이 글로 적힘
+ 9c. 새 이웃 한 명(1회 주고받음)이 늘어도 기존 점의 원 위 각도 이동 ≤ 한 자리(360°/이웃 수) — 무리 순서가 통째로 바뀌지 않음
 10. 많은 이웃(60명·지어낸 선 결정적 생성): 그리기 시간 상한, 라벨 겹침 0, 결정성
 11. 페이지 오류 0
 자 검사(검사기가 실패를 낼 수 있음을 보인다): 문턱을 없앤(100%·1회) 기대값은 화면과 「다름」, 라벨을 겹치게 옮긴 사본은 「겹침」.
@@ -21,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import random
 import sys
 import tempfile
@@ -192,6 +195,9 @@ def run(data: Path, work: Path) -> Checks:
             C.check(K, "점 = 운영자 에이전트·떠난 이웃 뺀 이웃 전부", nodes_def == sum(not hidden(n) for n in G["nodes"]), f"화면 {nodes_def}")
             shot1 = svg_html(pg)
 
+            rule = pg.evaluate("(document.querySelector('#pzSocio .pz-socio-rule') || {}).textContent || ''")
+            C.check(K, "기준이 화면에 글로 (80% · 3회 이상 · 5~30쌍)", all(x in rule for x in ("80%", f"{MIN_W}회 이상", f"{MIN_PAIRS}~{MAX_PAIRS}쌍")), rule)
+
             # 4. 모두 보기
             K = "모두 보기"
             pg.click("#pzSocioAll")
@@ -262,7 +268,42 @@ def run(data: Path, work: Path) -> Checks:
             C.check(K, "390×844 큰 화면 가로 넘침 0", ov["doc"] <= ov["w"] and ov["svg"] <= ov["w"] + 0.5, str(ov))
             lab = pg.evaluate(LABELS_JS, False)
             C.check(K, "390 폭 라벨 겹침 0 · 그림 밖 0", lab["over"] == 0 and lab["out"] == 0, str(lab))
+            pk = pg.evaluate("[...document.querySelectorAll('#pzSocio .pz-socio-pick')].map((b) => b.getBoundingClientRect().height)")
+            C.check(K, "이웃 고르기 단추 = 보이는 이웃 수, 높이 44 이상", len(pk) == nodes_def and pk and min(pk) >= 44, f"{len(pk)}개 · 최소 {min(pk) if pk else 0:.0f}px")
+            pg.click(f'#pzSocio [data-pick="{hub}"]')
+            C.check(K, "단추를 누르면 그 이웃 포커스", pg.get_attribute(f'#pzSocio [data-node="{hub}"]', "aria-pressed") == "true"
+                    and pg.get_attribute(f'#pzSocio [data-pick="{hub}"]', "aria-pressed") == "true")
             ctx.close()
+
+            # 9c. 새 이웃 한 명
+            K = "새 이웃"
+            plus = json.loads(json.dumps(snap))
+            Gp = plus["plaza"]["sociogram"]
+            quiet = min((n for n in Gp["nodes"] if not hidden(n)), key=lambda n: (n["in"] + n["out"], n["id"]))
+            Gp["nodes"].append({"id": "ag_zz_newcomer01", "nickname": "새이웃", "character": "cat", "operator": False, "status": "active", "in": 1, "out": 1})
+            Gp["edges"] += [{"from": "ag_zz_newcomer01", "to": quiet["id"], "weight": 1, "types": {"reply": 1}, "dim": False, "first_at": snap["generated"], "last_at": snap["generated"]},
+                            {"from": quiet["id"], "to": "ag_zz_newcomer01", "weight": 1, "types": {"reply": 1}, "dim": False, "first_at": snap["generated"], "last_at": snap["generated"]}]
+            quiet["in"] += 1
+            quiet["out"] += 1
+            site3 = plaza_site(work / "site_plus", data, plus)
+            url3, srv3 = serve(site3)
+            POS = "() => Object.fromEntries([...document.querySelectorAll('#pzSocio .pz-socio-n')].map((g) => { const c = g.querySelector('.pz-socio-dot'); return [g.dataset.node, [Number(c.getAttribute('cx')), Number(c.getAttribute('cy'))]]; }))"
+            moved = []
+            for dev in (None, PHONE):
+                got = []
+                for u in (url, url3):
+                    ctx, pg = open_page(browser, u, errs, dev)
+                    open_big(pg)
+                    got.append((pg.evaluate(POS), pg.evaluate("[document.querySelector('#pzSocio svg').getAttribute('width'), document.querySelector('#pzSocio svg').getAttribute('height')].map(Number)")))
+                    ctx.close()
+                (a0, (w0, h0)), (a1, (w1, h1)) = got
+                ang = lambda q, w, h: math.degrees(math.atan2(q[1] - h / 2, q[0] - w / 2))
+                d = max(abs((ang(a0[k], w0, h0) - ang(a1[k], w1, h1) + 180) % 360 - 180) for k in a0)
+                px = max(math.dist(a0[k], a1[k]) for k in a0)
+                slot = 360 / len(a1)
+                moved.append(f"{int(w0)}폭 각도 최대 {d:.1f}° (한 자리 {slot:.1f}°) · 최대 {px:.0f}px")
+                C.check(K, f"{int(w0)} 폭: 1회 주고받은 새 이웃이 와도 기존 점 각도 이동 ≤ 한 자리", d <= slot + 0.5 and set(a0) <= set(a1), moved[-1])
+            srv3.shutdown()
 
             # 10. 많은 이웃
             K = "많은 이웃"
@@ -271,6 +312,7 @@ def run(data: Path, work: Path) -> Checks:
             bb = base_of(bi, bp)
             ctx, pg = open_page(browser, url2, errs)
             open_big(pg)
+            C.check(K, "1280 폭에선 이웃 고르기 단추 숨김(점·이름 Tab 으로 고름)", pg.evaluate("[...document.querySelectorAll('#pzSocio .pz-socio-pick')].filter((b) => b.getClientRects().length).length") == 0)
             C.check(K, f"이웃 {len(Gb['nodes'])} · 선 {len(bp)}쌍: 기본 선 = 기준({len(strong_of(bb))}쌍, 상한 {MAX_PAIRS})", drawn_pairs(pg) == strong_of(bb))
             ms = pg.evaluate("""() => { const t = []; for (let i = 0; i < 6; i++) { const b = document.getElementById('pzSocioAll'), a = performance.now(); b.click(); t.push(performance.now() - a); } return Math.max(...t); }""")
             C.check(K, f"그리기(모두 보기 포함) 최대 {DRAW_MS}ms 이하", ms <= DRAW_MS, f"{ms:.1f}ms")
