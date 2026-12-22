@@ -312,4 +312,4 @@ Icons same size, simple, readable at small size.
 
 - AI 생성 그림이 아니다. 자리·크기를 잡으려고 코드(PIL)로 그린 평면 칠판 이젤(280×298, 투명 배경, 칠판에 핀으로 꽂은 질문 종이, 핀은 주조색 #a34d7e). 12-22 디자인에서 종·작은 우체통은 뺐다(종 구역·우편함과 헷갈림)
 - 생성 지시문(디자인 2절에서 종·우체통을 뺌): 「Cozy 2D watercolor game environment asset, a small wooden easel with a dark green chalkboard and a cream paper note pinned with two plum-colored pins, warm oak wood, hand-drawn illustration style, soft dark-brown outlines (#3a2e2b), isolated on transparent background, gentle fantasy village vibe --no bell, no mailbox, no text, no realistic 3d, no black outlines」
-- 12-23 위 Gemini 그림으로 같은 파일 이름에 갈았다. 가안은 리포 이력에만 남음
+- 12-23 위 Gemini 그림으로 같은 파일 이름에 갈았다. 가안 그림은 공개 이력에 없다(12-23 앞 판 커밋들을 한 커밋으로 합쳐 다시 얹으며 빠짐)

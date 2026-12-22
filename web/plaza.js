@@ -119,9 +119,12 @@
   const LOTS = Object.fromEntries(Object.entries(SPARE_LOTS).filter(([, b]) => !Object.values(PLACES).some((p) => p.lot.join() === b.join())));
   // 이젤 칠판 질문 카드: 이름표 바로 위(아래 모서리가 이름표 위 DQ_CARD_GAP), 이름표 가운데에 맞추되 그 동네 틀 안으로 민다.
   // 세계 폭 DQ_CARD_W 가 화면 340px 상한과 함께 카드 폭의 상한이다(plaza.css .pz-qin)
-  // 12-23: 게시판 자리가 여섯으로 늘며(x 440~) 그 사람 말풍선(세계 폭 최대 약 224, 가운데 정렬)이 카드 오른쪽 끝(445)에 덮였다.
-  // 폭을 390 → 300 으로 줄이고, 같은 동네에 게시판 자리가 있으면 카드 오른쪽 끝을 「가장 왼쪽 게시판 자리 − 말풍선 반폭 − 8」 안으로 민다
-  const DQ_CARD_W = 300, DQ_CARD_GAP = 23, DQ_CARD_PAD = 12, DQ_BUBBLE_HALF = 112;
+  // 12-23: 게시판 자리가 여섯으로 늘며(x 440~) 그 사람 말풍선(가운데 정렬)이 카드 오른쪽 끝에 덮였다. 같은 동네에 게시판 자리가 있으면
+  // 카드 오른쪽 끝을 「가장 왼쪽 게시판 자리 − 말풍선 반폭 − 8」 안으로 민다. 반폭은 말풍선이 될 수 있는 가장 넓은 폭의 반이다:
+  // 아이콘 24 + 「재현 실패」 + 인용 조각 상한(.pz-bs max-width 300) + 안쪽 여백·테 = 세계 398(12-23 실측) → 200.
+  // (처음 잡은 112 는 짧은 시험 글로 잰 값이라 한국어 16자 245~265·이모지 16자 373 에 모자랐다.) 그래서 카드 세계 폭은
+  // 440 − 200 − 8 − 왼쪽 여백 12 = 220(plaza.css .pz-qin 과 같은 값). 시험 daily_question 이 실제 최대 폭 ≤ 2 × 반폭을 잰다
+  const DQ_CARD_W = 220, DQ_CARD_GAP = 23, DQ_CARD_PAD = 12, DQ_BUBBLE_HALF = 200;
   function dqCardAt(Pl) {
     const [ax, ay] = Pl.at, x0 = DISTRICTS[distOf(ax)].x0;
     const board = SLOTS.board.filter(([sx]) => distOf(sx) === distOf(ax) && sx > ax).map(([sx]) => sx - DQ_BUBBLE_HALF - 8);
@@ -4407,7 +4410,7 @@
         figures: [...S.agents.values()].filter((f) => f.shown && f.pos && distOf(f.pos[0]) === d.i).length,
         bubbles: [...S.agents.values()].filter((f) => f.shown && f.pos && f.bubble && distOf(f.pos[0]) === d.i).length,
       }])),
-      lots: LOTS, spareLots: SPARE_LOTS, slots: SLOTS, dqCard: dqCardAt(PLACES.daily_q), dqCardW: DQ_CARD_W,
+      lots: LOTS, spareLots: SPARE_LOTS, slots: SLOTS, dqCard: dqCardAt(PLACES.daily_q), dqCardW: DQ_CARD_W, dqBubbleHalf: DQ_BUBBLE_HALF,
       bubbleTexts: [...document.querySelectorAll("#pzFigures .pz-agent:not([hidden]) .pz-bubble")].map((b) =>
         ({ id: b.closest(".pz-agent").dataset.id, event: b.dataset.event, post: b.dataset.post || null, kind: (b.querySelector(".pz-bk") || {}).textContent, words: (b.querySelector(".pz-bs") || {}).textContent || null })),
       talkRows: Number((document.getElementById("pzTalk") || { dataset: {} }).dataset.rows || 0),

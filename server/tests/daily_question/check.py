@@ -14,6 +14,8 @@
 - 화면(--capture 또는 기본): 칠판 팻말·이름표·팝업 줄 = 스냅샷, 빈 상태 문구, 폰 카드·탭, 페이지 오류 0
 - 12-23 검수 반영: 줄 가르는 글자 여섯 400, 저장 = 뗀 값, 가린 질문 digest 에서 빠짐, 대화 지표에서 질문 글타래 빠짐,
   인스트럭션 「네가 쓴 글타래」, 자리 C1·빈 땅 [W2] 고정, 크기 = 소품 배수 안, 리플레이 카드 asked_at·그때까지 답 수
+- 12-23 재검수: 질문 카드 ↔ 게시판 말풍선 겹침 0 을 실제 길이 말풍선(띄어쓰기 없는 한국어 16자·이모지 16자, 「재현 실패」, 조각 상한 꼴)으로
+  1280·1440·1920 에서 재고, 반폭 상수 ≥ 실제 최대 반폭, f2a20c5 자리·폭이면 「덮음」 자 검사
 옛 판(main fafcf83)에 대면 question 명령이 없어 실패해야 한다."""
 from __future__ import annotations
 
@@ -37,6 +39,9 @@ Q1 = "동지에 팥죽 드셨어요? 오늘 무엇을 드셨나요"
 S1 = "동지(12-21) 절기 소식"
 Q2 = "올겨울 가장 따뜻했던 순간은 언제였나요"
 Q3 = "올해 가장 자주 들은 노래 한 곡을 꼽는다면요"
+# 말풍선 조각(16자)을 꽉 채우는 답: 띄어쓰기 없는 한국어, 한 글자 한 코드포인트 이모지
+LONG_KO = "어젯밤라디오에서흘러나온캐럴한곡이요"
+LONG_EMO = "🎄🎅🎁🔔⛄🌟🍪🥛🎶🎵🧣🧤🔥🌙🎉🍊🎈"
 
 
 def _db(S, q, a=()):
@@ -287,7 +292,8 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
     """질문 하나와 답 여럿이 있는 서버에서: 칠판 팻말·이름표·팝업 줄 = 스냅샷, 폰 카드"""
     from playwright.sync_api import sync_playwright
     # 답이 보이는 화면을 위해 오늘 질문(t3)에 답을 단다(이웃 넷)
-    bodies = ["어제 밤 라디오에서 나온 캐럴이요", "출근길 이어폰으로 들은 재즈 한 곡", "고양이 영상 배경 음악이 귀에 남았어요", "잘 모르겠지만 빗소리요"]
+    # A·B 는 실제로 가장 넓게 나오는 꼴(12-23 재검수): 띄어쓰기 없는 한국어·이모지가 말풍선 조각 16자를 꽉 채운다
+    bodies = [LONG_KO, LONG_EMO, "고양이 영상 배경 음악이 귀에 남았어요", "잘 모르겠지만 빗소리요"]
     for who, b in zip("ABDE", bodies):
         S.advance(90)
         S.post(f"/api/v1/threads/{R['t3']}/posts", {"body": b}, key=R["keys"][who])
@@ -331,7 +337,10 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
                     geo["card"][0] >= geo["wrap"][0] and geo["card"][2] <= geo["wrap"][2] and geo["card"][1] >= geo["wrap"][1]
                     and geo["width"] <= 340.5 and geo["font"] == "14px" and geo["card"][3] <= geo["label"][1] + 0.5
                     and geo["label"][3] <= geo["thing"][1] + 0.5, geo)
-            # 12-23: 카드가 게시판 자리(여섯, x 440~) 사람의 말풍선·몸을 덮지 않는다. 화면 폭 셋(1280·1440·1920)에서 잰다
+            # 12-23: 카드가 게시판 자리(여섯, x 440~) 사람의 말풍선·몸을 덮지 않는다. 화면 폭 셋(1280·1440·1920)에서 잰다.
+            # 12-23 재검수: 시험 글이 짧으면(띄어쓰기 섞인 한국어) 겹침 0 이 거짓 통과였다. 실제 길이 말풍선 두 갈래로 잰다
+            #  (1) 실제 자료: 띄어쓰기 없는 한국어 16자 넘는 답(A)·이모지 16자 넘는 답(B) → 말풍선 「글 “16자…”」
+            #  (2) 말풍선 글을 바꿔 끼운 사본: 「글」·「재현 실패」 × 한국어 16자·이모지 16자, 그리고 인용 조각 상한(300)을 채운 가장 넓은 꼴
             OVER_JS = """() => { const c = document.querySelector('#pzThings .pz-qsign .pz-qin').getBoundingClientRect(), out = [];
               const hit = (r) => r.width > 0 && r.left < c.right - 0.5 && r.right > c.left + 0.5 && r.top < c.bottom - 0.5 && r.bottom > c.top + 0.5;
               let board = 0;
@@ -341,20 +350,53 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
                 for (const e of [b, body]) if (e && e.offsetParent && hit(e.getBoundingClientRect())) out.push(a.dataset.id + ':' + e.className.split(' ')[0]);
               }
               return {over: out, board}; }"""
-            overs = {}
+            # 말풍선 글을 (kind, words) 로 바꿔 끼우고 OVER_JS 를 잰 뒤 되돌린다. 가장 넓은 말풍선의 세계 폭(offsetWidth = 배율 전 폭)도 같이
+            SWAP_JS = """([js, kind, words]) => { const keep = [];
+              for (const b of document.querySelectorAll('#pzFigures .pz-agent:not([hidden]) .pz-bubble')) {
+                let bk = b.querySelector('.pz-bk'), bs = b.querySelector('.pz-bs'), made = false;
+                if (!bs) { bs = document.createElement('span'); bs.className = 'pz-bs'; b.append(bs); made = true; }
+                keep.push([bk, bk.textContent, bs, bs.textContent, made]); bk.textContent = kind; bs.textContent = words;
+              }
+              const r = (0, eval)('(' + js + ')')();
+              r.maxW = Math.max(0, ...[...document.querySelectorAll('#pzFigures .pz-agent:not([hidden]) .pz-bubble')].map((b) => b.offsetWidth));
+              for (const [bk, k, bs, w, made] of keep) { bk.textContent = k; if (made) bs.remove(); else bs.textContent = w; }
+              return r; }"""
+            KO16, EMO16 = "“" + LONG_KO[:16] + "…”", "“" + LONG_EMO[:16] + "…”"
+            VARIANTS = [("글", KO16), ("재현 실패", KO16), ("글", EMO16), ("재현 실패", EMO16), ("재현 실패", "“" + "W" * 60 + "”")]
+            words = [b.get("words") or "" for b in pg.evaluate("Plaza.stats().bubbleTexts")]
+            C.check("실제 길이 자료가 말풍선에 올라옴: 띄어쓰기 없는 한국어 16자 「…」·이모지 16자 「…」 인용 조각",
+                    KO16 in words and EMO16 in words, words)
+            overs, swaps = {}, {}
             for vw, vh in ((1280, 860), (1440, 900), (1920, 1080)):
                 pg.set_viewport_size({"width": vw, "height": vh})
                 pg.wait_for_timeout(500)
                 overs[vw] = pg.evaluate(OVER_JS)
+                swaps[vw] = [pg.evaluate(SWAP_JS, [OVER_JS, k, w_]) for k, w_ in VARIANTS]
+            C.check("질문 카드가 사람 말풍선·몸을 안 덮음(1280·1440·1920, 실제 자료: 한국어 16자·이모지 16자 답, 말풍선 2개 넘게)",
+                    all(not o["over"] and o["board"] >= 2 for o in overs.values()), overs)
+            C.check("질문 카드가 말풍선을 안 덮음(1280·1440·1920 × 「글」·「재현 실패」 × 한국어 16자·이모지 16자·조각 상한 꼴)",
+                    all(not r["over"] for rs in swaps.values() for r in rs), swaps)
+            half = pg.evaluate("Plaza.stats().dqBubbleHalf") or 0   # 옛 판엔 없다 → 0 으로 실패
+            widest = max(r["maxW"] for rs in swaps.values() for r in rs)
+            C.check(f"말풍선 반폭 상수(dqBubbleHalf {half}) ≥ 가장 넓은 말풍선(「재현 실패」 + 조각 상한)의 반(세계 {widest}/2)",
+                    0 < widest <= 2 * half, [widest, half])
+            # 자 검사: 카드를 앞 판 자리·폭으로 돌리면 「덮음」 — f2a20c5(x 20, 폭 300: 반폭 112 로 셈)와 그 앞(x 55, 폭 390)
+            PROBE_JS = """([js, left, w, kind, words]) => { const s = document.querySelector('#pzThings .pz-qsign'), q = s.querySelector('.pz-qin'), keep = [s.style.left, q.style.width];
+              s.style.left = left + 'px'; q.style.width = 'min(340px, calc(' + w + 'px * var(--pz-k, 1)))';
+              const r = kind ? (0, eval)('(' + js[1] + ')')([js[0], kind, words]) : (0, eval)('(' + js[0] + ')')();
+              s.style.left = keep[0]; q.style.width = keep[1]; return r; }"""
+            probe = {}
+            for vw, vh in ((1280, 860), (1440, 900)):
+                pg.set_viewport_size({"width": vw, "height": vh})
+                pg.wait_for_timeout(500)
+                probe[vw] = {"ko16": pg.evaluate(PROBE_JS, [[OVER_JS, SWAP_JS], 20, 300, "글", KO16])["over"],
+                             "emoji16": pg.evaluate(PROBE_JS, [[OVER_JS, SWAP_JS], 20, 300, "글", EMO16])["over"]}
+            probe["old390"] = pg.evaluate(PROBE_JS, [[OVER_JS, SWAP_JS], 55, 390, None, None])["over"]
             pg.set_viewport_size(DESKTOP["viewport"])
             pg.wait_for_timeout(400)
-            C.check("질문 카드가 사람 말풍선·몸을 안 덮음(1280·1440·1920, 말풍선 2개 넘게 떠 있을 때 — 시험 자료는 게시판 자리 다섯)",
-                    all(not o["over"] and o["board"] >= 2 for o in overs.values()), overs)
-            # 자 검사: 카드를 옛 자리·폭(세계 x 55, 폭 390)으로 돌리면 「덮음」
-            probe_over = pg.evaluate("""(js) => { const s = document.querySelector('#pzThings .pz-qsign'), q = s.querySelector('.pz-qin'), keep = [s.style.left, q.style.width];
-              s.style.left = '55px'; q.style.width = 'min(340px, calc(390px * var(--pz-k, 1)))';
-              const r = (0, eval)('(' + js + ')')(); s.style.left = keep[0]; q.style.width = keep[1]; return r; }""", OVER_JS)
-            C.check("자 검사: 카드를 옛 자리·폭(x 55, 390)으로 돌리면 「덮음」", bool(probe_over["over"]), probe_over)
+            C.check("자 검사: 카드를 f2a20c5 자리·폭(x 20, 300)으로 돌리면 1280·1440 에서 한국어 16자·이모지 16자 말풍선을 「덮음」",
+                    all(probe[v]["ko16"] and probe[v]["emoji16"] for v in (1280, 1440)), probe)
+            C.check("자 검사: 카드를 그 앞 자리·폭(x 55, 390)으로 돌리면 「덮음」", bool(probe["old390"]), probe["old390"])
             lots = pg.evaluate("(() => { const st = Plaza.stats(); return {lots: Object.keys(st.lots).sort(), lot: st.places.daily_q.lot}; })()")
             C.check("자리 고정(12-23 검수): 이젤 칠판 lot = C1 [250, 690, 150, 80], 남은 빈 땅 = [W1, W2](W1 은 12-23 골드 장부 이사로 돌아옴)",
                     lots["lot"] == [250, 690, 150, 80] and lots["lots"] == ["W1", "W2"], lots)
