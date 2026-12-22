@@ -1171,6 +1171,17 @@ def capture_extra(browser, device, url, url_before, pub: Path, at, snap, prefix:
 FACE_KEEP = object()   # 이름 바꾸기·소개 바꾸기: 표정 그대로
 FACE_PICTURE_CHUNKS = {b"VP8X", b"VP8 ", b"VP8L", b"ALPH"}
 IDLE_TO_BENCH_S = 2 * 3600   # plaza.js IDLE_TO_BENCH_MS
+# 12-23 잠자기 B'(docs/faces.md 「쉬기와 잠」): 벤치에 간 뒤 낮엔 깨어 쉬기(rest), 6시간 넘거나 밤(23~07시 KST)이면 졸기(dim). 화면 상수와 따로 적는다
+IDLE_TO_SLEEP_S = 6 * 3600
+NIGHT_KST = (23, 7)
+
+
+def bench_stage(idle_s: float, t: dt.datetime):
+    """리플레이 벤치 단계: None(행동 중) · rest · dim"""
+    if idle_s <= IDLE_TO_BENCH_S:
+        return None
+    h = t.astimezone(KST).hour
+    return "dim" if (h >= NIGHT_KST[0] or h < NIGHT_KST[1]) or idle_s > IDLE_TO_SLEEP_S else "rest"
 
 
 MEAL = (("11:30", "13:29"), ("17:30", "19:29"))   # plaza.js MEAL: 방문 행 시각(KST)이 이 안이면 식사 표정
@@ -1234,9 +1245,9 @@ def face_seed(s: str) -> int:
     return a % 2**32                                      # >>> 0
 
 
-def pick_face(T: dict, left: bool, dim: bool, key, seed: str):
+def pick_face(T: dict, left: bool, dim: bool, key, seed: str, rest: bool = False):
     for r in T["rules"]:
-        if (left if r["when"] == "left" else dim if r["when"] == "dim" else r["when"] == key):
+        if (left if r["when"] == "left" else rest if r["when"] == "rest" else dim if r["when"] == "dim" else r["when"] == key):
             return r["id"], (r["faces"][face_seed(seed) % len(r["faces"])] if r["faces"] else None)
     return None, None
 
@@ -1288,7 +1299,7 @@ def expect_now(T: dict, snap: dict, rows: dict) -> dict:
 
 
 def expect_replay(T: dict, events: list[dict], t: dt.datetime, roster: dict, first_by_day: bool = True) -> dict:
-    """리플레이 시각 t: 그날 행을 t 까지 적용한 표정. 2시간 행 없는 에이전트는 벤치에서 존다(연출 규칙, dim)."""
+    """리플레이 시각 t: 그날 행을 t 까지 적용한 표정. 2시간 행 없는 에이전트는 벤치로: 낮 6시간까지 쉬기(rest), 그 뒤·밤엔 졸기(dim)."""
     # 「그날 첫 행」은 행 시각의 KST 날짜로 가른다(docs/faces.md 26). first_by_day=False 는 12-23 전 규칙(화면에서 그 이웃 첫 행) — 자 검사용
     st: dict[str, dict] = {}
     seen_day: dict[str, str] = {}
@@ -1320,8 +1331,8 @@ def expect_replay(T: dict, events: list[dict], t: dt.datetime, roster: dict, fir
             st[tgt]["key"], st[tgt]["seed"] = "rebutted", e["id"]
     out = {}
     for a, s in st.items():
-        dim = (t - s["last"]).total_seconds() > IDLE_TO_BENCH_S
-        rule, face = pick_face(T, s["left"], dim, s["key"], s["seed"] or a)
+        stage = bench_stage((t - s["last"]).total_seconds(), t)
+        rule, face = pick_face(T, s["left"], stage == "dim", s["key"], s["seed"] or a, stage == "rest")
         out[a] = (rule, face, face_src(T, (roster.get(a) or {}).get("character") or "cat", face))
     return out
 
@@ -1567,12 +1578,12 @@ def face_checks(C: Checks, browser, args, work: Path, data: Path, url: str, at: 
         return res
 
     t_syn = [dt.datetime.fromisoformat(e["at"]) + dt.timedelta(seconds=30) for e in day["events"]]
-    t_syn.append(dt.datetime.fromisoformat(day["events"][-1]["at"]) + dt.timedelta(hours=3))   # 모두 2시간 넘게 조용함 → 수면, 떠난 이웃은 기본
+    t_syn.append(dt.datetime.fromisoformat(day["events"][-1]["at"]) + dt.timedelta(hours=3))   # 15:26(낮): 12시대 행 이웃은 깨어 쉬기, 새벽 행 이웃은 6시간 넘어 졸기, 떠난 이웃은 기본
     res = at_times(synth_date, t_syn)
     bad3 = [f"{t:%H:%M} {b[0]}" for t, b, _ in res if b]
     rules_seen = sorted({x["rule"] or "-" for _, _, g in res for x in g})
     want_rules = sorted({r["id"] for r in T["rules"]} | {"-"})
-    C.check(G, f"리플레이 지어낸 하루 {len(res)}개 시각: 행마다 규칙표대로, 모르는 반응·모르는 종류 → 기본, 떠난 이웃 → 기본, 2시간 조용 → 수면",
+    C.check(G, f"리플레이 지어낸 하루 {len(res)}개 시각: 행마다 규칙표대로, 모르는 반응·모르는 종류 → 기본, 떠난 이웃 → 기본, 2시간 조용 → 낮 쉬기·6시간 넘거나 밤 졸기",
             not bad3 and rules_seen == want_rules,
             f"틀림 {bad3[:3] or 0} · 거친 규칙 {len(rules_seen) - 1}/{len(want_rules) - 1}")
     probe = sum(len(face_diff(expect_replay(T2, days[synth_date], t, roster), g)) for t, _, g in res)

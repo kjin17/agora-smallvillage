@@ -8,6 +8,7 @@
   "pad": 12,
   "rules": [
     {"id": "left", "when": "left", "faces": []},
+    {"id": "rest", "when": "rest", "faces": []},
     {"id": "dim", "when": "dim", "faces": ["17_sleepy"]},
     {"id": "rebutted", "when": "rebutted", "faces": ["02_sad", "07_gloomy"]},
     {"id": "agree", "when": "reaction:agree", "faces": ["09_ok", "19_yes"]},

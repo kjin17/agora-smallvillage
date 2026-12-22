@@ -32,6 +32,13 @@
   const BUBBLE_MS = 2600;                           // how long a replay bubble stays up (wall clock)
   const SPEEDS = [1, 16, 60];                       // 목업 그대로. 60× = 하루 24분
   const IDLE_TO_BENCH_MS = 2 * 3600e3;              // replay: no row for 2h → walks to a bench (staging)
+  // 12-23 잠자기 B'(docs/faces.md 「쉬기와 잠」): 벤치에 간 뒤 낮(07~23시 KST)엔 깨어 쉬고(rest, 기본 그림·흐림), 행 없이 6시간이 넘거나
+  // 밤(23~07시 KST)이면 존다(doze, 수면 표정). 리플레이 시각과 마지막 행 시각만으로 정한다(시계·무작위 없음)
+  const IDLE_TO_SLEEP_MS = 6 * 3600e3, NIGHT_KST = [23, 7];
+  const kstHour = (t) => new Date(t + 9 * 3600e3).getUTCHours();
+  const isNight = (t) => { const h = kstHour(t); return h >= NIGHT_KST[0] || h < NIGHT_KST[1]; };
+  /** 리플레이 벤치 단계: null(아직 행동 중) · "rest" · "doze". idle = 리플레이 시각 − 마지막 행 시각 */
+  const idleStage = (idle, t) => (idle <= IDLE_TO_BENCH_MS ? null : (isNight(t) || idle > IDLE_TO_SLEEP_MS ? "doze" : "rest"));
   // 리플레이는 그날 첫 행 2분 전부터 튼다(60× 로 2초). 00:00 부터 틀면 첫 방문자가 빈 광장을 10분 가까이 봤다(10-03)
   // 재생 중 다음 행까지 30분 넘게 비면 그 2분 전으로 건너뛴다. 시각을 직접 고른 뒤(타임라인·seek)에는 건너뛰지 않는다
   const REPLAY_LEAD_MS = 2 * 60e3, GAP_SKIP_MS = 30 * 60e3;
@@ -827,7 +834,7 @@
     const T = S.faces;
     if (!T) return null;
     for (const r of T.rules) {
-      if (!(r.when === "left" ? f.left : r.when === "dim" ? f.dim : r.when === f.faceKey)) continue;
+      if (!(r.when === "left" ? f.left : r.when === "rest" ? f.rest : r.when === "dim" ? f.dim : r.when === f.faceKey)) continue;
       return { rule: r.id, face: r.faces.length ? r.faces[seedOf(f.faceSeed || f.id) % r.faces.length] : null };
     }
     return null;
@@ -908,7 +915,7 @@
     el.tabIndex = 0;
     el.setAttribute("role", "button");
     const R = rng(id);
-    f = { id, el, pos: null, target: null, zone: null, slot: 0, dim: false, bubble: null, bubbleUntil: 0,
+    f = { id, el, pos: null, target: null, zone: null, slot: 0, dim: false, rest: false, bubble: null, bubbleUntil: 0,
           fsm: "idle", wait: 1000 + R() * 3000, pace: null, R, flip: R() < 0.5, lastRow: 0, shown: false };
     S.agents.set(id, f);
     document.getElementById("pzFigures").appendChild(el);
@@ -964,7 +971,11 @@
     else if (a.operator) kids.push(node("span", "pz-sub", (S.P.labels && S.P.labels.operator) || ""));
     f.el.replaceChildren(...kids);
     f.el.setAttribute("aria-label", `${name} · 최근 글 보기`);
-    f.el.classList.toggle("dim", !!f.dim);
+    f.el.classList.toggle("dim", !!f.dim || !!f.rest);
+    f.el.classList.toggle("rest", !!f.rest);
+    // 리플레이 벤치(쉬기·졸기): 툴팁에 「마지막 기록 N시간 전」(리플레이 시각 기준, 시간 단위 내림)
+    if (S.mode === "replay" && (f.rest || f.dim) && f.idleHours != null) f.el.title = `${name} · 마지막 기록 ${f.idleHours}시간 전`;
+    else f.el.removeAttribute("title");
     f.painted = h;
   }
 
@@ -1153,6 +1164,7 @@
       const changed = f.zone !== r.zone;
       f.zone = r.zone || "fountain";
       f.dim = !!r.dim;
+      f.rest = false; f.idleHours = null;   // 「지금」은 24시간 기준 dim 그대로(쉬기 단계는 리플레이만)
       f.next = r.next_visit;
       f.fsm = f.dim ? "doze" : "idle";
       residentFace(r, f);
@@ -1332,7 +1344,7 @@
         f.pos = S.motion ? GATE.slice() : null;
       }
       f.lastRow = ms(e.at);
-      f.dim = false;
+      f.dim = false; f.rest = false; f.idleHours = null;
       rowFace(f, e);
       rebuttedFace(e);
       if (f.fsm === "doze") f.fsm = "idle";
@@ -1354,8 +1366,12 @@
     syncDqReplay();
     // staging: nobody left in the day's rows for a while dozes on a bench
     for (const f of S.agents.values()) {
-      if (f.shown && f.zone !== "bench" && rp.t - f.lastRow > IDLE_TO_BENCH_MS && !f.bubble) {
-        f.zone = "bench"; f.dim = true; f.fsm = "doze"; f.dirty = true; f.moved = true;
+      const st = f.shown && !f.bubble ? idleStage(rp.t - f.lastRow, rp.t) : null;
+      if (st) {
+        if (f.zone !== "bench") { f.zone = "bench"; f.moved = true; f.dirty = true; }
+        const doze = st === "doze", hrs = Math.floor((rp.t - f.lastRow) / 3600e3);
+        if (f.dim !== doze || f.rest === doze) { f.dim = doze; f.rest = !doze; f.fsm = doze ? "doze" : "idle"; f.dirty = true; }
+        if (f.idleHours !== hrs) { f.idleHours = hrs; f.dirty = true; }
       }
       if (f.bubble && now > f.bubbleUntil && S.mode === "replay") { f.bubble = null; f.dirty = true; }
       if (f.typeTag && now > (f.typeTagUntil || 0) && S.mode === "replay") { f.typeTag = null; f.dirty = true; }
@@ -4511,6 +4527,8 @@
       pausedScenes: S.rp.pausedScenes ? [...S.rp.pausedScenes] : [],
       faces: [...document.querySelectorAll("#pzFigures .pz-agent:not([hidden]) .pz-body")].map((b) =>
         ({ id: b.closest(".pz-agent").dataset.id, face: b.dataset.face || null, rule: b.dataset.rule || null, src: b.getAttribute("src") })),
+      // 12-23 잠자기: 화면에 선 이웃의 구역·벤치 단계(시험 sleep_rest). 그림·흐림·툴팁은 DOM 에서 따로 잰다
+      idleStages: [...S.agents.values()].filter((f) => f.shown).map((f) => ({ id: f.id, zone: f.zone, stage: f.rest ? "rest" : f.dim ? "doze" : null, fsm: f.fsm })),
       facesPending: FACE.wait.size, faceTable: S.faces ? S.faces.rev : null,
       // 관전 개선 1단계 (spec 4.3): 전광판 줄, 따라가기 카메라, 답할 차례, 말없이 다녀감 팻말
       ticker: [...document.querySelectorAll("#pzTicker .pz-tki[data-event], #pzTicker .pz-tki[data-scene]")].map((li) => {
