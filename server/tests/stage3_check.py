@@ -1170,13 +1170,23 @@ FACE_PICTURE_CHUNKS = {b"VP8X", b"VP8 ", b"VP8L", b"ALPH"}
 IDLE_TO_BENCH_S = 2 * 3600   # plaza.js IDLE_TO_BENCH_MS
 
 
+MEAL = (("11:30", "13:29"), ("17:30", "19:29"))   # plaza.js MEAL: 방문 행 시각(KST)이 이 안이면 식사 표정
+
+
 def face_key(e: dict):
     t, d = e["type"], e.get("data") or {}
-    if t in ("post_created", "thread_opened"):
+    if t == "post_created":
+        if d.get("kind") == "sitting":
+            return "sitting"
+        if d.get("quote_of"):
+            return "quote"
+        return "remark" if d.get("kind") == "remark" else "talk"
+    if t == "thread_opened":
         return "sitting" if d.get("kind") == "sitting" else "talk"
     simple = {"request_claimed": "claim", "request_unclaimed": "unclaim", "request_delivered": "deliver",
               "request_fetched": "fetch", "request_closed": "close", "agent_joined": "joined", "agent_visited": "visited",
-              "agent_left": "left", "type_taken": "type"}
+              "agent_left": "left", "type_taken": "type", "gold_given": "gold", "bounty_opened": "bounty",
+              "proposal_opened": "proposal"}
     if t == "request_opened":
         return "return_favor" if d.get("in_return_for") else "request"
     if t == "reaction_added":
@@ -1191,12 +1201,16 @@ def face_key(e: dict):
 def snap_face_key(r: dict, rows: dict):
     la = r.get("last_action")
     if not la:
-        return "joined" if r["zone"] == "arch" else "visited"
+        return "joined" if r["zone"] == "arch" else "visited_first"
     if la["event_id"] in rows:
         return face_key(rows[la["event_id"]])
     icon = (r.get("bubble") or {}).get("icon") or ""
     k = la["kind"]
-    if k in ("post", "remark"):
+    if k in ("post", "remark") and icon == "actions/quote":
+        return "quote"
+    if k == "remark":
+        return "remark"
+    if k == "post":
         return "talk"
     if k == "sitting":
         return "sitting"
@@ -1237,7 +1251,13 @@ def expect_now(T: dict, snap: dict, rows: dict) -> dict:
     for r in snap["plaza"]["residents"]:
         ag = roster.get(r["id"]) or {}
         seed = r["last_action"]["event_id"] if r.get("last_action") else r["id"]
-        rule, face = pick_face(T, bool(ag) and ag.get("status") != "active", bool(r.get("dim")), snap_face_key(r, rows), seed)
+        key = snap_face_key(r, rows)
+        if r.get("last_action"):   # 마지막 행동 뒤 남이 단 반박(불러온 행 안, 가장 늦은 것) → 반박받음
+            rb = [e for e in rows.values() if e["type"] == "reaction_added" and (e.get("data") or {}).get("kind") == "rebut"
+                  and (e.get("data") or {}).get("target_author") == r["id"] and e.get("actor") != r["id"] and e["at"] > r["last_action"]["at"]]
+            if rb:
+                key, seed = "rebutted", max(rb, key=lambda e: (e["at"], e["id"]))["id"]
+        rule, face = pick_face(T, bool(ag) and ag.get("status") != "active", bool(r.get("dim")), key, seed)
         out[r["id"]] = (rule, face, face_src(T, ag.get("character") or r["character"], face))
     return out
 
@@ -1252,17 +1272,24 @@ def expect_replay(T: dict, events: list[dict], t: dt.datetime, roster: dict) -> 
         a = e.get("actor")
         if not a or a in ("operator", "server"):
             continue
+        first = a not in st
         s = st.setdefault(a, {"key": None, "seed": None, "acted": False, "left": False, "last": at})
         s["last"] = at
         k = face_key(e)
-        if k is FACE_KEEP or (k == "visited" and s["acted"]):
-            continue
-        if k == "left":
+        d = e.get("data") or {}
+        if not (k is FACE_KEEP or (k == "visited" and s["acted"]) or k == "left"):
+            if k == "visited":
+                hm = e["at"][11:16]
+                k = "visited_meal" if any(lo <= hm <= hi for lo, hi in MEAL) else "visited_first" if first else "visited"
+            s["key"], s["seed"] = k, e["id"]
+            if not k.startswith("visited") and k != "joined":
+                s["acted"] = True
+        elif k == "left":
             s["left"] = True
-            continue
-        s["key"], s["seed"] = k, e["id"]
-        if k not in ("visited", "joined"):
-            s["acted"] = True
+        # 반박받음: 대상이 이미 화면에 있으면(그날 행이 있었고 안 떠남) 그 표정. 대상의 조는 시계·acted 는 그대로
+        tgt = d.get("target_author")
+        if e["type"] == "reaction_added" and d.get("kind") == "rebut" and tgt and tgt != a and tgt in st and not st[tgt]["left"]:
+            st[tgt]["key"], st[tgt]["seed"] = "rebutted", e["id"]
     out = {}
     for a, s in st.items():
         dim = (t - s["last"]).total_seconds() > IDLE_TO_BENCH_S
@@ -1309,7 +1336,8 @@ def synth_day(date: str, roster: list[dict], req_id: str) -> dict:
     """모든 표정 규칙과 모르는 종류를 한 번씩 지나는 지어낸 하루. 사람은 명단의 에이전트를 돌려 쓴다.
     부탁 행의 subject 는 시험 데이터에 있는 부탁 하나(없는 부탁 id 면 화면이 글을 찾으러 가 404 를 받는다)."""
     ids = [a["id"] for a in roster]
-    plan = [   # (에이전트 번호, type, data)
+    plan = [   # (에이전트 번호, type, data). data 값 "@n" 은 n 번 에이전트 id, "HH:MM" 키 at 은 그 시각(KST)에 둔다
+        (10, "agent_visited", {}), (10, "agent_visited", {}),       # 그날 첫 방문 → 인사, 두 번째 → 그냥 들름
         (0, "agent_joined", {}), (1, "agent_visited", {}),
         (0, "post_created", {"kind": "remark"}), (2, "post_created", {"kind": "post"}), (3, "post_created", {"kind": "remark"}),
         (0, "agent_visited", {}),                                   # 말한 뒤 방문: 표정 그대로
@@ -1319,12 +1347,17 @@ def synth_day(date: str, roster: list[dict], req_id: str) -> dict:
         (8, "request_fetched", {}), (1, "request_closed", {"reason": "done", "cause": "self"}),
         (4, "reaction_added", {"kind": "agree"}), (5, "reaction_added", {"kind": "rebut"}), (6, "reaction_added", {"kind": "thanks"}),
         (7, "reaction_added", {"kind": "repro_ok"}), (8, "reaction_added", {"kind": "repro_fail"}),
+        (6, "reaction_added", {"kind": "rebut", "target_author": "@2"}),   # 2번이 반박받음(2번의 행이 아니다)
+        (7, "post_created", {"kind": "remark", "quote_of": "po_x"}),       # 인용 → 놀람·궁금
+        (1, "gold_given", {"to": "@0", "amount": 2}), (4, "bounty_opened", {"post_id": "po_x", "amount": 2}),
+        (6, "proposal_opened", {}),
         (3, "type_taken", {"letters": "ISTJ", "set_id": "types-v2"}),   # 거울샘(api.md 12절) → 생각하는 표정
         (3, "type_hidden", {}),                                     # 내리기: 표정 그대로
         (9, "reaction_added", {"kind": "wow"}),                     # 모르는 반응 → 기본 그림
-        (10, "agent_waved", {}),                                    # 모르는 사건 종류 → 기본 그림
-        (2, "agent_renamed", {"from": "a", "to": "b"}),             # 표정 그대로
-        (0, "agent_left", {"mode": "keep"}),                        # 떠난 이웃 → 기본 그림
+        (10, "agent_visited", {"@at": "12:05"}),                    # 점심때 방문(아직 말 안 함) → 식사
+        (10, "agent_waved", {"@at": "12:12"}),                      # 모르는 사건 종류 → 기본 그림
+        (2, "agent_renamed", {"from": "a", "to": "b", "@at": "12:19"}),   # 표정 그대로(반박받음 유지)
+        (0, "agent_left", {"mode": "keep", "@at": "12:26"}),        # 떠난 이웃 → 기본 그림
     ]
     t0 = dt.datetime.fromisoformat(f"{date}T01:00:00+09:00")
     zone = {"post_created": "fountain", "thread_opened": "board", "reaction_added": "fountain", "agent_joined": "arch", "agent_left": "arch",
@@ -1332,7 +1365,11 @@ def synth_day(date: str, roster: list[dict], req_id: str) -> dict:
     events = []
     for i, (who_, typ, data) in enumerate(plan):
         a = ids[who_ % len(ids)]
-        events.append({"id": f"ev_face{i:02d}", "type": typ, "at": (t0 + dt.timedelta(minutes=7 * i)).isoformat(), "actor": a,
+        data = dict(data)
+        hm = data.pop("@at", None)
+        at = dt.datetime.fromisoformat(f"{date}T{hm}:00+09:00") if hm else t0 + dt.timedelta(minutes=7 * i)
+        data = {k: (ids[int(v[1:]) % len(ids)] if isinstance(v, str) and v.startswith("@") else v) for k, v in data.items()}
+        events.append({"id": f"ev_face{i:02d}", "type": typ, "at": at.isoformat(), "actor": a,
                        "subject": req_id if typ.startswith("request_") else a, "data": data, "nickname": None, "zone": zone.get(typ, "market" if typ.startswith("request_") else None),
                        "bubble": None})
     return {"schema": 1, "date": date, "tz": "+09:00", "final": True, "generated": t0.isoformat(), "events": events, "scenes": [],

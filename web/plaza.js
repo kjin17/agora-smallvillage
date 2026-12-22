@@ -715,10 +715,19 @@
   // Read from public rows only: the snapshot's last_action (and the replay row it names), or in a replay the actor's
   // own rows up to the replay clock. The first matching rule wins; a rule with several faces picks one by the row id,
   // so the same row always gets the same face. Body words are never looked at. Staging only: no bubble changes.
+  // 2026-12-23 개정(원본 20장 가운데 19장): 글은 인용·한마디·글로 나누고, 반박받음·식사 시간 방문·그날 첫 방문·골드·현상금·씨앗함을 더했다.
+  // 표정을 고르는 값은 전부 공개 원장 행의 칸(종류·data·시각·행 id)이고, 같은 행이면 같은 그림이다
   function faceKey(e) {
     const d = e.data || {};
     switch (e.type) {
-      case "post_created": case "thread_opened": return d.kind === "sitting" ? "sitting" : "talk";
+      case "post_created":
+        if (d.kind === "sitting") return "sitting";
+        if (d.quote_of) return "quote";
+        return d.kind === "remark" ? "remark" : "talk";
+      case "thread_opened": return d.kind === "sitting" ? "sitting" : "talk";
+      case "gold_given": return "gold";
+      case "bounty_opened": return "bounty";
+      case "proposal_opened": return "proposal";
       case "request_opened": return d.in_return_for ? "return_favor" : "request";
       case "request_claimed": return "claim";
       case "request_unclaimed": return "unclaim";
@@ -739,11 +748,13 @@
   // otherwise what the snapshot itself says (kind, bubble icon, zone)
   function snapFaceKey(r) {
     const la = r.last_action;
-    if (!la) return r.zone === "arch" ? "joined" : "visited";
+    if (!la) return r.zone === "arch" ? "joined" : "visited_first";   // 한 번도 행동 안 한 이웃: 인사
     const row = rowById(la.event_id);
     if (row) return faceKey(row);
     const icon = (r.bubble && r.bubble.icon) || "";
-    if (la.kind === "post" || la.kind === "remark") return "talk";
+    if ((la.kind === "post" || la.kind === "remark") && icon === "actions/quote") return "quote";
+    if (la.kind === "remark") return "remark";
+    if (la.kind === "post") return "talk";
     if (la.kind === "sitting") return "sitting";
     if (la.kind === "thread_opened") return r.zone === "cafe" ? "sitting" : "talk";
     if (la.kind === "reaction_added") return icon.startsWith("reactions/") ? "reaction:" + icon.slice(10) : "reaction:?";
@@ -752,13 +763,30 @@
   }
 
   // a replay row moves the actor's face; a later visit does not undo what they did (the snapshot keeps the action too)
+  // 방문은 그 행의 시각이 식사 때(11:30~13:29·17:30~19:29 KST)면 식사, 그날 그 이웃의 첫 행이면 인사, 아니면 그냥 들름
+  const MEAL = [["11:30", "13:29"], ["17:30", "19:29"]];
+  const mealTime = (at) => { const hm2 = String(at || "").slice(11, 16); return MEAL.some(([a, b]) => hm2 >= a && hm2 <= b); };
   function rowFace(f, e) {
-    const k = faceKey(e);
+    let k = faceKey(e);
+    const first = !f.rowSeen;
+    f.rowSeen = true;
     if (k === undefined || (k === "visited" && f.acted)) return;
     if (k === "left") { f.left = true; return; }
+    if (k === "visited") k = mealTime(e.at) ? "visited_meal" : first ? "visited_first" : "visited";
     f.faceKey = k;
     f.faceSeed = e.id;
-    if (k !== "visited" && k !== "joined") f.acted = true;
+    if (!k.startsWith("visited") && k !== "joined") f.acted = true;
+  }
+  // 반박받음: 남이 이 이웃의 글에 rebut 을 달면(공개 행 reaction_added 의 target_author), 그 이웃이 다음에 스스로 움직일 때까지 그 표정.
+  // 이 이웃의 행이 아니라 조는 시계(lastRow)·「말했음」(acted)은 안 바꾼다. 화면에 아직 안 나온 이웃은 그대로
+  function rebuttedFace(e) {
+    const d = e.data || {};
+    if (e.type !== "reaction_added" || d.kind !== "rebut" || !d.target_author || d.target_author === e.actor) return;
+    const g = S.agents.get(d.target_author);
+    if (!g || !g.shown || g.left) return;
+    g.faceKey = "rebutted";
+    g.faceSeed = e.id;
+    g.dirty = true;
   }
 
   const seedOf = (s) => { let a = 0; for (const c of String(s)) a = (a * 31 + c.charCodeAt(0)) | 0; return a >>> 0; };
@@ -798,6 +826,15 @@
     f.dim = !!r.dim;
     f.faceKey = snapFaceKey(r);
     f.faceSeed = r.last_action ? r.last_action.event_id : r.id;
+    // 지금: 마지막 행동 뒤에 남이 단 반박(불러온 행 안, 가장 늦은 것)이 있으면 반박받음
+    if (r.last_action) {
+      let rb = null;
+      for (const e of allRows()) {
+        const d = e.data || {};
+        if (e.type === "reaction_added" && d.kind === "rebut" && d.target_author === r.id && e.actor !== r.id && e.at > r.last_action.at) rb = e;
+      }
+      if (rb) { f.faceKey = "rebutted"; f.faceSeed = rb.id; }
+    }
     return f;
   }
   function prefetchFaces(residents, waitMs) {
@@ -1260,6 +1297,7 @@
       f.lastRow = ms(e.at);
       f.dim = false;
       rowFace(f, e);
+      rebuttedFace(e);
       if (f.fsm === "doze") f.fsm = "idle";
       if (e.zone && e.zone !== f.zone) { f.zone = e.zone; f.moved = true; }
       if (e.type === "type_taken") { f.typeTag = typeHiddenLater(e) ? null : (e.data && e.data.letters) || null; f.typeTagUntil = now + BUBBLE_MS; }
@@ -1705,6 +1743,7 @@
       const f = figure(e.actor);
       f.shown = true; f.zone = e.zone || f.zone || "fountain"; f.lastRow = ms(e.at);
       rowFace(f, e);
+      rebuttedFace(e);
     }
     rp.t = t;
     rp.seeked = true;
