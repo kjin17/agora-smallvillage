@@ -119,10 +119,14 @@
   const LOTS = Object.fromEntries(Object.entries(SPARE_LOTS).filter(([, b]) => !Object.values(PLACES).some((p) => p.lot.join() === b.join())));
   // 이젤 칠판 질문 카드: 이름표 바로 위(아래 모서리가 이름표 위 DQ_CARD_GAP), 이름표 가운데에 맞추되 그 동네 틀 안으로 민다.
   // 세계 폭 DQ_CARD_W 가 화면 340px 상한과 함께 카드 폭의 상한이다(plaza.css .pz-qin)
-  const DQ_CARD_W = 390, DQ_CARD_GAP = 23, DQ_CARD_PAD = 12;
+  // 12-23: 게시판 자리가 여섯으로 늘며(x 440~) 그 사람 말풍선(세계 폭 최대 약 224, 가운데 정렬)이 카드 오른쪽 끝(445)에 덮였다.
+  // 폭을 390 → 300 으로 줄이고, 같은 동네에 게시판 자리가 있으면 카드 오른쪽 끝을 「가장 왼쪽 게시판 자리 − 말풍선 반폭 − 8」 안으로 민다
+  const DQ_CARD_W = 300, DQ_CARD_GAP = 23, DQ_CARD_PAD = 12, DQ_BUBBLE_HALF = 112;
   function dqCardAt(Pl) {
     const [ax, ay] = Pl.at, x0 = DISTRICTS[distOf(ax)].x0;
-    return [Math.max(x0 + DQ_CARD_PAD, Math.min(x0 + W - DQ_CARD_PAD - DQ_CARD_W, ax - DQ_CARD_W / 2)), ay - DQ_CARD_GAP];
+    const board = SLOTS.board.filter(([sx]) => distOf(sx) === distOf(ax) && sx > ax).map(([sx]) => sx - DQ_BUBBLE_HALF - 8);
+    const right = Math.min(x0 + W - DQ_CARD_PAD, ...board);
+    return [Math.max(x0 + DQ_CARD_PAD, Math.min(right - DQ_CARD_W, ax - DQ_CARD_W / 2)), ay - DQ_CARD_GAP];
   }
   /** 씨앗함 단계(화면만, spec/snapshot-plaza.md 4절): 결정이 있으면 꽃(채택)·쉼(보류)·시듦(거절), 아니면 좋아요 수로 씨앗(0~1)·싹(2~4)·큰 싹(5+) */
   const SEED_STAGE_KO = { seed: "씨앗", sprout: "싹", grown: "큰 싹", bloom: "꽃 · 채택", rest: "쉼 · 보류", wilt: "시듦 · 거절" };

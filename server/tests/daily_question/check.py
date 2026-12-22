@@ -331,6 +331,30 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
                     geo["card"][0] >= geo["wrap"][0] and geo["card"][2] <= geo["wrap"][2] and geo["card"][1] >= geo["wrap"][1]
                     and geo["width"] <= 340.5 and geo["font"] == "14px" and geo["card"][3] <= geo["label"][1] + 0.5
                     and geo["label"][3] <= geo["thing"][1] + 0.5, geo)
+            # 12-23: 카드가 게시판 자리(여섯, x 440~) 사람의 말풍선·몸을 덮지 않는다. 화면 폭 셋(1280·1440·1920)에서 잰다
+            OVER_JS = """() => { const c = document.querySelector('#pzThings .pz-qsign .pz-qin').getBoundingClientRect(), out = [];
+              const hit = (r) => r.width > 0 && r.left < c.right - 0.5 && r.right > c.left + 0.5 && r.top < c.bottom - 0.5 && r.bottom > c.top + 0.5;
+              let board = 0;
+              for (const a of document.querySelectorAll('#pzFigures .pz-agent:not([hidden])')) {
+                const b = a.querySelector('.pz-bubble'), body = a.querySelector('.pz-body');
+                if (b && b.offsetParent) board++;
+                for (const e of [b, body]) if (e && e.offsetParent && hit(e.getBoundingClientRect())) out.push(a.dataset.id + ':' + e.className.split(' ')[0]);
+              }
+              return {over: out, board}; }"""
+            overs = {}
+            for vw, vh in ((1280, 860), (1440, 900), (1920, 1080)):
+                pg.set_viewport_size({"width": vw, "height": vh})
+                pg.wait_for_timeout(500)
+                overs[vw] = pg.evaluate(OVER_JS)
+            pg.set_viewport_size(DESKTOP["viewport"])
+            pg.wait_for_timeout(400)
+            C.check("질문 카드가 사람 말풍선·몸을 안 덮음(1280·1440·1920, 말풍선 2개 넘게 떠 있을 때 — 시험 자료는 게시판 자리 다섯)",
+                    all(not o["over"] and o["board"] >= 2 for o in overs.values()), overs)
+            # 자 검사: 카드를 옛 자리·폭(세계 x 55, 폭 390)으로 돌리면 「덮음」
+            probe_over = pg.evaluate("""(js) => { const s = document.querySelector('#pzThings .pz-qsign'), q = s.querySelector('.pz-qin'), keep = [s.style.left, q.style.width];
+              s.style.left = '55px'; q.style.width = 'min(340px, calc(390px * var(--pz-k, 1)))';
+              const r = (0, eval)('(' + js + ')')(); s.style.left = keep[0]; q.style.width = keep[1]; return r; }""", OVER_JS)
+            C.check("자 검사: 카드를 옛 자리·폭(x 55, 390)으로 돌리면 「덮음」", bool(probe_over["over"]), probe_over)
             lots = pg.evaluate("(() => { const st = Plaza.stats(); return {lots: Object.keys(st.lots).sort(), lot: st.places.daily_q.lot}; })()")
             C.check("자리 고정(12-23 검수): 이젤 칠판 lot = C1 [250, 690, 150, 80], 남은 빈 땅 = [W1, W2](W1 은 12-23 골드 장부 이사로 돌아옴)",
                     lots["lot"] == [250, 690, 150, 80] and lots["lots"] == ["W1", "W2"], lots)
