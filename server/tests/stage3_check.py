@@ -1238,6 +1238,26 @@ def pick_face(T: dict, left: bool, dim: bool, key, seed: str):
     return None, None
 
 
+def faces_doc_rules(md: str) -> list[tuple[str, list[str]]]:
+    """docs/faces.md 「## 규칙」 표에서 (id, [표정 번호 두 자리 …]) 를 순위 순으로. 표정 칸이 「없음」이면 빈 목록. 순위가 1..n 이 아니면 빈 목록(판정 실패)"""
+    sec = md.split("\n## 규칙", 1)[1].split("\n## ", 1)[0] if "\n## 규칙" in md else ""
+    out = []
+    for ln in sec.splitlines():
+        c = [x.strip() for x in ln.strip().strip("|").split("|")]
+        if len(c) == 4 and c[0].isdigit():
+            out.append((int(c[0]), c[1], [] if c[3].startswith("없음") else re.findall(r"(?<!\d)(\d{2}) ", c[3] + " ")))
+    out.sort()
+    return [(i, f) for _, i, f in out] if [n for n, _, _ in out] == list(range(1, len(out) + 1)) else []
+
+
+def faces_table_diff(doc_rules: list, T: dict) -> list[str]:
+    got = [(r["id"], [f[:2] for f in r["faces"]]) for r in T["rules"]]
+    bad = [f"{i + 1}: 문서 {d} · 규칙표 {g}" for i, (d, g) in enumerate(zip(doc_rules, got)) if d != g]
+    if len(doc_rules) != len(got):
+        bad.append(f"규칙 수: 문서 {len(doc_rules)} · 규칙표 {len(got)}")
+    return bad
+
+
 def face_src(T: dict, character: str, face: str | None) -> str:
     if face:
         return "img/" + T["src"].replace("{character}", character).replace("{face}", face) + f"?v={T['rev']}"
@@ -1262,9 +1282,11 @@ def expect_now(T: dict, snap: dict, rows: dict) -> dict:
     return out
 
 
-def expect_replay(T: dict, events: list[dict], t: dt.datetime, roster: dict) -> dict:
+def expect_replay(T: dict, events: list[dict], t: dt.datetime, roster: dict, first_by_day: bool = True) -> dict:
     """리플레이 시각 t: 그날 행을 t 까지 적용한 표정. 2시간 행 없는 에이전트는 벤치에서 존다(연출 규칙, dim)."""
+    # 「그날 첫 행」은 행 시각의 KST 날짜로 가른다(docs/faces.md 26). first_by_day=False 는 12-23 전 규칙(화면에서 그 이웃 첫 행) — 자 검사용
     st: dict[str, dict] = {}
+    seen_day: dict[str, str] = {}
     for e in events:
         at = dt.datetime.fromisoformat(e["at"])
         if at > t:
@@ -1272,7 +1294,8 @@ def expect_replay(T: dict, events: list[dict], t: dt.datetime, roster: dict) -> 
         a = e.get("actor")
         if not a or a in ("operator", "server"):
             continue
-        first = a not in st
+        first = seen_day.get(a) != e["at"][:10] if first_by_day else a not in st
+        seen_day[a] = e["at"][:10]
         s = st.setdefault(a, {"key": None, "seed": None, "acted": False, "left": False, "last": at})
         s["last"] = at
         k = face_key(e)
@@ -1393,6 +1416,18 @@ def synth_snapshot(snap: dict) -> dict:
 def face_checks(C: Checks, browser, args, work: Path, data: Path, url: str, at: dt.datetime, snap: dict, errs: list):
     G = "아바타 표정"
     T = json.loads((REPO / "web" / "faces.json").read_text(encoding="utf-8"))
+    # 고정한 정답(12-23 3차 검수): 아래 기대값·화면은 둘 다 faces.json 을 읽어, 규칙표 한 칸을 바꾼 변이를 못 잡는다.
+    # 정본 docs/faces.md 「규칙」 표(순위·id·표정 번호)를 따로 읽어 faces.json 과 댄다
+    doc_rules = faces_doc_rules((REPO / "docs" / "faces.md").read_text(encoding="utf-8"))
+    bad_t = faces_table_diff(doc_rules, T)
+    C.check(G, f"규칙표 = docs/faces.md 표 (순서·id·표정 번호·표정 순서, {len(doc_rules)}규칙)", bool(doc_rules) and not bad_t,
+            bad_t[:3] or f"{len(doc_rules)}규칙")
+    Tm = json.loads(json.dumps(T))
+    for r in Tm["rules"]:
+        if r["id"] == "claim":
+            r["faces"] = ["13_congrats"]   # 검수 변이: claim 19_yes → 13_congrats
+    C.check(G, "자 검사: 규칙 한 칸 바꾼 사본(claim 19_yes → 13_congrats)은 문서 표와 「다름」", faces_table_diff(doc_rules, Tm) != [],
+            faces_table_diff(doc_rules, Tm)[:2])
     rows = {e["id"]: e for p in sorted((data / "replay").glob("20*.json")) for e in json.loads(p.read_text(encoding="utf-8"))["events"]}
     roster = {a["id"]: a for a in snap["plaza"]["roster"]}
 
@@ -1469,10 +1504,21 @@ def face_checks(C: Checks, browser, args, work: Path, data: Path, url: str, at: 
     day = synth_day(synth_date, snap["plaza"]["roster"], sorted((data / "requests").glob("rq_*.json"))[0].stem)
     (site3 / "public/replay" / f"{synth_date}.json").write_text(json.dumps(day, ensure_ascii=False), encoding="utf-8")
     idx = json.loads((site3 / "public/replay/index.json").read_text(encoding="utf-8"))
-    idx["dates"] = [{"date": synth_date, "bubbles": 0, "scenes": 0}] + idx["dates"]
+    # 자정 넘김(12-23 3차 검수): 하루 파일 안에서 행 날짜가 바뀌면 다음 날 첫 방문은 다시 인사. 지금 리플레이 파일은 하루 행만 담아
+    # 겉으로 안 보이는 방어용 규칙이라, 날짜가 넘어가는 행을 담은 지어낸 파일로만 잰다
+    mid_date = "2026-09-21"
+    mid = synth_day(mid_date, snap["plaza"]["roster"], sorted((data / "requests").glob("rq_*.json"))[0].stem)
+    ids_m = [a["id"] for a in snap["plaza"]["roster"]]
+    mid["events"] = [{"id": f"ev_mid{i}", "type": "agent_visited", "at": at_, "actor": ids_m[w % len(ids_m)], "subject": ids_m[w % len(ids_m)],
+                      "data": {}, "nickname": None, "zone": None, "bubble": None}
+                     for i, (w, at_) in enumerate(((10, "2026-09-21T23:40:00+09:00"), (1, "2026-09-21T23:45:00+09:00"),
+                                                   (10, "2026-09-21T23:50:00+09:00"), (10, "2026-09-22T00:05:00+09:00"),
+                                                   (1, "2026-09-22T00:06:00+09:00")))]
+    (site3 / "public/replay" / f"{mid_date}.json").write_text(json.dumps(mid, ensure_ascii=False), encoding="utf-8")
+    idx["dates"] = [{"date": synth_date, "bubbles": 0, "scenes": 0}, {"date": mid_date, "bubbles": 0, "scenes": 0}] + idx["dates"]
     (site3 / "public/replay/index.json").write_text(json.dumps(idx, ensure_ascii=False), encoding="utf-8")
     url3, srv3 = serve(site3)
-    days = {synth_date: day["events"]}
+    days = {synth_date: day["events"], mid_date: mid["events"]}
     for p in sorted((data / "replay").glob("20*.json")):
         j = json.loads(p.read_text(encoding="utf-8"))
         if j["events"]:
@@ -1503,6 +1549,16 @@ def face_checks(C: Checks, browser, args, work: Path, data: Path, url: str, at: 
             f"틀림 {bad3[:3] or 0} · 거친 규칙 {len(rules_seen) - 1}/{len(want_rules) - 1}")
     probe = sum(len(face_diff(expect_replay(T2, days[synth_date], t, roster), g)) for t, _, g in res)
     C.check(G, "자 검사: 같은 리플레이 시각들에 규칙표를 바꾼 기대값을 대면 「틀림」", probe > 0, f"틀림 {probe}칸")
+    t_mid = [dt.datetime.fromisoformat(a) for a in ("2026-09-21T23:55:30+09:00", "2026-09-22T00:06:30+09:00")]
+    res_m = at_times(mid_date, t_mid)
+    a10, a1 = ids_m[10 % len(ids_m)], ids_m[1]
+    rule_at = lambda g, a: next((x["rule"] for x in g if x["id"] == a), None)
+    got_m = [(rule_at(g, a10), rule_at(g, a1)) for _, _, g in res_m]
+    C.check(G, "리플레이 자정 넘김: 23:40·23:50 방문 뒤 00:05 방문은 다시 인사(행 시각의 KST 날짜로 그날 첫 행), 기대값과 같음",
+            not any(b for _, b, _ in res_m) and got_m == [("visited", "visited_first"), ("visited_first", "visited_first")],
+            f"{got_m} · 틀림 {[b[:2] for _, b, _ in res_m if b] or 0}")
+    probe_m = len(face_diff(expect_replay(T, mid["events"], t_mid[1], roster, first_by_day=False), res_m[1][2]))
+    C.check(G, "자 검사: 자정 넘김을 옛 규칙(화면에서 그 이웃 첫 행)으로 센 기대값은 「틀림」", probe_m > 0, f"틀림 {probe_m}명")
     last = res[-1][2]
     left_id = day["events"][-1]["actor"]
     lg = next((x for x in last if x["id"] == left_id), None)
@@ -1510,7 +1566,7 @@ def face_checks(C: Checks, browser, args, work: Path, data: Path, url: str, at: 
             f"{lg and lg['rule']} · {lg and lg['src']}")
     real = []
     for date, evs in days.items():
-        if date == synth_date:
+        if date in (synth_date, mid_date):
             continue
         acts = sorted({dt.datetime.fromisoformat(e["at"]) for e in evs})
         pts = sorted({acts[0] + dt.timedelta(seconds=30), acts[len(acts) // 2] + dt.timedelta(seconds=30), acts[-1] + dt.timedelta(seconds=30),
@@ -1518,7 +1574,7 @@ def face_checks(C: Checks, browser, args, work: Path, data: Path, url: str, at: 
         pts = [t for t in pts if t.strftime("%Y-%m-%d") == date]
         real += [(date, t, b) for t, b, _ in at_times(date, pts)]
     bad4 = [f"{d} {t:%H:%M} {b[0]}" for d, t, b in real if b]
-    C.check(G, f"리플레이 시험 데이터 {len(days) - 1}일 × 시각 {len(real)}개: 그 시각까지의 행으로 정한 표정과 같음", not bad4 and real,
+    C.check(G, f"리플레이 시험 데이터 {len(days) - 2}일 × 시각 {len(real)}개: 그 시각까지의 행으로 정한 표정과 같음", not bad4 and real,
             f"틀림 {bad4[:3] or 0}")
     srv3.shutdown()
 
@@ -1868,7 +1924,8 @@ M1_MASK_JS = """([ids, zones, world]) => {
   document.querySelectorAll('#pzFigures .pz-agent .pz-body').forEach((b) => { const r = b.getBoundingClientRect();
     if (r.right > w.left && r.left < w.right && r.bottom > w.top && r.top < w.bottom)
       faces[b.closest('.pz-agent').dataset.id] = [b.getAttribute('src'), Math.floor(Math.max(r.left, w.left) + scrollX) - 6, Math.floor(Math.max(r.top, w.top) + scrollY) - 6,
-                                                  Math.ceil(Math.min(r.right, w.right) + scrollX) + 6, Math.ceil(Math.min(r.bottom, w.bottom) + scrollY) + 6]; });
+                                                  Math.ceil(Math.min(r.right, w.right) + scrollX) + 6, Math.ceil(Math.min(r.bottom, w.bottom) + scrollY) + 6,
+                                                  r.left + scrollX, r.top + scrollY, r.width, r.height]; });   // 뒤 넷 = 몸 그림 상자 그대로(가림 없이 자리·크기를 따로 잰다)
   const places = new Set([...document.querySelectorAll('#pzThings .pz-place[data-place]')].filter((e) => { const r = e.getBoundingClientRect();
     return r.right > w.left && r.left < w.right && r.bottom > w.top && r.top < w.bottom; }).map((e) => e.dataset.place)).size;
   return {boxes: out, wrap: [w.left + scrollX, w.top + scrollY, w.right + scrollX, w.bottom + scrollY], places, faces};
@@ -1905,7 +1962,14 @@ def face_changes(p_new: dict, p_bef: dict) -> tuple[list, list]:
     """앞 판과 새 판에서 몸 그림(.pz-body) src 가 다른 사람(표정 규칙이 바꾼 사람)의 몸 그림 상자(양쪽 것)와 그 id"""
     fn, fb = p_new.get("faces") or {}, p_bef.get("faces") or {}
     ids = sorted(i for i in set(fn) | set(fb) if (fn.get(i) or [None])[0] != (fb.get(i) or [None])[0])
-    return [v[1:] for i in ids for v in (fn.get(i), fb.get(i)) if v], ids
+    return [v[1:5] for i in ids for v in (fn.get(i), fb.get(i)) if v], ids
+
+
+def body_moves(p_new: dict, p_bef: dict, tol: float = 0.5) -> list[str]:
+    """양쪽 판에 다 보이는 사람마다 몸 그림 상자(왼쪽·위·폭·높이)가 앞 판과 같은지. 표정 가림이 몸 자리 변화를 덮지 않게 따로 잰다(12-23 재검수)"""
+    fn, fb = p_new.get("faces") or {}, p_bef.get("faces") or {}
+    return [f"{i[-6:]} {[round(x, 1) for x in fn[i][5:9]]}≠{[round(x, 1) for x in fb[i][5:9]]}" for i in sorted(set(fn) & set(fb))
+            if any(abs(a - b) > tol for a, b in zip(fn[i][5:9], fb[i][5:9]))]
 
 
 def motion_checks(C: Checks, page, still, url: str, url_before: str, before_name: str, shots: Path, moved_ids=()):
@@ -1960,6 +2024,16 @@ def motion_checks(C: Checks, page, still, url: str, url_before: str, before_name
             ok_b and frac < 0.35 and off["anyTf"] == 0 and off["pops"] == 0 and off["mo"] == 0,
             f"{why_b} · transform {off['anyTf']} · 기호 {off['pops']} · .mo {off['mo']}")
     C.check(G, f"동쪽 동네(장소 {places_e}곳)도 연출 끔 = 앞 판({before_name}) 그림 픽셀 같음 (같은 가림, 표정 바뀐 사람 {len(changed_e)}명)", ok_be and places_e >= 3, why_be)
+    # 12-23 재검수: 표정 가림(몸 그림 상자 + 6px)은 몸이 몇 px 옮겨져도 덮는다(검수 변이 C: 모든 몸 left 3px → 146/146 통과).
+    # 그래서 가림과 따로 사람마다 몸 상자 자리·크기를 앞 판과 댄다. 자 검사: 몸을 3px 옮긴 사본은 「다름」
+    mv = body_moves(s_new["probe"], s_bef["probe"]) + body_moves(s_new_e["probe"], s_bef_e["probe"])
+    n_body = len(set(s_new["probe"].get("faces") or {}) & set(s_bef["probe"].get("faces") or {})) + len(set(s_new_e["probe"].get("faces") or {}) & set(s_bef_e["probe"].get("faces") or {}))
+    C.check(G, f"연출 끔: 사람마다 몸 그림 상자(왼쪽·위·폭·높이) = 앞 판({before_name}) ±0.5px (가림과 따로, 중앙·동쪽 {n_body}명, 표정 바뀐 사람 포함)",
+            n_body > 0 and not mv, mv[:4] or f"{n_body}명 같음")
+    MUT_JS = HIDE_NEW_JS[:-1] + " const m = document.createElement('style'); m.textContent = '.pz-agent img.pz-body { position: relative; left: 3px; }'; document.head.append(m); }"
+    s_mut = still(url, "mo_off_mut.png", q=q0, probe=probe, pre=MUT_JS)
+    mv_mut = body_moves(s_mut["probe"], s_bef["probe"])
+    C.check(G, "자 검사: 몸 그림을 3px 옮긴 사본(검수 변이 C)은 몸 상자 판정에서 「다름」", len(mv_mut) > 0, mv_mut[:3])
     C.check(G, "자 검사: 같은 자(같은 가림)로 연출 켬 화면은 「다름」, 표정이 바뀐 사람이 있으면 그 몸 그림을 안 가리고 대면 앞 판과 「다름」(표정 가림이 실제로 하는 일)",
             not ok_r and (not changed or not ok_nf),
             f"{why_r} · 표정 바뀐 사람 {len(changed)}명, 안 가리면 {why_nf}")

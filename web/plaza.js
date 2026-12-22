@@ -768,8 +768,9 @@
   const mealTime = (at) => { const hm2 = String(at || "").slice(11, 16); return MEAL.some(([a, b]) => hm2 >= a && hm2 <= b); };
   function rowFace(f, e) {
     let k = faceKey(e);
-    const first = !f.rowSeen;
-    f.rowSeen = true;
+    // 「그날 첫 행」은 행 시각의 KST 날짜로 가른다(12-23 재검수. rowFace 는 리플레이에서만 불리고 지금 리플레이 파일은 하루 행만 담아 겉으로는 안 보이는 방어용)
+    const day = String(e.at || "").slice(0, 10), first = f.rowSeen !== day;
+    f.rowSeen = day;
     if (k === undefined || (k === "visited" && f.acted)) return;
     if (k === "left") { f.left = true; return; }
     if (k === "visited") k = mealTime(e.at) ? "visited_meal" : first ? "visited_first" : "visited";
