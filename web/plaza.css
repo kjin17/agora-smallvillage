@@ -565,3 +565,51 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
   .pz-socio-pick[aria-pressed="true"] { border-color: var(--pz-accent); color: var(--pz-accent); box-shadow: inset 0 0 0 1px var(--pz-accent); }
   .pz-socio-pick:focus-visible { outline: 3px solid var(--pz-blue); outline-offset: 2px; }
 }
+
+/* ── 계기판 활동·다양성 카드 (12-23, spec/snapshot-plaza.md 4.7) ──
+   큰 숫자 → 「무엇을 센 값인가」 한 줄 → 상태 알약(기호+글자+색) → 축 있는 그림 → 캡션(기간·가장 큰 값·평소 범위) 순.
+   그림 높이 56px(카드 폭 160~340 에서 막대·점이 읽히는 최소, 앞 판 44 는 축 글자 자리가 없었다), 눈금 글자 10.5px(보조 11.5 보다 한 단 작게). */
+.pz-what { font-size: 12px; color: var(--pz-ink); line-height: 1.4; margin-bottom: 5px; }
+.pz-pill { display: inline-flex; align-items: center; gap: 3px; min-height: 22px; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+  border: 1px solid; margin-bottom: 6px; }
+.pz-pill.up { color: #3c7247; background: #e8f2e6; border-color: #bcd8b9; }
+.pz-pill.mid { color: var(--pz-ink2); background: #f3ece0; border-color: var(--pz-line); }
+.pz-pill.down { color: #8a5a14; background: #f8ead0; border-color: #e6cc98; }
+.pz-pill.wait { color: var(--pz-ink2); background: #fff; border-color: var(--pz-line); border-style: dashed; }
+.pz-ch { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 5px; margin: 2px 0 3px; }
+.pz-ch-y { display: flex; flex-direction: column; justify-content: space-between; height: 56px; font-size: 10.5px; line-height: 1; color: var(--pz-muted);
+  text-align: right; font-variant-numeric: tabular-nums; padding: 0 0 0; }
+.pz-ch-y span:first-child { margin-top: -1px; }
+.pz-ch-y span:last-child { margin-bottom: -4px; }
+.pz-ch-plot { position: relative; min-width: 0; }
+.pz-ch-plot svg { display: block; width: 100%; height: 56px; overflow: visible; }
+.pz-ch .grid { stroke: var(--pz-line); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.pz-ch .base { stroke: #cdbba3; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.pz-ch rect { fill: #e2a283; }
+.pz-ch rect.now { fill: rgba(200, 100, 60, .12); stroke: var(--pz-accent); stroke-width: 1.5; stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; }
+.pz-ch rect.zero { fill: #d9c9b2; }
+.pz-ch rect.band { fill: #4f7fb5; fill-opacity: .13; }
+.pz-ch line:not(.grid):not(.base) { stroke: var(--pz-blue); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linecap: round; }
+.pz-ch line.going { stroke-dasharray: 3 3; }
+.pz-ch-dots { position: absolute; left: 0; right: 0; top: 0; height: 56px; pointer-events: none; }
+.pz-ch-dots i { position: absolute; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: var(--pz-blue); }
+.pz-ch-dots i.last { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; box-shadow: 0 0 0 2px var(--pz-paper); }
+.pz-ch-dots i.going { background: var(--pz-paper); border: 2px solid var(--pz-blue); }
+.pz-ch-x { position: relative; height: 15px; font-size: 10.5px; color: var(--pz-muted); font-variant-numeric: tabular-nums; }
+.pz-ch-x span { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; line-height: 1; }
+.pz-ch-x span.l { transform: none; }
+.pz-ch-x span.r, .pz-ch-x span.now { transform: translateX(-100%); }
+.pz-ch-x span.now { left: 100% !important; color: var(--pz-accent); font-weight: 700; }
+.pz-cap { margin-bottom: 3px; }
+.pz-m .pz-d b { color: var(--pz-ink); font-weight: 700; }
+.pz-key { display: inline-block; width: 10px; height: 8px; margin-right: 3px; vertical-align: 0; border-radius: 2px; }
+.pz-key.band { background: rgba(79, 127, 181, .22); }
+.pz-key.going { width: 8px; border-radius: 50%; border: 2px solid var(--pz-blue); background: var(--pz-paper); }
+.pz-how { margin-top: 5px; }
+.pz-how summary { font-size: 11.5px; color: var(--pz-ink2); cursor: pointer; min-height: 24px; display: inline-flex; align-items: center; text-decoration: underline dotted; }
+.pz-how summary:focus-visible { outline: 3px solid var(--pz-blue); outline-offset: 2px; border-radius: 4px; }
+.pz-how .pz-d { margin-top: 3px; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .pz-ch-plot svg, .pz-ch-y, .pz-ch-dots { height: 72px; }
+  .pz-how summary { min-height: 44px; }
+}

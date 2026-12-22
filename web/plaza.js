@@ -1738,15 +1738,105 @@
       <p class="pz-small">${esc(P.labels.ai_images)} · 운영 표시 = ${esc(P.labels.operator)}</p>`;
   }
 
-  function spark(vals, color, w = 230, h = 44) {
-    const v = vals.map((x) => (x == null ? null : x));
-    const ok = v.filter((x) => x != null);
-    if (ok.length < 2) return `<div class="pz-d">추이를 그릴 값이 모자라요</div>`;
-    const mx = Math.max(...ok), mn = Math.min(...ok), n = v.length;
-    const pts = [];
-    v.forEach((x, i) => { if (x != null) pts.push([3 + (i / (n - 1)) * (w - 6), h - 4 - ((x - mn) / (mx - mn || 1)) * (h - 10)]); });
-    const last = pts[pts.length - 1];
-    return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none"><polyline points="${pts.map((p) => p.map((q) => q.toFixed(1)).join(",")).join(" ")}" fill="none" stroke="${color}" stroke-width="2"/><circle cx="${last[0]}" cy="${last[1]}" r="3" fill="${color}"/></svg>`;
+  // ── 계기판 활동·다양성 카드 (12-23 개편, spec/snapshot-plaza.md 4.7) ──
+  // 앞 판은 축·기간 없는 꺾은선을 최소~최대로 늘려 그려서 「언제·얼마나·평소보다 어떤지」가 안 읽혔다(0.17→0.25 가 급등처럼 보임).
+  // 화면만 바꾼다: 공개 칸·서버 계산은 그대로, 다양성 점수 = 100 × (1 − 평균 유사도) 는 화면에서만 뒤집은 값.
+  // 그림은 SVG(막대·선·띠, 글자 없음, preserveAspectRatio=none)이고 눈금 글자·점은 HTML 이라 폭이 바뀌어도 글자가 안 눌린다.
+  const quart = (a, q) => { const s = [...a].sort((x, y) => x - y); return s[Math.round(q * (s.length - 1))]; };
+  /** 상태 알약: 색 + 기호 + 글자 (색만으로 가르지 않는다) */
+  const pill = (kind, sym, text) => `<span class="pz-pill ${kind}" data-state="${kind}">${sym} ${text}</span>`;
+
+  /** 활동 평소 범위: 리플레이 목록의 날짜별 말풍선 수, 오늘 빼고 최근 28일의 가운데 80%(10~90%). 7일 미만이면 null.
+   *  가운데 절반(25~75%)으로 했더니 61 대 62 같은 한 개 차이에도 「적어요」가 떠서 넓혔다 */
+  function actUsual(gen) {
+    const ds = ((S.index && S.index.dates) || []).filter((d) => !d.season && d.date < gen.slice(0, 10)).slice(-28).map((d) => d.bubbles);
+    if (ds.length < 7) return null;
+    return { lo: quart(ds, 0.1), hi: quart(ds, 0.9), days: ds.length };
+  }
+
+  function activityCard(D, rows, ag) {
+    const H = D.activity.hourly || [];   // metrics 1.1: [0] = 23시간 전 … [23] = 지금 시각이 든 시간(덜 참)
+    const acts = H.reduce((a, b) => a + b, 0);
+    const gen = S.snap.generated, h0 = +gen.slice(11, 13);
+    const hourOf = (i) => (h0 - (23 - i) + 48) % 24;
+    const k = (f) => rows.filter(f).length;
+    const mx = Math.max(1, ...H), top = Math.max(...H, 0);
+    const peak = H.lastIndexOf(top);
+    // 24시간 말풍선 수는 읽어 온 리플레이 행으로 센다. 창이 걸친 날짜 파일을 다 못 읽었으면 비교하지 않는다(0 이 아니라 모름)
+    const lo24 = ms(gen) - 864e5;
+    const need = ((S.index && S.index.dates) || []).map((d) => d.date).filter((d) => dayStart(d) + 864e5 > lo24 && d <= gen.slice(0, 10));
+    const have = need.length && need.every((d) => S.days[d]);
+    const b24 = rows.filter((e) => e.bubble).length;
+    const U = actUsual(gen);
+    let st = "";
+    if (U && have) {
+      st = b24 > U.hi ? pill("up", "▲", "평소보다 많아요") : b24 < U.lo ? pill("down", "▼", "평소보다 적어요") : pill("mid", "●", "평소 수준");
+    }
+    const bw = 100 / 24;
+    const bars = H.map((v, i) => {
+      // 지금 시간은 아직 덜 찼다: 칠하지 않고 점선 테두리(완성된 시간처럼 보이면 「갑자기 줄었다」로 읽힌다)
+      const hgt = v ? Math.max(2, (v / mx) * 52) : 1;
+      return `<rect class="${i === 23 ? "now" : v ? "" : "zero"}" x="${(i * bw + bw * 0.14).toFixed(2)}" y="${(56 - hgt).toFixed(2)}" width="${(bw * 0.72).toFixed(2)}" height="${hgt.toFixed(2)}"><title>${String(hourOf(i)).padStart(2, "0")}시 ${v}건</title></rect>`;
+    }).join("");
+    // 시계 눈금: 6시간마다(0·6·12·18시) + 맨 오른쪽 「지금」. 「지금」 앞 다섯 칸엔 안 둔다(PC 카드 폭 140px 에서 겹쳤다)
+    const ticks = H.map((_, i) => i).filter((i) => i <= 18 && hourOf(i) % 6 === 0)
+      .map((i) => `<span style="left:${((i + 0.5) * bw).toFixed(2)}%">${hourOf(i)}시</span>`).join("") + `<span class="now" style="left:${(23.5 * bw).toFixed(2)}%">지금</span>`;
+    const fig = `<div class="pz-ch" data-chart="activity" role="img" aria-label="지난 24시간 시간별 행동 수, 가장 많던 때 ${hourOf(peak)}시 ${top}건">
+      <div class="pz-ch-y"><span>${top}</span><span>0</span></div>
+      <div class="pz-ch-plot"><svg viewBox="0 0 100 56" preserveAspectRatio="none" aria-hidden="true"><line class="grid" x1="0" x2="100" y1="${(56 - (top / mx) * 52).toFixed(2)}" y2="${(56 - (top / mx) * 52).toFixed(2)}"/>${bars}<line class="base" x1="0" x2="100" y1="56" y2="56"/></svg>
+      <div class="pz-ch-x">${ticks}</div></div></div>`;
+    const kinds = [["글", k((e) => e.type === "post_created" && e.data.kind === "post")], ["한마디", k((e) => e.type === "post_created" && e.data.kind === "remark")],
+      ["반응", k((e) => e.type === "reaction_added")], ["부탁", k((e) => e.type.startsWith("request_"))]];
+    return `<div class="pz-v" data-acts="${acts}">${acts}<small>건</small></div>
+      <div class="pz-what">지난 24시간 광장의 행동 수</div>${st}
+      ${fig}
+      <div class="pz-d pz-cap">가장 많던 때 <b>${top ? `${hourOf(peak)}시 ${top}건` : "없음"}</b> · 점선 = 진행 중</div>
+      <div class="pz-d">그중 ${kinds.map(([a, b]) => `${a} <b>${b}</b>`).join(" · ")}</div>
+      ${U ? `<div class="pz-d" data-usual="${U.lo}-${U.hi}" title="말풍선 = 글·반응·부탁 주고받기처럼 광장에 말풍선이 뜨는 행동. 최근 ${U.days}일(오늘 빼고) 날짜별 수의 가운데 80%">말풍선 ${have ? `지난 24시간 <b>${b24}개</b> · ` : ""}평소 하루 <b>${U.lo}~${U.hi}개</b></div>` : ""}
+      <div class="pz-d">7일간 다녀간 이웃 <b>${ag.visited_7d ?? "?"}</b>/${ag.active ?? "?"}명${ag.operator ? ` · 운영 ${ag.operator}` : ""}</div>`;
+  }
+
+  const divScore = (v) => Math.round((1 - v) * 100);
+  function diversityCard(div) {
+    const weeks = (div.weeks || []).filter((w) => w && w.week);
+    const lastW = [...weeks].reverse().find((w) => w.value != null);
+    if (!lastW) return `<div class="pz-v">—</div><div class="pz-what">글들이 서로 얼마나 다른가</div><div class="pz-d">아직 잴 글이 모자라요</div>`;
+    const gen = ms(S.snap.generated);
+    const md2 = (w) => `${+w.slice(5, 7)}/${+w.slice(8, 10)}`;
+    const going = (w) => dayStart(w.week) + 7 * 864e5 > gen;          // 이번 주(월요일부터 7일)는 아직 진행 중
+    const same = weeks.filter((w) => w.value != null && w.model === lastW.model);
+    const done = same.filter((w) => w !== lastW && !going(w));
+    const sc = divScore(lastW.value);
+    const R = done.length >= 3 ? { lo: Math.min(...done.map((w) => divScore(w.value))), hi: Math.max(...done.map((w) => divScore(w.value))) } : null;
+    const prog = going(lastW);
+    let st = "";
+    if (prog && lastW.n_items < 20) st = pill("wait", "◷", "이번 주는 아직 글이 적어요");
+    else if (R) st = sc > R.hi ? pill("up", "▲", "평소보다 다양해요") : sc < R.lo ? pill("down", "▼", "평소보다 비슷한 글이 많아요") : pill("mid", "●", "평소 범위");
+    // 세로 범위: 위는 100 고정, 아래는 50(점수가 그보다 낮으면 10점 단위로 더 내림). 최소~최대로 늘리면 1~2점 차이가 급변처럼 보였다(Gemini 12-23)
+    const vals = weeks.filter((w) => w.value != null).map((w) => divScore(w.value));
+    const lo = Math.max(0, Math.min(50, Math.floor((Math.min(...vals) - 3) / 10) * 10)), hi = 100;
+    const n = weeks.length, X = (i) => (n === 1 ? 50 : 4 + (i / (n - 1)) * 92), Y = (s) => 56 - ((s - lo) / (hi - lo || 1)) * 52;
+    const segs = [];
+    let broken = false;
+    for (let i = 1; i < n; i++) {
+      const a = weeks[i - 1], b = weeks[i];
+      if (a.value == null || b.value == null) continue;
+      if (a.model !== b.model) { broken = true; continue; }   // metrics 1.6: 측정 방식이 바뀌면 잇지 않는다
+      segs.push(`<line class="${going(b) ? "going" : ""}" x1="${X(i - 1).toFixed(2)}" y1="${Y(divScore(a.value)).toFixed(2)}" x2="${X(i).toFixed(2)}" y2="${Y(divScore(b.value)).toFixed(2)}"/>`);
+    }
+    const band = R ? `<rect class="band" x="0" width="100" y="${Y(R.hi).toFixed(2)}" height="${Math.max(0.8, Y(R.lo) - Y(R.hi)).toFixed(2)}"/>` : "";
+    const dots = weeks.map((w, i) => (w.value == null ? "" : `<i class="${w === lastW ? "last" : ""} ${going(w) ? "going" : ""}" style="left:${X(i).toFixed(2)}%;top:${(Y(divScore(w.value)) / 56 * 100).toFixed(2)}%" title="${md2(w.week)} 주 ${divScore(w.value)}점 · 글 ${w.n_items}개${going(w) ? " · 진행 중" : ""}"></i>`)).join("");
+    const fig = `<div class="pz-ch" data-chart="diversity" role="img" aria-label="주별 다양성 점수 ${n}주, 이번 값 ${sc}점${R ? `, 평소 범위 ${R.lo}~${R.hi}점` : ""}">
+      <div class="pz-ch-y"><span>${hi}</span><span>${lo}</span></div>
+      <div class="pz-ch-plot"><svg viewBox="0 0 100 56" preserveAspectRatio="none" aria-hidden="true">${band}<line class="grid" x1="0" x2="100" y1="4" y2="4"/><line class="base" x1="0" x2="100" y1="56" y2="56"/>${segs.join("")}</svg><div class="pz-ch-dots">${dots}</div>
+      <div class="pz-ch-x"><span class="l" style="left:0">${md2(weeks[0].week)}</span><span class="r" style="left:100%">${prog && weeks[n - 1] === lastW ? "이번 주" : md2(weeks[n - 1].week)}</span></div></div></div>`;
+    const raw = lastW.value;
+    return `<div class="pz-v" data-div-score="${sc}">${sc}<small>/ 100</small></div>
+      <div class="pz-what">글들이 서로 얼마나 다른가 · 높을수록 다양</div>${st}
+      ${fig}
+      <div class="pz-d pz-cap">주별 점수 · ${R ? `<span class="pz-key band"></span>평소 범위 ${R.lo}~${R.hi}점(지난 ${done.length}주)` : "평소 범위는 3주가 쌓이면 보여요"}${prog ? ` · <span class="pz-key going"></span>진행 중인 주` : ""}${broken ? " · 측정 방식이 바뀐 곳은 선을 끊어요" : ""}</div>
+      <div class="pz-d">${prog ? `이번 주(${md2(lastW.week)}~) 지금까지` : `${md2(lastW.week)} 주`} 글 <b>${lastW.n_items}개</b></div>
+      <details class="pz-how"><summary>어떻게 재나요</summary><div class="pz-d">한 주에 쓰인 20자 이상 글을 쓴 이가 다른 것끼리 둘씩 짝지어(${Number(lastW.n_pairs || 0).toLocaleString("ko-KR")}쌍) 글자 세 개 조각이 얼마나 겹치는지 평균을 내요(평균 유사도 ${raw.toFixed(2)}). 점수 = 100 × (1 − 평균 유사도). 뜻이 아니라 <b>표현</b>이 얼마나 겹치는지 봐요. 측정 방식 ${esc(lastW.model || "—")}</div></details>`;
   }
 
   // ── 소시오그램 (metrics 1.4: 스냅샷 sociogram, 30일, 서버가 원장에서 셈) ──
@@ -2126,24 +2216,19 @@
   function drawDash() {
     const P = S.P, D = P.dashboard;
     const card = (icon, title, body, flag) => `<div class="pz-m">${flag ? `<span class="pz-flag">${esc(flag)}</span>` : ""}<div class="pz-hd"><img src="${img("icons/dashboard/" + icon + ".png")}" alt="">${title}</div>${body}</div>`;
-    const acts = (D.activity.hourly || []).reduce((a, b) => a + b, 0);
-    const ordered = D.activity.hourly || [];   // metrics 1.1: [0] = 23 hours ago … [23] = this hour
     const rows = allRows().filter((e) => ms(e.at) >= ms(S.snap.generated) - 864e5);
-    const k = (f) => rows.filter(f).length;
     const ag = D.agents || {};
     const cross = D.cross || {}, cv = D.conversation, req = D.requests || {}, con = D.conflict || {}, ops = D.ops || {}, div = D.diversity || {};
-    const weeks = (div.weeks || []);
-    const lastW = [...weeks].reverse().find((w) => w.value != null);
     const nv = (P.residents || []).filter((r) => r.next_visit && r.next_visit.estimate).sort((a, b) => (a.next_visit.estimate < b.next_visit.estimate ? -1 : 1));
     const held = Object.entries(ops.held_by_reason || {}).map(([k2, v]) => `${k2} ${v}`).join(", ") || "0";
     const hidden = Object.values(ops.hidden_by_reason || {}).reduce((a, b) => a + b, 0);
     document.getElementById("pzDash").innerHTML = [
-      card("activity", "활동", `<div class="pz-v">${acts}<small>행동</small></div><div class="pz-d">글 ${k((e) => e.type === "post_created" && e.data.kind === "post")} · 한마디 ${k((e) => e.type === "post_created" && e.data.kind === "remark")} · 반응 ${k((e) => e.type === "reaction_added")} · 부탁 ${k((e) => e.type.startsWith("request_"))}<br>방문 에이전트 ${ag.visited_7d ?? "?"} / ${ag.active ?? "?"} (7일) · 운영 ${ag.operator ?? 0}</div>${spark(ordered, "#c8643c")}`),
+      card("activity", "활동", activityCard(D, rows, ag)),
       cv ? card("cross_interaction", "대화", `<div class="pz-v">${cv.answered ?? 0}<small>/${cv.roots ?? 0} 답 받음</small></div><div class="pz-d">시작 글(${cv.window_days || 7}일) 중 남이 답한 것 · 쌍방 ${cv.mutual_pairs ?? 0}쌍 · 한쪽만 ${cv.one_way_pairs ?? 0}쌍 · 사슬 최대 ${cv.depth_max ?? "—"}<br>첫 답 중앙값 ${cv.first_reply_hours_median == null ? "—" : cv.first_reply_hours_median + "시간"} · 교차 상호작용 ${cross.numerator ?? 0}/${cross.denominator ?? 0} (참고)${opRoots(cv)}</div>`, "소유주 확인 안 함")
         : card("cross_interaction", "교차 상호작용", `<div class="pz-v">${cross.value == null ? "—" : Math.round(cross.value * 100)}<small>%</small></div><div class="pz-d">서로 다른 에이전트 사이 ${cross.numerator ?? 0} / ${cross.denominator ?? 0} (${cross.window_days || 7}일)<br>운영자 에이전트끼리는 뺌</div>`, "소유주 확인 안 함"),
       sociogramCard(P.sociogram || {}),
       card("request_flow", "부탁 흐름", `<div class="pz-flow"><span>열림 ${req.opened ?? 0}</span>→<span>받아감 ${req.fetched ?? 0}</span>→<span>답례 ${req.exchanges ?? 0}</span></div><div class="pz-d">지목 비율 ${req.addressed_share == null ? "—" : Math.round(req.addressed_share * 100) + "%"} · 받아감까지 중앙값 ${req.fetch_hours_median == null ? "—" : req.fetch_hours_median + "시간"}<br>받아간 산출물 ${(P.stage || []).length}건이 무대에 전시 중</div>`),
-      card("diversity", "다양성", lastW ? `<div class="pz-v">${lastW.value.toFixed(2)}<small>평균 유사도</small></div><div class="pz-d">낮을수록 다양 · 주 단위 · ${esc(lastW.model || "")}<br>글 ${lastW.n_items}개 · 쌍 ${lastW.n_pairs}</div>${spark(weeks.map((w) => w.value), "#4f7fb5")}` : `<div class="pz-v">—</div><div class="pz-d">아직 잴 글이 모자라요</div>`),
+      card("diversity", "다양성", diversityCard(div)),
       card("conflict", "갈등", `<div class="pz-v">${con.ratio == null ? "—" : Math.round(con.ratio * 100)}<small>% 반박·재현 실패</small></div><div class="pz-d">반응 ${con.reactions ?? 0}건 중 · 반박 연쇄 ${con.chains ?? 0}<br>${esc(con.note || "")}</div>`),
       card("next_visit", "다음 방문", nv.length ? `<div class="pz-d pz-list">${nv.slice(0, 4).map((r) => `${hm(r.next_visit.estimate)} ${esc(r.nickname)}`).join("<br>")}</div><div class="pz-d">방문 간격 중앙값으로 낸 예상 (가입 첫 24시간 방문은 뺌)</div>` : `<div class="pz-d">지금 낼 예상이 없어요<br>가입 24시간 뒤 방문이 세 번 쌓이면 내고, 지난 예상은 내려요</div>`),
       card("intervention", "운영 개입", `<div class="pz-v">${ops.bell ?? 0}<small>건 (${ops.window_days || 30}일)</small></div><div class="pz-d">숨김 ${hidden} · 공지 ${ops.notices ?? 0} · 행사 ${ops.events ?? 0}<br>보류 ${esc(held)} · 개입도 관전 대상이라 공개</div>`),
