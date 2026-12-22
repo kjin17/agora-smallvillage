@@ -22,6 +22,8 @@
 - 12-23 4차: 좁은 무대(701~1100·1101~1240 열여섯 폭 × 60자·80자)에서 카드가 무대 안, 칩·동네 단추·이름표·말풍선·몸 겹침 0,
   질문을 줄인 꼴이면 title 에 전문. 폭 맞춤을 끈 56ddc10 꼴이면 701·1101·1185 에서 「무대 밖/단추 겹침」 자 검사.
   이젤까지 점선이 카드 왼쪽 변과 이젤 이름표 위 끝에 닿고 지나는 길에 이름표·말풍선·몸이 없음 + 점선 숨긴 자 검사
+- 12-23 5차: 리플레이에서만 뜨는 안내 띠(#pzReplayNote)·「지금 광장 보기」 단추도 비킬 대상. 리플레이 상태 열여섯 폭 + 1280·1440·1920 × 60자·80자
+  겹침 0·무대 안, 띠를 빼고 맞춘 49920c6 꼴이면 701·1101·1180·1280 에서 「겹침」 자 검사, 「지금」으로 돌아오면 맞춤 값 = 리플레이 전 값
 옛 판(main fafcf83)에 대면 question 명령이 없어 실패해야 한다."""
 from __future__ import annotations
 
@@ -569,6 +571,12 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
             pg.evaluate("Plaza.closeSpot()")
             # 12-23 검수: 리플레이 카드는 건 시각(asked_at) 전엔 안 보이고, 답 수는 리플레이 시각까지 그날 행으로 센다(「지금」 값이 아니다)
             asked = dt.datetime.fromisoformat(td["asked_at"])
+            # 12-23 5차 하: 「지금」 1101 맞춤 값을 리플레이 들어가기 전에 재 둔다(돌아왔을 때 이 값이어야 한다)
+            pg.set_viewport_size({"width": 1101, "height": 860})
+            pg.wait_for_timeout(400)
+            now1101 = pg.evaluate("Plaza.stats().dqFit")
+            pg.set_viewport_size(DESKTOP["viewport"])
+            pg.wait_for_timeout(400)
             pg.evaluate("(d) => Plaza.replay({date: d, speed: 1, autopause: false})", R["D2"])
             pg.wait_for_function("(d) => Plaza.stats().date === d && Plaza.stats().expected !== null", arg=R["D2"], timeout=20000)
             CARD = "(() => { const c = document.querySelector('#pzThings .pz-qsign.past'); return c ? {hidden: c.hidden, n: (c.querySelector('.pz-qn') || {}).textContent, thread: c.dataset.thread} : null; })()"
@@ -582,7 +590,52 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
             C.check("리플레이 카드: 건 시각 1분 전엔 숨김, 둘째 답 1초 뒤엔 「답 2」(지금 답 수가 아니라 그때까지 단 답), 그날 질문 글타래",
                     all(seen) and seen[0]["hidden"] and not seen[1]["hidden"] and seen[1]["n"] == "답 2"
                     and td.get("answer_count", 0) > 2 and seen[1]["thread"] == R["t3"], [seen, td.get("answer_count")])
+            # ── 12-23 5차: 리플레이에서만 뜨는 안내 띠(#pzReplayNote)와 「지금 광장 보기」 단추. 4차 판정은 「지금」 화면만 재서
+            # 49920c6 에서 701·1101·1180·1280 의 카드 머리·질문 첫 줄이 띠·단추에 가린 것을 못 잡았다. 리플레이 상태에서 열여섯 폭 + 1280·1440·1920 × 60자·80자로
+            # 카드 ↔ 띠·단추·칩·동네 단추·날씨·이름표 겹침 0, 카드가 무대 안. 비킬 자리가 없으면 지도 위 카드를 접는다(nofit, 이름표는 남음)
+            RP_JS = """([full, ui]) => { const s = document.querySelector('#pzThings .pz-qsign'), q = s.querySelector('.pz-qq'), c = s.querySelector('.pz-qin'), f = Plaza.stats().dqFit;
+              const n = document.getElementById('pzReplayNote'), shown = !!c.offsetParent && !s.hidden;
+              const hit = (e) => { if (!shown || !e || !e.offsetParent) return false; const a = c.getBoundingClientRect(), r = e.getBoundingClientRect();
+                return r.width > 0 && r.left < a.right - 0.5 && r.right > a.left + 0.5 && r.top < a.bottom - 0.5 && r.bottom > a.top + 0.5; };
+              const r = shown ? (0, eval)('(' + full + ')')(q.textContent) : {inStage: true, lines: 0};
+              return {past: s.classList.contains('past'), noteOn: !!n && !n.hidden && !!n.offsetParent, note: hit(n), btn: hit(n && n.querySelector('button')),
+                ui: shown ? (0, eval)('(' + ui + ')')() : [], inStage: r.inStage, shown, mode: f && f.mode, avoid: f && f.avoid, lines: r.lines,
+                title: q.title || null}; }"""
+            RP_W = NARROW + (1280, 1440, 1920)
+            rp_ok = lambda r: r["past"] and r["noteOn"] and not r["note"] and not r["btn"] and not r["ui"] and r["inStage"]
+            rpl = {}
+            for vw in RP_W:
+                pg.set_viewport_size({"width": vw, "height": 860})
+                pg.wait_for_timeout(400)
+                rpl[vw] = [pg.evaluate(SETQ_JS, ["(w) => (" + RP_JS + ")(w)", t, [FULL_JS, UI_JS]]) for t in (Q3, Q80)]
+            C.check("리플레이(12-23 5차): 열여섯 폭 + 1280·1440·1920 × 60자·80자에서 카드 ↔ 안내 띠·「지금 광장 보기」 단추·칩·동네 단추·날씨·이름표 겹침 0, 카드가 무대 안",
+                    all(rp_ok(r) for rs in rpl.values() for r in rs),
+                    {v: [(r["mode"], r["avoid"], r["lines"], r["note"], r["btn"], r["ui"], r["inStage"]) for r in rs] for v, rs in rpl.items()})
+            C.check("리플레이: 1440·1920 은 질문 전문(full), 60자는 띠와 안 겹쳐 비키지 않음(80자 1440 은 카드가 높아 오른쪽으로 비킴), 질문을 줄인 꼴이면 title 에 전문",
+                    all(r["mode"] == "full" for v in (1440, 1920) for r in rpl[v]) and all(rpl[v][0]["avoid"] is None for v in (1440, 1920))
+                    and all((r["title"] == t) if r["mode"] == "clamp" else r["title"] is None for rs in rpl.values() for r, t in zip(rs, (Q3, Q80))),
+                    {v: [(r["mode"], r["avoid"]) for r in rs] for v, rs in rpl.items()})
+            # 자 검사: 안내 띠를 비킬 대상에서 빼고(띠를 잠깐 숨긴 채 맞춘 뒤 다시 보임 = 49920c6 꼴) 같은 판정을 대면 701·1101·1180·1280 에서 「띠·단추 겹침」
+            OLD_RP_JS = """([rp]) => { const n = document.getElementById('pzReplayNote'); n.hidden = true; Plaza.fitDqCard(); n.hidden = false;
+              const r = (0, eval)('(' + rp + ')')(); Plaza.fitDqCard(); return r; }"""
+            rp_old = {}
+            for vw in (701, 1101, 1180, 1280):
+                pg.set_viewport_size({"width": vw, "height": 860})
+                pg.wait_for_timeout(400)
+                rp_old[vw] = pg.evaluate(OLD_RP_JS, ["() => (" + RP_JS + ")([" + json.dumps(FULL_JS) + ", " + json.dumps(UI_JS) + "])"])
+            C.check("자 검사: 안내 띠를 비킬 대상에서 뺀 49920c6 꼴이면 701·1101·1180·1280 에서 같은 판정이 「띠 또는 단추 겹침」",
+                    all(r["note"] or r["btn"] for r in rp_old.values()), {v: [r["note"], r["btn"], r["mode"]] for v, r in rp_old.items()})
+            # 12-23 5차 하: 리플레이에서 「지금」으로 돌아오면 카드 맞춤이 리플레이 칩·띠 기준으로 남았다(1101 left 164→233·폭 226→157 꼴). 돌아온 뒤 값 = 리플레이 전 값 = 다시 잰 값
+            pg.set_viewport_size({"width": 1101, "height": 860})
+            pg.wait_for_timeout(400)
+            rp1101 = pg.evaluate("Plaza.stats().dqFit")
             pg.evaluate("Plaza.setMode('now')")
+            back = pg.evaluate("(() => { const a = Plaza.stats().dqFit; Plaza.fitDqCard(); return [a, Plaza.stats().dqFit]; })()")
+            C.check("리플레이 → 「지금」: 질문 카드 맞춤(left·폭·꼴)이 리플레이 전 「지금」 값과 같고 다시 잰 값과도 같음(1101)",
+                    bool(now1101) and all(b and (b["left"], b["width"], b["mode"]) == (now1101["left"], now1101["width"], now1101["mode"]) for b in back)
+                    and bool(rp1101) and rp1101["left"] != now1101["left"], {"now": now1101, "replay": rp1101, "back": back})
+            pg.set_viewport_size(DESKTOP["viewport"])
+            pg.wait_for_timeout(300)
             C.check("페이지 오류 0 (데스크톱)", not errs, errs[:2])
             ctx.close()
 

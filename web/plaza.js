@@ -1581,14 +1581,19 @@
       `<button type="button" data-mode="replay" class="${S.mode === "replay" ? "on" : ""}">리플레이${S.mode === "replay" && rp.date ? ` ${rp.date.slice(5)} ${t}` : ""}</button>`;
     drawReplayNote();
     camButton();
-    if (el.dataset.h === html) return;   // redrawn 4×/s during replay; do not swap the node under a click
-    el.dataset.h = html;
-    el.innerHTML = html;
-    el.onclick = (e) => {
-      const b = e.target.closest("[data-mode]");
-      if (!b) return;
-      setMode(b.dataset.mode);
-    };
+    if (el.dataset.h !== html) {   // redrawn 4×/s during replay; do not swap the node under a click
+      el.dataset.h = html;
+      el.innerHTML = html;
+      el.onclick = (e) => {
+        const b = e.target.closest("[data-mode]");
+        if (!b) return;
+        setMode(b.dataset.mode);
+      };
+    }
+    // 칩·안내 띠의 폭이 바뀌면(리플레이 시각 글자, 「빈 시간 건너뜀」) 질문 카드가 비켜 갈 자리도 바뀐다(12-23 5차)
+    const n = document.getElementById("pzReplayNote");
+    const key = `${el.offsetWidth}|${n && !n.hidden ? `${n.offsetWidth}x${n.offsetHeight}` : "-"}`;
+    if (key !== S.dqChipKey) { S.dqChipKey = key; if (S.P) fitDqCard(); }
   }
 
   // 머리줄은 「지금 광장」인데 무대는 지난 날의 리플레이일 수 있다. 무대 위에 그 사실과 「지금」으로 가는 길을 한 줄로 적는다
@@ -1616,7 +1621,9 @@
     drawThings();
     if (m === "now") { S.rp.playing = false; camRelease(); stageNow(true); }
     else { resetReplay(S.rp.date || pickDate()); S.rp.playing = true; }
-    drawModeChip(); drawRbar(); kick();
+    drawModeChip(); drawRbar();
+    if (S.P) fitDqCard();   // 12-23 5차 하: drawThings 는 칩·안내 띠를 고치기 전에 불려 앞 모드 칩 폭으로 맞춰 있었다(1101 「지금」 복귀 left 164→233)
+    kick();
   }
 
   // ── replay controls + timeline (same bar in the plaza and the dashboard views) ──
@@ -3744,27 +3751,52 @@
       if (!r.width || r.top - wr.top >= ay * fit) continue;   // 카드 아래 모서리보다 아래에 있는 단추(모서리 줄·확대)는 상관없음
       if ((l + rr) / 2 < W * fit / 2) left = Math.max(left, rr + DQ_FIT_GAP); else right = Math.min(right, l - DQ_FIT_GAP);
     }
-    const width = Math.max(140, Math.min(400, right - left));
-    s.style.left = `${(x0 + left / fit).toFixed(2)}px`;
-    q.style.width = `${width.toFixed(1)}px`;
-    s.classList.remove("tight", "clamp", "nofit");
-    if (qq) { qq.style.webkitLineClamp = ""; qq.removeAttribute("title"); }
     const h = () => q.getBoundingClientRect().height;
-    let mode = "full", lines = null;
-    if (h() > room && s.querySelector(".pz-qs, .pz-qa")) { s.classList.add("tight"); mode = "tight"; }
-    if (h() > room && qq) {
-      const lh = parseFloat(getComputedStyle(qq).lineHeight), rest = h() - qq.getBoundingClientRect().height;
-      lines = Math.floor((room - rest) / lh + 1e-6);
-      if (lines >= 1) { s.classList.add("clamp"); qq.style.webkitLineClamp = String(lines); qq.title = qq.textContent; mode = "clamp"; }
-      else { s.classList.add("nofit"); mode = "nofit"; }
-    } else if (h() > room) { s.classList.add("nofit"); mode = "nofit"; }
+    // 폭·높이 한 벌(lf·rt·rm)을 카드에 대 보고 결과 꼴을 돌려준다. 고를 길이 둘이면(리플레이 안내 띠) 둘 다 대 보고 나은 쪽을 다시 댄다
+    const apply = (lf, rt, rm) => {
+      const width = Math.max(140, Math.min(400, rt - lf));
+      s.style.left = `${(x0 + lf / fit).toFixed(2)}px`;
+      q.style.width = `${width.toFixed(1)}px`;
+      s.classList.remove("tight", "clamp", "nofit");
+      if (qq) { qq.style.webkitLineClamp = ""; qq.removeAttribute("title"); }
+      let mode = "full", lines = null;
+      if (h() > rm && s.querySelector(".pz-qs, .pz-qa")) { s.classList.add("tight"); mode = "tight"; }
+      if (h() > rm && qq) {
+        const lh = parseFloat(getComputedStyle(qq).lineHeight), rest = h() - qq.getBoundingClientRect().height;
+        lines = Math.floor((rm - rest) / lh + 1e-6);
+        if (lines >= 1) { s.classList.add("clamp"); qq.style.webkitLineClamp = String(lines); qq.title = qq.textContent; mode = "clamp"; }
+        else { s.classList.add("nofit"); mode = "nofit"; }
+      } else if (h() > rm) { s.classList.add("nofit"); mode = "nofit"; }
+      const score = { full: 4, tight: 3, clamp: 2 + (lines || 0) / 100, nofit: 0 }[mode];
+      return { lf, rt, rm, width, mode, lines, score, top: ay * fit - h() };
+    };
+    let pick = apply(left, right, room), avoid = null;
+    // 12-23 5차 검수: 리플레이 안내 띠(#pzReplayNote, 「지금 광장 보기」 단추 포함)는 리플레이에서만 뜨는 무대 위 요소라 위 단추 목록에 없었다
+    // (701·1101·1180·1280 에서 카드 머리·질문 첫 줄을 덮음). 띠와 겹치면 1) 왼쪽 끝을 띠 오른쪽 + 8 로 밀기(폭 140 이상 남을 때만),
+    // 2) 쓸 수 있는 높이를 띠 아래 끝 + 8 까지로 줄이기, 둘 다 대 보고 더 많이 보이는 쪽(full > tight > clamp 줄 수 많은 쪽 > nofit, 같으면 넓은 쪽)
+    const note = document.getElementById("pzReplayNote");
+    if (note && !note.hidden && note.offsetParent) {
+      const r = note.getBoundingClientRect(), nl = r.left - wr.left, nr = r.right - wr.left, nt = r.top - wr.top, nb = r.bottom - wr.top;
+      const g = DQ_FIT_GAP, hits = (o) => o.mode !== "nofit" && o.lf < nr + g && o.lf + o.width > nl - g && o.top < nb + g && ay * fit > nt - g;
+      if (r.width && hits(pick)) {
+        const tries = [];
+        const lf2 = Math.max(left, nr + g);
+        if (right - lf2 >= 140) tries.push(["right", apply(lf2, right, room)]);
+        tries.push(["below", apply(left, right, Math.min(room, ay * fit - nb - g))]);
+        tries.sort((a, b) => b[1].score - a[1].score || b[1].width - a[1].width);
+        avoid = tries[0][0];
+        pick = apply(tries[0][1].lf, tries[0][1].rt, tries[0][1].rm);
+      }
+    }
+    left = pick.lf;
+    const { width, mode, lines } = pick, used = pick.rm;
     // 이젤까지 점선: 카드 왼쪽 변(아래 모서리에서 화면 16px 위)에서 왼쪽으로, 거기서 이젤 이름표 위 끝까지 아래로
     let lead = s.querySelector(".pz-qlead");
     if (!lead) { lead = document.createElement("i"); lead.className = "pz-qlead"; lead.setAttribute("aria-hidden", "true"); s.prepend(lead); }
     const cardX = x0 + left / fit, lx = PLACES.daily_q.at[0] + DQ_LEAD_DX, ly = ay - DQ_LEAD_UP / fit;
     Object.assign(lead.style, { left: `${(lx - cardX).toFixed(2)}px`, top: `${(ly - ay).toFixed(2)}px`,
       width: `${Math.max(0, cardX - lx).toFixed(2)}px`, height: `${(PLACES.daily_q.at[1] - ly).toFixed(2)}px` });
-    S.dqFit = { mode, lines, left: +(x0 + left / fit).toFixed(2), width: +width.toFixed(1), room: +room.toFixed(1), lead: [lx, +ly.toFixed(2), PLACES.daily_q.at[1]] };
+    S.dqFit = { mode, lines, avoid, left: +(x0 + left / fit).toFixed(2), width: +width.toFixed(1), room: +used.toFixed(1), lead: [lx, +ly.toFixed(2), PLACES.daily_q.at[1]] };
   }
   /** 리플레이 질문 카드: 건 시각 전이면 숨기고, 답 수 = 그날 리플레이 행 중 리플레이 시각까지 그 글타래에 이웃이 단 글(post_created) */
   function syncDqReplay() {
