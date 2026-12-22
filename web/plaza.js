@@ -682,6 +682,16 @@
       html += `<div class="pz-door" data-to="${to}" role="button" tabindex="0" style="left:${x}px;top:${y}px">${label}</div>`;
     }
     document.getElementById("pzThings").innerHTML = html;
+    // 날씨 띠를 카드 맞춤보다 먼저 쓴다(12-23 손질: 맞춤이 띠 폭을 재는데 그 전엔 바뀌기 전 글자로 쟀다)
+    const mood = P.weather === "cloudy" ? "흐림" : "맑음", wxEl = document.getElementById("pzWeather");
+    // 12-23 손질(1280 리플레이 질문 카드 172px·5줄): 리플레이 땐 「리플레이 시각과 무관」을 보이는 글자에서 빼고 title·aria-label 로 옮긴다.
+    // 보이는 글자에 붙이면 띠가 320px 이라 오른쪽으로 비킨 카드가 띠 왼쪽(490)에서 막혔다. 맨 앞 「지금」이 같은 뜻을 지닌다
+    const wxNote = wx && S.mode === "replay" ? "리플레이 시각과 무관한 지금 날씨" : "";
+    wxEl.innerHTML = wx
+      ? `지금 ${esc(wx.place)} <b>${esc(wx.label)}</b> · 광장 기운 ${mood}`
+      : `날씨 <b>${mood}</b> · 지난 24시간 활동으로 정함`;
+    if (wxNote) { wxEl.title = wxNote; wxEl.setAttribute("aria-label", `${wxEl.textContent} (${wxNote})`); }
+    else { wxEl.removeAttribute("title"); wxEl.removeAttribute("aria-label"); }
     fitDqCard();
     if (!now) syncDqReplay();
 
@@ -696,10 +706,6 @@
     if (pair) svg += `<path d="M ${ax} ${ay - 45} Q ${(ax + bx) / 2} ${ay + 10} ${bx} ${by - 45}" stroke="#c8643c" stroke-width="2.5" fill="none" stroke-dasharray="6 5"><title>${esc(pair.title)} ↔ ${esc(byId.get(pair.in_return_for).title)} (답례)</title></path>`;
     document.getElementById("pzLinks").innerHTML = svg;
 
-    const mood = P.weather === "cloudy" ? "흐림" : "맑음";
-    document.getElementById("pzWeather").innerHTML = wx
-      ? `지금 ${esc(wx.place)} <b>${esc(wx.label)}</b>${S.mode === "replay" ? " · 리플레이 시각과 무관" : ""} · 광장 기운 ${mood}`
-      : `날씨 <b>${mood}</b> · 지난 24시간 활동으로 정함`;
     drawSky();
     document.getElementById("pzCorner").textContent =
       `${P.labels.motion}${S.motion ? "" : " (연출 꺼짐)"} · 비석·교차 상호작용: ${P.labels.owner_unverified.split(" · ")[0]} · 자리 이름표를 누르면 그 자리 기록`;

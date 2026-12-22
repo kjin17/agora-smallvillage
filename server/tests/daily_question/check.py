@@ -26,6 +26,8 @@
   겹침 0·무대 안, 띠를 빼고 맞춘 49920c6 꼴이면 701·1101·1180·1280 에서 「겹침」 자 검사, 「지금」으로 돌아오면 맞춤 값 = 리플레이 전 값
 - 12-23 손질: 1280 리플레이에서 오른쪽으로 비킨 카드는 세계 800 대신 무대 위 단추 앞까지 써서 60자 3줄·80자 4줄 안(800 꼴이면 5줄 자 검사).
   답에 제어 문자(Cc: \\x1f·\\x00·탭·\\x7f)도 400 bad_value, 운영자 질문·출처도 거절
+- 12-23 손질 넷째: 같은 1280 리플레이 판정을 실제 길이 날씨 띠(?weather=cloudy-day, 「지금 서울 구름 · 낮 …」)로도. 띠에서 「리플레이 시각과 무관」을
+  title·aria-label 로 옮겨 60자 3줄·80자 4줄 안, 앞 판 띠 글자(320px)면 3줄 넘음 자 검사
 옛 판(main fafcf83)에 대면 question 명령이 없어 실패해야 한다."""
 from __future__ import annotations
 
@@ -645,6 +647,43 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
                     and wide[0]["lines"] <= 3 and wide[1]["lines"] <= 4, wide)
             C.check("자 검사: 같은 자리에서 폭을 세계 800 까지로 되돌리면(633325d 꼴) 1280 리플레이 60자 질문이 5줄 이상",
                     wide[0]["old"] >= 5 and wide[0]["oldWidth"] < wide[0]["width"], wide)
+            # 12-23 손질 넷째: 위 판정은 시험 서버에 실제 날씨가 없어 짧은 활동 날씨 띠로만 쟀다. 실제 화면(날씨 있음)은 리플레이 띠가
+            # 「지금 서울 구름 · 낮 · 리플레이 시각과 무관 · 광장 기운 흐림」(320px)이라 카드가 172px·5줄이었다. 같은 판정을 실제 길이 띠(?weather=cloudy-day,
+            # 장소 「서울」·구름 · 낮 = 실제 화면과 같은 글자)로. 「리플레이 시각과 무관」은 title·aria-label 에 남는다.
+            # 자 검사: 띠 글자를 앞 판 꼴(보이는 글자에 붙임)로 되돌리고 다시 맞추면 60자가 5줄 넘거나 전문이 안 됨
+            wctx = br.new_context(**DESKTOP)
+            wpg = wctx.new_page()
+            werrs = []
+            wpg.on("pageerror", lambda e: werrs.append(str(e)))
+            wpg.goto(S.url + "/?mode=now&motion=0&weather=cloudy-day")
+            wpg.wait_for_function("() => window.Plaza && document.querySelectorAll('#pzThings .pz-zone').length >= 10", timeout=30000)
+            wpg.evaluate(DQ_DISTRICT_JS)
+            wpg.evaluate("(d) => Plaza.replay({date: d, speed: 1, autopause: false})", R["D2"])
+            wpg.wait_for_function("(d) => Plaza.stats().date === d && Plaza.stats().expected !== null", arg=R["D2"], timeout=20000)
+            wpg.evaluate("(iso) => Plaza.seek(iso)", (times[1] + dt.timedelta(seconds=1)).isoformat(timespec="seconds"))
+            wpg.wait_for_timeout(400)
+            CHIP_JS = """() => { const e = document.getElementById('pzWeather'), r = e.getBoundingClientRect();
+              return {text: e.textContent, title: e.title || null, aria: e.getAttribute('aria-label'), width: Math.round(r.width)}; }"""
+            chip = wpg.evaluate(CHIP_JS)
+            wwide = [wpg.evaluate(SETQ_JS, ["(w) => (" + WIDE_JS + ")(w)", t, t]) for t in (Q3, Q80)]
+            wrp = [wpg.evaluate(SETQ_JS, ["(w) => (" + RP_JS + ")(w)", t, [FULL_JS, UI_JS]]) for t in (Q3, Q80)]
+            C.check("리플레이 1280 실제 날씨 띠(서울 구름 · 낮): 띠 글자는 「지금 서울 구름 · 낮 · 광장 기운 …」, 「리플레이 시각과 무관」은 title·aria-label 에",
+                    chip["text"].startswith("지금 서울 구름 · 낮 · 광장 기운 ") and "무관" not in chip["text"]
+                    and "리플레이 시각과 무관" in (chip["title"] or "") and "리플레이 시각과 무관" in (chip["aria"] or ""), chip)
+            C.check("리플레이 1280 실제 날씨 띠: 카드가 오른쪽으로 비켜 질문 전문(full), 60자 3줄·80자 4줄 안, 띠·동네 단추 왼쪽 − 8 안, 겹침 0·무대 안",
+                    all(r["mode"] == "full" and r["avoid"] == "right" and r["over"] <= 0.5 for r in wwide)
+                    and wwide[0]["lines"] <= 3 and wwide[1]["lines"] <= 4 and all(rp_ok(r) for r in wrp),
+                    {"wide": wwide, "rp": [(r["mode"], r["avoid"], r["lines"], r["note"], r["btn"], r["ui"], r["inStage"]) for r in wrp], "chip": chip})
+            OLDCHIP_JS = """([wide]) => { const e = document.getElementById('pzWeather'), keep = e.innerHTML;
+              e.innerHTML = keep.replace(' · 광장 기운', ' · 리플레이 시각과 무관 · 광장 기운'); const w = Math.round(e.getBoundingClientRect().width);
+              Plaza.fitDqCard(); const r = (0, eval)('(' + wide + ')')(); r.chipWidth = w; e.innerHTML = keep; Plaza.fitDqCard(); return r; }"""
+            wold = wpg.evaluate(SETQ_JS, ["(w) => (" + OLDCHIP_JS + ")(w)", Q3, ["() => (" + WIDE_JS + ")()"]])
+            C.check("자 검사: 띠 글자를 앞 판 꼴(「리플레이 시각과 무관」을 보이는 글자에)로 되돌리면 1280 리플레이 60자 질문이 3줄을 넘거나 전문이 아님(시험 글꼴 4줄·182px, 실제 화면 5줄·172px)",
+                    wold["chipWidth"] > chip["width"] + 60 and (wold["lines"] > 3 or wold["mode"] != "full"), [wold, chip["width"]])
+            C.check("페이지 오류 0 (실제 날씨 띠)", not werrs, werrs[:2])
+            if capture:
+                wpg.screenshot(path=str(capture / "question-replay-weather-1280.png"))
+            wctx.close()
             # 자 검사: 안내 띠를 비킬 대상에서 빼고(띠를 잠깐 숨긴 채 맞춘 뒤 다시 보임 = 49920c6 꼴) 같은 판정을 대면 701·1101·1180·1280 에서 「띠·단추 겹침」
             OLD_RP_JS = """([rp]) => { const n = document.getElementById('pzReplayNote'); n.hidden = true; Plaza.fitDqCard(); n.hidden = false;
               const r = (0, eval)('(' + rp + ')')(); Plaza.fitDqCard(); return r; }"""
