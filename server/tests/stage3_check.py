@@ -523,7 +523,7 @@ def district_checks(C: Checks, browser, url, at, snap, want_now, errs):
         pg.clock.run_for(2500)
         return ctx, pg
 
-    # 1. 남은 빈 땅(W2. W1·C1·E1 은 10-23 장소 셋, E2 는 10-25 물음 우물)에 아무것도 안 섰다 (자 검사: 빈 땅 하나를 카페·노점 앞으로 옮기면 「겹침」)
+    # 1. 남은 빈 땅(W2, 12-22 환영 정자 은퇴로 돌아온 C1. W1·E1 은 10-23 장소, E2 는 10-25 물음 우물)에 아무것도 안 섰다 (자 검사: 빈 땅 하나를 카페·노점 앞으로 옮기면 「겹침」)
     ctx, pg = open_("mode=now&motion=0", False)
     W = pg.evaluate(WORLD_BOXES_JS)
     hits = lot_hits(W["items"], W["lots"])
@@ -532,8 +532,8 @@ def district_checks(C: Checks, browser, url, at, snap, want_now, errs):
     st = pg.evaluate("Plaza.stats()")
     home = {"W": (WEST, 0), "C": (0, EAST), "E": (EAST, EAST + 1376)}
     lot_in = all(home[k[0]][0] < v[0] < home[k[0]][1] for k, v in W["lots"].items())
-    C.check(G, "남은 빈 땅 한 곳(W2 시장 거리 — W1·C1·E1 은 10-23 장소 셋, E2 는 10-25 물음 우물)이 이름대로의 동네 안에 있고 소품·장소·이름표·문 팻말·선 자리가 안 겹침",
-            sorted(W["lots"]) == ["W2"] and not hits and lot_in,
+    C.check(G, "남은 빈 땅 두 곳(W2 시장 거리·C1 중앙 — C1 은 12-22 환영 정자 은퇴로 돌아옴, W1·E1 은 10-23 장소, E2 는 10-25 물음 우물)이 이름대로의 동네 안에 있고 소품·장소·이름표·문 팻말·선 자리가 안 겹침",
+            sorted(W["lots"]) == ["C1", "W2"] and not hits and lot_in,
             f"빈 땅 {list(W['lots'])} · 잰 상자 {len(W['items'])} · 겹침 {hits[:3] or 0} · 동네 안 {lot_in}")
     C.check(G, "자 검사: 빈 땅 하나를 카페 앞(E1)·노점 앞(W1)에 두면 「겹침」", bool(probe) and bool(probe_w), ", ".join((probe + probe_w)[:4]))
     # 2. 구역은 동네별로: 입구·노점은 서쪽, 세 구역은 동쪽, 말풍선 합 = 스냅샷 (다른 동네 말풍선도 원장 행)
