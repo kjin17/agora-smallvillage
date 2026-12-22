@@ -80,6 +80,11 @@ def data_checks(C: Checks, S, R) -> dict:
     P = snap.get("plaza") or {}
     gm = P.get("gold_moves") or {}
     gen = dt.datetime.fromisoformat(snap.get("generated", "2000-01-01T00:00:00+09:00"))
+    # 12-23: 자료 시각 고정(data.py) — 스냅샷이 「시나리오 마지막 행 날짜 다음 날 낮」이어야 한다.
+    # 실행 시각이 23:04 를 넘으면 소문 나무 사슬이 끊기던 것(실측 23:10·23:45 실패, 22:30 통과), 00:00~00:04 에 시작하면 이틀 뒤가 되던 것(00:01)
+    # 낮 = 12시 이후. 평소엔 12시대, 00:00~00:04 창에서만 신규 기간 바닥 때문에 같은 날 저녁(data.py)
+    C.check("자료 시각: 스냅샷 = 시나리오 마지막 행 날짜 + 1일, 12시 이후(KST), 실행 시각과 무관", gen.hour >= 12
+            and gen.date() - R.end.date() == dt.timedelta(days=1), [snap.get("generated"), str(getattr(R, "end", None))])
     lo = (gen - dt.timedelta(days=7)).isoformat(timespec="seconds")
     rows = _db(S, "SELECT agent_id, delta, kind, notice_id FROM gold_ledger WHERE at>=?", (lo,))
     want_count = sum(1 for r in rows if not (r[2] is None and r[3])) + len({r[3] for r in rows if r[2] is None and r[3]})
@@ -143,6 +148,20 @@ def screen_checks(C: Checks, browser, S, R, snap, capture: Path | None):
         HOME["daily_q"] = (pl["daily_q"]["prop"][1] + 1376) // 1376 * 1376 - 1376
     foot = {k: v for k, v in pl.items() if not (v["lot"][0] - v["lot"][2] / 2 <= v["prop"][1] <= v["lot"][0] + v["lot"][2] / 2
                                                  and abs(v["prop"][2] - v["lot"][1]) <= v["lot"][3] / 2 + 40)}
+    # 12-23 검수: 골드 장부는 lot 을 그림과 같이 옮겨 위 판정이 늘 통과한다. 그래서 「노점 줄 다섯째 칸」을 노점 정의(stalls)에서 따로 셈해 댄다
+    stl = st.get("stalls") or []
+    g5 = [stl[-1][0] + (stl[1][0] - stl[0][0]), stl[-1][1]] if len(stl) >= 2 else None
+    gp = (pl.get("gold") or {}).get("prop") or [None, None, None]
+    at5 = lambda g: g5 is not None and (g.get("prop") or [None] * 3)[1:3] == g5 and (g.get("lot") or [None, None])[:2] == g5
+    C.check("골드 장부 발끝 = 노점 줄 다섯째 칸(마지막 노점 + 노점 간격, 같은 y — 노점 정의에서 셈), lot 가운데도 그 칸",
+            at5(pl.get("gold") or {}), [g5, gp[1:3], (pl.get("gold") or {}).get("lot")])
+    # 자 검사(12-23 재검수): 발끝을 옮긴 사본(그림·lot 같이, 옆 칸으로 한 간격 / 위로 20)은 위 판정에 걸려야 한다. 옛 판 실패는 stalls 칸이 없어서였다
+    gd = pl.get("gold") or {}
+    sp = (stl[1][0] - stl[0][0]) if len(stl) >= 2 else 0
+    moved = [{"prop": [gp[0], gp[1] + dx, gp[2] + dy], "lot": [gd["lot"][0] + dx, gd["lot"][1] + dy, *gd["lot"][2:]]}
+             for dx, dy in ((-sp, 0), (0, -20))] if gd.get("lot") and None not in gp[1:3] else []
+    C.check("자 검사: 골드 장부 발끝(그림·lot 같이)을 넷째 칸·위로 20 옮긴 사본은 「다섯째 칸」 판정에 걸림",
+            sp > 0 and len(moved) == 2 and not any(at5(m) for m in moved), [m["prop"][1:3] for m in moved])
     C.check("그림 발끝이 제 자리 상자 안 (골드 장부 = 12-23 노점 줄 다섯째 칸, 나머지 E1·E2·W3·E3. 상자 가로 안, 세로 ±40)", len(pl) == len(ALL_PLACES) and not foot,
             {k: v["prop"][1:] for k, v in pl.items()})
     out = {}
@@ -168,17 +187,23 @@ def screen_checks(C: Checks, browser, S, R, snap, capture: Path | None):
     C.check("자 검사: 골드 장부 이름표를 노점 이름표 자리로 옮기면 「겹침」", bool(zone_m) and any("pz-zone:market" in h for h in hits(allitems, [p for p in probe if p["place"] == "gold"])),
             "노점 이름표 없음" if not zone_m else "")
     # 데스크톱: 장면 아래 설명 띠(pz-corner)가 장소 그림·이름표를 가리지 않는다
+    # 12-23 검수: 들머리(156px, 발끝 700)가 1280 폭에서 띠에 0.27px 걸렸는데 이 판정이 들머리를 안 봤다 → 장소 전부, 1440·1280 두 폭
     hid = []
-    dq_d = {WEST: "west", 0: "center", EAST: "east"}.get(HOME.get("daily_q"), "center")
-    for d, place in (("west", "gold"), ("east", "rumor"), (dq_d, "daily_q")):
-        pg.evaluate(f"Plaza.district('{d}')")
-        pg.wait_for_timeout(300)
-        hid += pg.evaluate("""(p) => { const c = document.getElementById('pzCorner').getBoundingClientRect(), out = [];
-          for (const e of document.querySelectorAll(`#pzThings [data-place="${p}"]`)) { const r = e.getBoundingClientRect();
-            if (r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top) out.push(p + ':' + e.className); } return out; }""", place)
-        if capture:
-            pg.screenshot(path=str(capture / f"places_{d}_desktop.png"))
-    C.check("데스크톱: 장면 아래 설명 띠에 장소 그림·이름표가 안 가림", not hid, hid)
+    dname = {WEST: "west", 0: "center", EAST: "east"}
+    for vw, vh in ((1440, 900), (1280, 800)):
+        pg.set_viewport_size({"width": vw, "height": vh})
+        for place in ALL_PLACES:
+            d = dname.get(HOME.get(place), "center")
+            pg.evaluate(f"Plaza.district('{d}')")
+            pg.wait_for_timeout(300)
+            hid += pg.evaluate("""([p, vw]) => { const c = document.getElementById('pzCorner').getBoundingClientRect(), out = [];
+              for (const e of document.querySelectorAll(`#pzThings [data-place="${p}"]`)) { const r = e.getBoundingClientRect();
+                if (r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top) out.push(vw + ' ' + p + ':' + e.className + ' ' + (r.bottom - c.top).toFixed(2) + 'px'); } return out; }""", [place, vw])
+            if capture and vw == 1440 and place in ("gold", "rumor"):
+                pg.screenshot(path=str(capture / f"places_{d}_desktop.png"))
+    pg.set_viewport_size(DESKTOP["viewport"])
+    pg.wait_for_timeout(300)
+    C.check(f"데스크톱 1440·1280: 장면 아래 설명 띠에 장소 {len(ALL_PLACES)}곳(들머리 포함) 그림·이름표가 안 가림", not hid, hid)
 
     P = snap["plaza"]
     g = popup(pg, "gold")

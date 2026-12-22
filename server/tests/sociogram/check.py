@@ -33,7 +33,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from ..stage3_check import DET_FLAGS, REPO, Checks, plaza_site, serve
+from ..stage3_check import DET_FLAGS, REPO, Checks, before_web, plaza_site, serve
 
 SHARE, MIN_W, MIN_PAIRS, MAX_PAIRS, TOP = 0.8, 3, 5, 30, 5
 DESKTOP = dict(viewport={"width": 1280, "height": 1000}, device_scale_factor=1)
@@ -176,6 +176,11 @@ def run(data: Path, work: Path) -> Checks:
             mut = sum(q["mutual"] for q in base)
             C.check(K, "쌍방·한쪽만 쌍 수", f"쌍방 {mut}쌍" in k and f"한쪽만 {len(base) - mut}쌍" in k, k)
             C.check(K, "카드에 그림(svg) 없음 — 요약만", pg.evaluate("!document.querySelector('#pzDash [data-socio-card] svg')"))
+            # 12-23: 쌍 이름이 6자에서 잘려도 줄 title 에 전체 이름(양쪽)과 수
+            nick = {n["id"]: n.get("nickname") or n["id"] for n in G["nodes"]}
+            titles = pg.evaluate("[...document.querySelectorAll('#pzDash .pz-socio-top li')].map((li) => [li.dataset.pair, li.title])")
+            C.check(K, "쌍 줄 title = 두 이웃 전체 이름 + 수 (잘린 이름 「…」 없음)", bool(titles) and all(
+                nick[pr.split("|")[0]] in t and nick[pr.split("|")[1]] in t and "…" not in t for pr, t in titles), titles[:2])
 
             # 2. 열기 (누르기 · 키보드)
             K = "열기"
@@ -399,6 +404,30 @@ def run(data: Path, work: Path) -> Checks:
                 pg.click("#pzSocioAll")
                 C.check(K, f"{w} 폭 모두 보기 라벨 {lab['n']}개 겹침 0 · 그림 밖 0 · 점 겹침 0 · 토글 뒤 같은 그림", lab["over"] == 0 and lab["out"] == 0 and lab["dots"] == 0 and svg_html(pg) == h1, str(lab))
             ctx.close()
+
+            # 12-23: PC 낮은 창(1440×900·1280×800)에서 큰 화면을 열면 원 맨 아래 점·이름까지 스크롤 없이 시트 안에 보인다
+            K = "낮은 창"
+            LOW_JS = """() => { const sh = document.querySelector('#pzSocio .pz-sheet'), r = sh.getBoundingClientRect();
+              const bottom = Math.min(r.bottom - parseFloat(getComputedStyle(sh).paddingBottom), innerHeight);
+              const low = Math.max(...[...document.querySelectorAll('#pzSocio svg circle, #pzSocio svg text')].map((e) => e.getBoundingClientRect().bottom));
+              return {low: Math.round(low), bottom: Math.round(bottom), scrollTop: sh.scrollTop}; }"""
+            seen = {}
+            for w, h in ((1440, 900), (1280, 800)):
+                ctx, pg = open_page(browser, url, errs, dict(viewport={"width": w, "height": h}, device_scale_factor=1))
+                open_big(pg)
+                seen[f"{w}x{h}"] = pg.evaluate(LOW_JS)
+                ctx.close()
+            # 자 검사: 고치기 전 판(736415d)의 plaza.js 로 같은 창을 열면 맨 아래 점이 시트 바닥 밖(「걸림」)
+            site_old = plaza_site(work / "site_old", data)
+            (site_old / "web" / "plaza.js").write_text(before_web("736415d", "plaza.js"), encoding="utf-8")
+            url_o, srv_o = serve(site_old)
+            ctx, pg = open_page(browser, url_o, [], dict(viewport={"width": 1440, "height": 900}, device_scale_factor=1))
+            open_big(pg)
+            probe = pg.evaluate(LOW_JS)
+            ctx.close()
+            srv_o.shutdown()
+            C.check(K, "1440×900·1280×800: 큰 화면 맨 아래 점·이름이 스크롤 없이 시트 안(바닥 여백 안)", all(v["low"] <= v["bottom"] and v["scrollTop"] == 0 for v in seen.values()), seen)
+            C.check(K, "자 검사: 고치기 전 판(736415d)은 1440×900 에서 맨 아래 점이 시트 바닥 밖(「걸림」)", probe["low"] > probe["bottom"], probe)
             browser.close()
     finally:
         srv.shutdown()

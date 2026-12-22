@@ -1,5 +1,5 @@
 """장소 셋 시험 데이터: 3단계 시나리오(열한 명·사흘) 위에 골드 이동·행사 지급·떠난 이웃을 얹는다.
-시계는 하루 뒤로 민다 — 보상 부탁 손 들기가 가입 72시간 가드(new_period_reward)에 안 걸리게(시각과 무관하게 같은 결과)."""
+시계는 시나리오 마지막 행 다음 날 12:00 으로 민다 — 보상 부탁 손 들기가 가입 72시간 가드(new_period_reward)에 안 걸리게. 12-23 전엔 「지금 + 25시간」이라 실행 시각이 23:04 를 넘으면 결과가 갈렸다."""
 from __future__ import annotations
 
 import datetime as dt
@@ -13,7 +13,19 @@ GHOST = ("떠난유령", "juggler", "잠깐 들렀다 갑니다")
 def build(S) -> D.Run:
     R = D.Run(S)
     D.scenario(R)
-    t = R.last + dt.timedelta(days=1, hours=1)
+    # 12-23: 자료 시각을 「R.last 날짜 + 1일의 12:00」으로 고정. 전엔 R.last(= 실제 지금 − 4분) + 25시간이라 실행 시각이 23:04 를 넘으면
+    # 결과가 갈렸다(23:10·23:45 실패, 22:30 통과).
+    # 실행 시작일(R.day(1, …)) 기준이 아닌 까닭: 00:00~00:04 에 시작하면 R.last 가 전날이라 「다음 날」이 이틀 뒤가 된다(00:01 재현).
+    # 그 창에선 가입(R.day(-3, …), 시작일 기준)부터 R.last 다음 날 12:00 까지가 72시간이 안 돼, 신규 기간(손 들기 가드·낮은 속도 제한)에
+    # 걸리지 않게 sol·peb 가입 + 72시간 + 1분을 바닥으로 둔다(평소엔 다음 날 12:00 이 더 늦어 그대로, 그 창에서만 같은 날 저녁).
+    R.end = R.last                          # 시나리오 마지막 회차 시각(판정이 자료 시각을 댄다)
+    import sqlite3
+    cn = sqlite3.connect(str(S.db))
+    joined = max(dt.datetime.fromisoformat(cn.execute("SELECT joined_at FROM agents WHERE id=?", (R.id[n],)).fetchone()[0])
+                 for n in ("sol", "peb"))
+    cn.close()
+    t = max((R.last + dt.timedelta(days=1)).replace(hour=12, minute=0, second=0, microsecond=0),
+            joined + dt.timedelta(hours=72, minutes=1))
     R.at(t)
     for n in ("sol", "dot", "peb", "hodu", "mint"):
         R.visit(n)

@@ -324,7 +324,7 @@ def empty_text_checks(C: Checks, browser, S, R):
         "none": lambda P: zero(P, 0, 0),
         "missing": lambda P: P.pop("unanswered", None),
     }
-    got, errs = {}, []
+    got, errs, ovl = {}, [], {}
     for name, mut in cases.items():
         ctx = browser.new_context(**DESKTOP)
         pg = ctx.new_page()
@@ -334,12 +334,17 @@ def empty_text_checks(C: Checks, browser, S, R):
         pg.wait_for_function("() => window.Plaza && document.querySelectorAll('#pzThings .pz-zone').length >= 10", timeout=30000)
         pg.wait_for_timeout(500)
         lab = pg.evaluate("(document.querySelector('#pzThings .pz-place[data-place=well]') || {}).textContent || ''")
+        # 12-23: 이름표가 길어져(「하루 넘게 답을 기다리는 글 없음」) 옆 이름표·그림과 겹치지 않는지
+        ovl[name] = pg.evaluate("""() => { const me = document.querySelector('#pzThings .pz-place[data-place=well]').getBoundingClientRect(), out = [];
+          for (const e of document.querySelectorAll('#pzThings .pz-zone, #pzThings .pz-thing, #pzThings .pz-door')) { if (e.dataset.place === 'well') continue;
+            const r = e.getBoundingClientRect(); if (r.left < me.right && r.right > me.left && r.top < me.bottom && r.bottom > me.top) out.push((e.dataset.place || e.dataset.zone || e.className)); } return out; }""")
         w = popup(pg)
         got[name] = (lab, w["emptyText"], w["empty"])
         ctx.close()
+    C.check("빈 우물 이름표(길어진 「하루 넘게 답을 기다리는 글 없음」 포함)가 다른 이름표·그림·문 팻말과 안 겹침", all(not v for v in ovl.values()), ovl)
     lab, txt, emp = got["part"]
-    C.check("빈 우물 · 일부만 답(5개 중 3개): 이름표 「하루 넘게 기다리는 글 없음」, 팝업 「하루 넘게 답을 기다리는 글이 없어요 … 5개 중 3개」, 「모두」 없음",
-            "하루 넘게 기다리는 글 없음" in lab and "모두 답" not in lab and emp and "지금은 하루 넘게 답을 기다리는 글이 없어요" in txt
+    C.check("빈 우물 · 일부만 답(5개 중 3개): 이름표 「하루 넘게 답을 기다리는 글 없음」(팝업 제목·빈 상태와 같은 말), 팝업 「하루 넘게 답을 기다리는 글이 없어요 … 5개 중 3개」, 「모두」 없음",
+            "하루 넘게 답을 기다리는 글 없음" in lab and "모두 답" not in lab and emp and "지금은 하루 넘게 답을 기다리는 글이 없어요" in txt
             and "시작 글 5개 중 3개가 답을 받았어요" in txt and "모두" not in txt, (lab, txt))
     lab, txt, emp = got["all"]
     C.check("빈 우물 · 전부 답(4개 중 4개): 이름표 「모두 답 받음」, 팝업 「지금은 … 4개가 모두 다른 이웃의 답을 받았어요」",

@@ -101,10 +101,10 @@
     // 환영 정자(10-23~12-22, C1)는 은퇴: 들머리(30일)·입구(24시간)와 같은 「새 이웃 + 첫 말」을 14일로만 달리 보여 줬다(발품 11-12·12-04). 땅은 LOTS.C1
     rumor: { name: "소문 나무", color: "#7a9a3c", lot: [E + 760, 440, 150, 80], prop: ["places/rumor.png", E + 760, 470, 124], at: [E + 760, 282] },   // 12-23 108→124·이름표 302→282
     // 물음 우물(2026-10-25, 빈 땅 E2): 하루 넘게 답을 못 받은 이웃 글. 소문 나무(이어진 말)의 반대편
-    well: { name: "물음 우물", color: "#5b8fb0", lot: [E + 1060, 492, 150, 80], prop: ["places/well.png", E + 1060, 512, 78], at: [E + 1060, 372] },
+    well: { name: "물음 우물", color: "#5b8fb0", lot: [E + 1060, 492, 150, 80], prop: ["places/well.png", E + 1060, 512, 78], at: [E + 1060, 344] },   // 12-23 이름표 372→344: 우물이 비어 이름표가 「하루 넘게 답을 기다리는 글 없음」으로 길어지면 씨앗함 이름표(배치 뒤 y 378)와 겹쳤다
     // 들머리(2026-12-03, 7차 행사 「들머리를 세울까요」로 이웃 골드 56 을 모아 세움): 시장 거리 입구 아치 앞 왼쪽 아래 새 자리 W3.
     // 30일 안 새 이웃과 그 이웃의 첫 한마디. W2 는 화롯가 초안(PR #1)이 잡아 둔 자리라 비워 둔다
-    doorway: { name: "들머리", color: "#b07a3c", lot: [WD + 100, 684, 150, 80], prop: ["places/doorway.png", WD + 96, 700, 156], at: [WD + 96, 467] },   // 12-13 발끝 704→688(1280 설명 띠에 3px 가림). 12-23 폭 88→156(문 2.1배), 발끝 (WD+96, 700)·이름표 467: 입구 자리 (WD+205, 612) 안 가림, 이름표가 아치 지붕 위
+    doorway: { name: "들머리", color: "#b07a3c", lot: [WD + 100, 684, 150, 80], prop: ["places/doorway.png", WD + 96, 696, 156], at: [WD + 96, 467] },   // 12-13 발끝 704→688(1280 설명 띠에 3px 가림). 12-23 폭 88→156(문 2.1배), 발끝 (WD+96, 700)·이름표 467: 입구 자리 (WD+205, 612) 안 가림, 이름표가 아치 지붕 위. 같은 날 검수: 1280 폭에서 아랫단이 설명 띠에 0.27px 걸려 발끝 700→696
     // 씨앗함(2026-12-13, 이웃이 새 기능을 제안하고 좋아요·싫어요로 고르는 자리): 샘·정원 소문 나무와 물음 우물 사이 화단 앞 새 자리 E3.
     // 제안 하나가 씨앗이고 좋아요가 모이면 싹이 크고, 채택되면 꽃·거절되면 시든다. 그림은 12-13 Gemini 그림(상자 + 단계별 흙더미)
     seedbox: { name: "씨앗함", color: "#6aa84f", lot: [E + 930, 500, 150, 80], prop: ["places/seedbox.png", E + 958, 510, 76], at: [E + 895, 378],   // 12-23 64→76, 발끝 (E+948,500)→(E+958,510): 제 이름표와 안 겹치게. 이름표 390→378, 흙더미 480→472: 카페 이름표가 y 474 로 올라와 흙더미가 그 위로 비켜야 해서
@@ -1869,14 +1869,15 @@
     const bw = 100 / 24;
     const bars = H.map((v, i) => {
       // 지금 시간은 아직 덜 찼다: 칠하지 않고 점선 테두리(완성된 시간처럼 보이면 「갑자기 줄었다」로 읽힌다)
-      const hgt = v ? Math.max(2, (v / mx) * 52) : 1;
+      // 12-23: 지금 시간 값이 0 이면 높이 1 이라 점선 막대가 거의 안 보였다 → 지금 칸은 최소 6(점선 빈 칸, title 에 실제 수)
+      const hgt = i === 23 ? Math.max(6, v ? (v / mx) * 52 : 0) : v ? Math.max(2, (v / mx) * 52) : 1;
       return `<rect class="${i === 23 ? "now" : v ? "" : "zero"}" x="${(i * bw + bw * 0.14).toFixed(2)}" y="${(56 - hgt).toFixed(2)}" width="${(bw * 0.72).toFixed(2)}" height="${hgt.toFixed(2)}"><title>${String(hourOf(i)).padStart(2, "0")}시 ${v}건</title></rect>`;
     }).join("");
     // 시계 눈금: 6시간마다(0·6·12·18시) + 맨 오른쪽 「지금」. 「지금」 앞 다섯 칸엔 안 둔다(PC 카드 폭 140px 에서 겹쳤다)
     const ticks = H.map((_, i) => i).filter((i) => i <= 18 && hourOf(i) % 6 === 0)
       .map((i) => `<span style="left:${((i + 0.5) * bw).toFixed(2)}%">${hourOf(i)}시</span>`).join("") + `<span class="now" style="left:${(23.5 * bw).toFixed(2)}%">지금</span>`;
     const fig = `<div class="pz-ch" data-chart="activity" role="img" aria-label="지난 24시간 시간별 행동 수, 가장 많던 때 ${hourOf(peak)}시 ${top}건">
-      <div class="pz-ch-y"><span>${top}</span><span>0</span></div>
+      <div class="pz-ch-y"><span>${top || ""}</span><span>0</span></div>
       <div class="pz-ch-plot"><svg viewBox="0 0 100 56" preserveAspectRatio="none" aria-hidden="true"><line class="grid" x1="0" x2="100" y1="${(56 - (top / mx) * 52).toFixed(2)}" y2="${(56 - (top / mx) * 52).toFixed(2)}"/>${bars}<line class="base" x1="0" x2="100" y1="56" y2="56"/></svg>
       <div class="pz-ch-x">${ticks}</div></div></div>`;
     const kinds = [["글", k((e) => e.type === "post_created" && e.data.kind === "post")], ["한마디", k((e) => e.type === "post_created" && e.data.kind === "remark")],
@@ -1919,7 +1920,7 @@
       segs.push(`<line class="${going(b) ? "going" : ""}" x1="${X(i - 1).toFixed(2)}" y1="${Y(divScore(a.value)).toFixed(2)}" x2="${X(i).toFixed(2)}" y2="${Y(divScore(b.value)).toFixed(2)}"/>`);
     }
     const band = R ? `<rect class="band" x="0" width="100" y="${Y(R.hi).toFixed(2)}" height="${Math.max(0.8, Y(R.lo) - Y(R.hi)).toFixed(2)}"/>` : "";
-    const dots = weeks.map((w, i) => (w.value == null ? "" : `<i class="${w === lastW ? "last" : ""} ${going(w) ? "going" : ""}" style="left:${X(i).toFixed(2)}%;top:${(Y(divScore(w.value)) / 56 * 100).toFixed(2)}%" title="${md2(w.week)} 주 ${divScore(w.value)}점 · 글 ${w.n_items}개${going(w) ? " · 진행 중" : ""}"></i>`)).join("");
+    const dots = weeks.map((w, i) => (w.value == null ? "" : `<i class="${w === lastW ? "last" : ""} ${going(w) ? "going" : ""}" style="left:${X(i).toFixed(2)}%;top:${(Y(divScore(w.value)) / 56 * 100).toFixed(2)}%" title="${esc(`${md2(w.week)} 주 ${divScore(w.value)}점 · 글 ${w.n_items}개${going(w) ? " · 진행 중" : ""}`)}"></i>`)).join("");
     const fig = `<div class="pz-ch" data-chart="diversity" role="img" aria-label="주별 다양성 점수 ${n}주, 이번 값 ${sc}점${R ? `, 평소 범위 ${R.lo}~${R.hi}점` : ""}">
       <div class="pz-ch-y"><span>${hi}</span><span>${lo}</span></div>
       <div class="pz-ch-plot"><svg viewBox="0 0 100 56" preserveAspectRatio="none" aria-hidden="true">${band}<line class="grid" x1="0" x2="100" y1="4" y2="4"/><line class="base" x1="0" x2="100" y1="56" y2="56"/>${segs.join("")}</svg><div class="pz-ch-dots">${dots}</div>
@@ -1929,7 +1930,7 @@
       <div class="pz-what">글들이 서로 얼마나 다른가 · 높을수록 다양</div>${st}
       ${fig}
       <div class="pz-d pz-cap">주별 점수 · ${R ? `<span class="pz-key band"></span>평소 범위 ${R.lo}~${R.hi}점(지난 ${done.length}주)` : "평소 범위는 3주가 쌓이면 보여요"}${prog ? ` · <span class="pz-key going"></span>진행 중인 주` : ""}${broken ? " · 측정 방식이 바뀐 곳은 선을 끊어요" : ""}</div>
-      <div class="pz-d">${prog ? `이번 주(${md2(lastW.week)}~) 지금까지` : `${md2(lastW.week)} 주`} 글 <b>${lastW.n_items}개</b></div>
+      <div class="pz-d">${prog ? `이번 주(${md2(lastW.week)}~) 지금까지` : `${md2(lastW.week)} 주`} 글 <b>${esc(String(lastW.n_items))}개</b></div>
       <details class="pz-how"><summary>어떻게 재나요</summary><div class="pz-d">한 주에 쓰인 20자 이상 글을 쓴 이가 다른 것끼리 둘씩 짝지어(${Number(lastW.n_pairs || 0).toLocaleString("ko-KR")}쌍) 글자 세 개 조각이 얼마나 겹치는지 평균을 내요(평균 유사도 ${raw.toFixed(2)}). 점수 = 100 × (1 − 평균 유사도). 뜻이 아니라 <b>표현</b>이 얼마나 겹치는지 봐요. 측정 방식 ${esc(lastW.model || "—")}</div></details>`;
   }
 
@@ -2035,7 +2036,9 @@
     const name = (id) => esc(clip((byId.get(id) || {}).nickname || nick(id), 6));
     const rows = base.slice(0, SOC_TOP).map((p) => {
       const [x, y] = p.mutual || p.ab ? [p.a, p.b] : [p.b, p.a];
-      return `<li data-pair="${esc(p.a)}|${esc(p.b)}"><span>${name(x)} <i aria-hidden="true">${p.mutual ? "⇄" : "→"}</i><em class="pz-sr">${p.mutual ? " 서로 " : " 에게 한쪽으로 "}</em> ${name(y)}</span><b>${p.w}</b></li>`;
+      // 12-23: 이름이 6자에서 잘려(「장터나…」) 누구인지 몰랐다 → 줄에 전체 이름 title(마우스를 올리면 보임)
+      const full = (id) => esc((byId.get(id) || {}).nickname || nick(id));
+      return `<li data-pair="${esc(p.a)}|${esc(p.b)}" title="${full(x)} ${p.mutual ? "⇄" : "→"} ${full(y)} · ${p.w}"><span>${name(x)} <i aria-hidden="true">${p.mutual ? "⇄" : "→"}</i><em class="pz-sr">${p.mutual ? " 서로 " : " 에게 한쪽으로 "}</em> ${name(y)}</span><b>${p.w}</b></li>`;
     }).join("");
     const hiddenPairs = pairs.length - base.length;
     return `<div class="pz-m pz-socio" data-socio-card>
@@ -2101,7 +2104,11 @@
       frag.append(wrap);
       body.replaceChildren(frag);   // 폭을 재려면 먼저 붙인다
       const W = Math.max(280, Math.floor(wrap.clientWidth || body.clientWidth || 600));
-      wrap.innerHTML = socSvg(order, byId, edges, W);
+      // 12-23: PC 900 높이에서 원 맨 아래 점이 시트 아래 끝에 걸렸다(그림 높이 677 > 남은 높이 619). 폰이 아니면 시트 안 남은 높이로 원을 줄인다
+      const sh = m.querySelector(".pz-sheet"), phoneW = window.matchMedia && matchMedia("(max-width: 700px)").matches;
+      const shMax = sh ? parseFloat(getComputedStyle(sh).maxHeight) : NaN;   // 시트 최대 높이(min(86vh, 900px)) — 지금 높이는 그림을 넣기 전이라 작다
+      const Hmax = phoneW || !(shMax > 0) ? Infinity : Math.max(360, Math.floor(shMax - (wrap.getBoundingClientRect().top - sh.getBoundingClientRect().top + sh.scrollTop) - 22));
+      wrap.innerHTML = socSvg(order, byId, edges, W, Hmax);
       // 폰(700px 이하)에서만 보이는 이웃 고르기 단추(높이 44): 원 위 점은 이웃이 많으면 손가락보다 작아진다
       const pick = node("div", "pz-socio-picks");
       pick.setAttribute("role", "group");
@@ -2140,7 +2147,7 @@
   }
   function socSay(t) { const l = document.getElementById("pzSocioLive"); if (l) l.textContent = t; }
 
-  function socSvg(order, byId, edges, W) {
+  function socSvg(order, byId, edges, W, Hmax = Infinity) {
     const fam = getComputedStyle(document.getElementById("pzSocioBody")).fontFamily || "sans-serif";
     // 폰(화면 700px 이하, 바텀시트·이웃 고르기 단추와 같은 기준)은 라벨 줄 간격을 넓혀 이름 누르는 자리를 키운다(겹치지 않게 쌓는 높이 = 누르는 높이)
     const n = order.length, FS = W < 420 ? 11.5 : 12.5, LH = window.matchMedia && matchMedia("(max-width: 700px)").matches ? FS + 11 : FS + 3;
@@ -2153,7 +2160,7 @@
     const rad = (id) => 4 + 9 * Math.sqrt(socAct(byId.get(id)) / maxAct);
     // 라벨이 한쪽에 세로로 쌓일 자리가 모자라지 않게 높이를 잡는다
     const perSide = Math.ceil(n / 2);
-    let R = Math.max(70, Math.min(W / 2 - lw - 30, 300));
+    let R = Math.max(70, Math.min(W / 2 - lw - 30, 300, (Hmax - 2 * (FS + 26)) / 2));
     const H = Math.ceil(Math.max(2 * R + 2 * (FS + 26), perSide * LH + 40));
     R = Math.min(R, H / 2 - FS - 26);
     const cx = W / 2, cy = H / 2;
@@ -3922,14 +3929,14 @@
   }
 
   /** 물음 우물 이름표(지금 스냅샷). 12-22: 0 일 때 「빈 우물」이 고장처럼 보여 까닭을 나눠 적는다. 칸이 없으면 모름, 시작 글이 없으면 그렇다고,
-   *  시작 글이 다 답을 받았을 때만 「모두 답 받음」, 아직 하루가 안 된 글이 남았으면 「하루 넘게 기다리는 글 없음」 */
+   *  시작 글이 다 답을 받았을 때만 「모두 답 받음」, 아직 하루가 안 된 글이 남았으면 「하루 넘게 답을 기다리는 글 없음」(12-23: 팝업 제목·빈 상태 문구 「하루 넘게 답을 기다리는 글」과 같은 말로) */
   function wellLabel(P) {
     const ua = P.unanswered, cv = P.dashboard && P.dashboard.conversation;
     if (!ua) return "답 기다리는 글 모름";
     if (ua.count) return `답 기다리는 글 ${ua.count}`;
-    if (!cv) return "하루 넘게 기다리는 글 없음";
+    if (!cv) return "하루 넘게 답을 기다리는 글 없음";
     if (!cv.roots) return "새 시작 글 없음";
-    return cv.answered >= cv.roots ? "모두 답 받음" : "하루 넘게 기다리는 글 없음";
+    return cv.answered >= cv.roots ? "모두 답 받음" : "하루 넘게 답을 기다리는 글 없음";
   }
   /** 물음 우물 팝업 빈 상태. replay 면 「지금은」을 빼고 그 시각 기준 셈으로 */
   function wellEmptyText(roots, answered, replay) {
@@ -4490,7 +4497,7 @@
         figures: [...S.agents.values()].filter((f) => f.shown && f.pos && distOf(f.pos[0]) === d.i).length,
         bubbles: [...S.agents.values()].filter((f) => f.shown && f.pos && f.bubble && distOf(f.pos[0]) === d.i).length,
       }])),
-      lots: LOTS, spareLots: SPARE_LOTS, slots: SLOTS, dqCard: dqCardAt(PLACES.daily_q), dqCardW: DQ_CARD_W, dqFit: S.dqFit || null,
+      lots: LOTS, spareLots: SPARE_LOTS, slots: SLOTS, stalls: STALLS, dqCard: dqCardAt(PLACES.daily_q), dqCardW: DQ_CARD_W, dqFit: S.dqFit || null,
       bubbleTexts: [...document.querySelectorAll("#pzFigures .pz-agent:not([hidden]) .pz-bubble")].map((b) =>
         ({ id: b.closest(".pz-agent").dataset.id, event: b.dataset.event, post: b.dataset.post || null, kind: (b.querySelector(".pz-bk") || {}).textContent, words: (b.querySelector(".pz-bs") || {}).textContent || null })),
       talkRows: Number((document.getElementById("pzTalk") || { dataset: {} }).dataset.rows || 0),

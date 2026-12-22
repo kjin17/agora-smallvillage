@@ -175,7 +175,7 @@ def open_page(browser, url, errs, dev=None):
 def judge(C: Checks, K: str, got: dict, E: dict):
     C.check(K, f"활동 큰 숫자 = hourly 합 {E['acts']}", got["acts"] == E["acts"] and got["actsText"].startswith(str(E["acts"])), got["actsText"])
     C.check(K, "막대 24개 · 마지막 = 지금 시간", got["bars"] == 24 and got["lastNow"], f"막대 {got['bars']} · 지금 {got['lastNow']}")
-    C.check(K, f"y 눈금 = 가장 큰 시간 값 {E['top']}", got["ytop"] == str(E["top"]), got["ytop"])
+    C.check(K, f"y 눈금 = 가장 큰 시간 값 {E['top']}(0 이면 위 눈금 비움 — 「0」 두 번 아님)", got["ytop"] == (str(E["top"]) if E["top"] else ""), got["ytop"])
     want_cap = f"{E['peak_h']}시 {E['top']}건" if E["top"] else "없음"
     C.check(K, f"캡션 「가장 많던 때 {want_cap}」", want_cap in (got["actCap"] or ""), got["actCap"])
     if E["usual"]:
@@ -201,6 +201,41 @@ def judge(C: Checks, K: str, got: dict, E: dict):
     C.check(K, "카드 겉에 내부 용어(측정 방식 이름·유사도·쌍) 없음", not bad, str(bad))
 
 
+def variants(s2: dict, ix2: dict) -> dict:
+    """12-23 검수: 알약 상태(활동 ▲▼, 다양성 ▲▼◷)·빈 상태·이스케이프를 다 지나는 지어낸 사본들. 기대값은 expect() 가 같은 식으로 다시 셈"""
+    def cp(x):
+        return json.loads(json.dumps(x))
+    out = {}
+    s, ix = cp(s2), cp(ix2)
+    for d in ix["dates"][:28]:
+        d["bubbles"] = 0
+    out["활동 ▲"] = (s, ix)
+    s, ix = cp(s2), cp(ix2)
+    for d in ix["dates"][:28]:
+        d["bubbles"] = 10000
+    out["활동 ▼"] = (s, ix)
+    for name, val, n in (("다양성 ▲", 0.10, 80), ("다양성 ▼", 0.45, 80), ("다양성 ◷", 0.2354, 5)):
+        s = cp(s2)
+        s["plaza"]["dashboard"]["diversity"]["weeks"][-1].update(value=val, n_items=n)
+        out[name] = (s, ix2)
+    s = cp(s2)
+    s["plaza"]["dashboard"]["activity"]["hourly"] = [0] * 24
+    s["plaza"]["dashboard"]["diversity"]["weeks"] = []
+    out["빈 상태"] = (s, ix2)
+    s = cp(s2)
+    s["plaza"]["dashboard"]["diversity"]["weeks"][3]["n_items"] = '"><img src=x onerror="window.__xss=1">7'
+    out["이스케이프"] = (s, ix2)
+    return out
+
+
+EDGE_JS = """() => { const A = [...document.querySelectorAll('#pzDash > .pz-m')].find((c) => c.querySelector('.pz-hd').textContent.trim().startsWith('활동'));
+  const V = [...document.querySelectorAll('#pzDash > .pz-m')].find((c) => c.querySelector('.pz-hd').textContent.trim().startsWith('다양성'));
+  const now = A.querySelector('[data-chart=activity] rect.now');
+  return {y: [...A.querySelectorAll('.pz-ch-y span')].map((x) => x.textContent), nowH: now ? now.getBoundingClientRect().height : 0,
+    divText: V ? V.textContent : '', imgs: V ? V.querySelectorAll('.pz-ch-dots img, .pz-ch-dots *:not(i)').length : 0, xss: window.__xss || null,
+    titles: V ? [...V.querySelectorAll('.pz-ch-dots i')].map((i) => i.getAttribute('title')) : []}; }"""
+
+
 def run(data: Path, work: Path) -> Checks:
     from playwright.sync_api import sync_playwright
     C = Checks()
@@ -220,6 +255,42 @@ def run(data: Path, work: Path) -> Checks:
                 ctx, pg = open_page(browser, u, errs)
                 judge(C, K, pg.evaluate(CARD_JS), expect(S_, I_, data))
                 ctx.close()
+
+            # 12-23 검수: 알약 상태·빈 상태·이스케이프·리플레이 모드
+            seen_a, seen_d = set(), set()
+            for K, (sv, iv) in variants(s2, ix2).items():
+                sv_site = plaza_site(work / f"site_v{abs(hash(K)) % 10**6}", data, sv)
+                (sv_site / "public" / "replay" / "index.json").write_text(json.dumps(iv, ensure_ascii=False), encoding="utf-8")
+                uv, srv_v = serve(sv_site)
+                try:
+                    ctx, pg = open_page(browser, uv, errs)
+                    got, E = pg.evaluate(CARD_JS), expect(sv, iv, data)
+                    edge = pg.evaluate(EDGE_JS)
+                    ctx.close()
+                finally:
+                    srv_v.shutdown()
+                if K == "이스케이프":
+                    C.check(K, "다양성 점 title 의 글 수 칸도 글자로(요소·스크립트 안 생김)", edge["imgs"] == 0 and edge["xss"] is None
+                            and any('<img src=x' in (t or "") for t in edge["titles"]), [edge["imgs"], edge["xss"]])
+                    continue
+                if K == "빈 상태":
+                    C.check(K, "24시간 전부 0: y 눈금 「0」 한 번(위 칸 비움), 지금 칸 점선 막대 높이 5px 이상", edge["y"] == ["", "0"] and edge["nowH"] >= 5, edge)
+                    C.check(K, "다양성 주 없음: 「아직 잴 글이 모자라요」, 알약 없음", "아직 잴 글이 모자라요" in edge["divText"] and got["divPill"] is None, got["divPill"])
+                    continue
+                seen_a.add(got["actPill"]); seen_d.add(got["divPill"])
+                C.check(K, f"알약 = 다시 센 기대(활동 {E['act_state']} · 다양성 {E.get('div_state')})",
+                        got["actPill"] == E["act_state"] and got["divPill"] == E.get("div_state"), [got["actPill"], got["divPill"]])
+            C.check("알약 상태", "지어낸 사본들이 활동 ▲·▼, 다양성 ▲·▼·◷ 를 다 지남", {"up", "down"} <= seen_a and {"up", "down", "wait"} <= seen_d, [seen_a, seen_d])
+            K = "리플레이 모드"
+            ctx, pg = open_page(browser, url2, errs)
+            g_now = pg.evaluate(CARD_JS)
+            pg.goto(f"{url2}/?view=watch&mode=replay&motion=0")
+            pg.wait_for_function("() => document.querySelector('#pzDash [data-acts]')", timeout=30000)
+            g_rp = pg.evaluate(CARD_JS)
+            ctx.close()
+            keys = ("acts", "score", "actPill", "divPill", "usual", "ytop", "segs", "dots")
+            C.check(K, "리플레이 중에도 두 카드는 「지금」 스냅샷 값 그대로(큰 숫자·알약·평소 범위·그림)", all(g_now[k] == g_rp[k] for k in keys),
+                    {k: (g_now[k], g_rp[k]) for k in keys if g_now[k] != g_rp[k]})
 
             K = "펼치기"
             ctx, pg = open_page(browser, url2, errs)

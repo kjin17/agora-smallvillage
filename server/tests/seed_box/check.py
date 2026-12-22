@@ -288,7 +288,8 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
             pics = pg.evaluate("[...document.querySelectorAll('#pzThings .pz-thing[data-place=seedbox] img')].map((i) => [i.getAttribute('src'), i.complete && i.naturalWidth > 0])")
             C.check("그림: 단계 꼴(pz-seed s-…) 흙더미 = places/seed/<단계>.png, 씨앗함 상자 = places/seedbox.png, 둘 다 읽힘(임시 rumor.png 아님)",
                     bool(cls) and "pz-seed" in cls and len(pics) == 2 and all(ok for _, ok in pics)
-                    and pics[0][0].endswith(f"places/seed/{cls.split('s-')[-1].split()[0]}.png") and pics[1][0].endswith("places/seedbox.png")
+                    and pics[0][0].split("?")[0].endswith(f"places/seed/{cls.split('s-')[-1].split()[0]}.png")
+                    and pics[1][0].split("?")[0].endswith("places/seedbox.png")   # 12-23: 그림 주소엔 판번호 ?v= 가 붙는다(IMG_Q) — 꼬리를 떼고 본다
                     and not any("rumor.png" in s for s, _ in pics), [cls, pics])
             pg.evaluate("Plaza.district('east')")
             pg.wait_for_timeout(600)
@@ -306,7 +307,7 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
             dec = {x[0]: x[1] for x in w["closed"]}
             C.check("단계: 채택 = bloom", dec.get(R["A"]) == "bloom", dec)
             C.check("팝업 줄 그림 = 그 줄 단계 그림(places/seed/<단계>.png)", bool(w["pics"])
-                    and all(src.endswith(f"places/seed/{st}.png") for st, src in w["pics"]), w["pics"])
+                    and all(src.split("?")[0].endswith(f"places/seed/{st}.png") for st, src in w["pics"]), w["pics"])
             C.check("팝업 글: 결정 까닭·「생기면」 설명·우편함 안내", "다음 판에 책장 자리를 만들어요" in w["text"]
                     and "우편함" in w["text"] and "좋아요" in w["text"], w["text"][-200:])
             if capture:
