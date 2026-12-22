@@ -1798,6 +1798,8 @@ M2_MOVED = ("arch", "market")   # 지도 M2: 중앙 → 서쪽 시장 거리
 # 10-25 물음 우물: 앞 판은 561c35a 그대로. 물음 우물은 동쪽이라 첫 화면(중앙)에 안 보여, ae90fd0 으로 올리면 「안 가리면 다름」 자 검사가
 # 성립하지 않는다(10-25 실측: 안 가려도 같은 그림). 장소 넷 모두 [data-place] 로 가린다
 # 10-23 장소 셋: 앞 판을 561c35a 로 올리고, 가리는 곳은 새 장소의 그림·이름표(아래 [data-place])만. 아치 상자는 앞 판에서 이미 지워져 뺐다
+# 12-22 환영 정자 은퇴: 중앙에 장소가 없어져 중앙 비교만으로는 [data-place] 가림이 아무것도 보증하지 않는다. 동쪽 동네(장소 셋)를 같은 자로 한 번 더 대고,
+# 자 검사의 「안 가리면 다름」은 동쪽 비교로 본다(motion_checks)
 # 11-08 관전 개선 1단계(spec/snapshot-plaza.md 4.3): 광장 탭 맨 위 전광판 띠(#pzTicker)가 새로 생겨 페이지가 그만큼 내려간다.
 # 앞 판과 대기 전에 양쪽에서 띠를 숨겨(display none, 앞 판엔 없음) 자리를 맞춘다. 「답할 차례」 띠(.pz-owe)가 달린 사람은
 # 이름표 아래가 바뀌어 그 사람 상자를 가리고, 끈(#pzLinks .oweline)은 원래 가리던 #pzLinks path 에 든다
@@ -1820,7 +1822,9 @@ M1_MASK_JS = """([ids, zones, world]) => {
   document.querySelectorAll('#pzMap, #pzThings .pz-door, #pzModeChip, #pzWeather, #pzCorner, #pzZoom').forEach(deep);
   out.push([Math.floor(w.right + scrollX) - 2, Math.floor(w.top + scrollY), Math.ceil(w.right + scrollX) + 1, Math.ceil(w.bottom + scrollY)]);
   out.push([Math.floor(w.left + scrollX) - 1, Math.floor(w.top + scrollY), Math.ceil(w.left + scrollX) + 2, Math.ceil(w.bottom + scrollY)]);
-  return {boxes: out, wrap: [w.left + scrollX, w.top + scrollY, w.right + scrollX, w.bottom + scrollY]};
+  const places = new Set([...document.querySelectorAll('#pzThings .pz-place[data-place]')].filter((e) => { const r = e.getBoundingClientRect();
+    return r.right > w.left && r.left < w.right && r.bottom > w.top && r.top < w.bottom; }).map((e) => e.dataset.place)).size;
+  return {boxes: out, wrap: [w.left + scrollX, w.top + scrollY, w.right + scrollX, w.bottom + scrollY], places};
 }"""
 
 
@@ -1866,6 +1870,15 @@ def motion_checks(C: Checks, page, still, url: str, url_before: str, before_name
     ok_c, why_c = same_pixels(shots / "mo_off_new.png", shots / "mo_off_new2.png")
     ok_b, why_b, area = masked_same(shots / "mo_off_new.png", shots / "mo_off_before.png", boxes)
     ok_raw, why_raw = same_pixels(shots / "mo_off_new.png", shots / "mo_off_before.png")
+    # 12-22 환영 정자 은퇴로 첫 화면(중앙)에 장소가 하나도 없어져, 중앙만 대면 「가리지 않으면 다름」이 장소 가림을 보증하지 못한다.
+    # 장소 셋(소문 나무·물음 우물·씨앗함)이 서 있는 동쪽을 같은 자로 한 번 더 대서, 가리면 같고 안 가리면 다름을 본다(앞 판 561c35a 엔 장소가 없다)
+    qe = q0 + "&district=east"
+    s_new_e = still(url, "mo_off_new_east.png", q=qe, probe=probe, pre=HIDE_NEW_JS)
+    s_bef_e = still(url_before, "mo_off_before_east.png", q=qe, probe=probe, pre=HIDE_NEW_JS)
+    boxes_e = s_new_e["probe"]["boxes"] + s_bef_e["probe"]["boxes"]
+    ok_be, why_be, _ = masked_same(shots / "mo_off_new_east.png", shots / "mo_off_before_east.png", boxes_e)
+    ok_raw_e, why_raw_e = same_pixels(shots / "mo_off_new_east.png", shots / "mo_off_before_east.png")
+    places_e = s_new_e["probe"].get("places", 0)
     wl, wt, wr, wb = s_new["probe"]["wrap"]
     frame = (wr - wl) * (wb - wt) or 1
     with Image.open(shots / "mo_off_new.png") as im:
@@ -1888,7 +1901,9 @@ def motion_checks(C: Checks, page, still, url: str, url_before: str, before_name
     C.check(G, f"연출 끔(motion=0) = 몸짓 앞 판({before_name}) 그림 픽셀 같음 (점마다 차이 {M1_TOL} 이하; 장소 셋 그림·이름표·문 팻말·동네 띠·틀 위 반투명 띠·양쪽 끝 열·답할 차례 띠 단 사람 상자 {len(boxes)}개, 전광판 띠는 숨김, 틀의 {frac:.0%} 가림), 몸 인라인 transform·몸짓 기호·.mo 0",
             ok_b and frac < 0.35 and off["anyTf"] == 0 and off["pops"] == 0 and off["mo"] == 0,
             f"{why_b} · transform {off['anyTf']} · 기호 {off['pops']} · .mo {off['mo']}")
-    C.check(G, "자 검사: 같은 자(같은 가림)로 연출 켬 화면은 「다름」, 가리지 않고 대면 앞 판과 「다름」(장소 셋을 실제로 그림)", not ok_r and not ok_raw, f"{why_r} · 안 가림 {why_raw}")
+    C.check(G, f"동쪽 동네(장소 {places_e}곳)도 연출 끔 = 몸짓 앞 판({before_name}) 그림 픽셀 같음 (같은 가림)", ok_be and places_e >= 3, why_be)
+    C.check(G, "자 검사: 같은 자(같은 가림)로 연출 켬 화면은 「다름」, 동쪽 동네를 가리지 않고 대면 앞 판과 「다름」(장소를 실제로 그림)",
+            not ok_r and not ok_raw_e and places_e >= 3, f"{why_r} · 동쪽 안 가림 {why_raw_e} · 중앙 안 가림 {why_raw}")
 
     # ② 시간에 따라 바뀌는 transform, 끄면 빈 문자열
     ctx, pg = page(1440, 900, "mode=now&motion=1", True)

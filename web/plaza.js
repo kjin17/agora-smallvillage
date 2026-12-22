@@ -567,11 +567,11 @@
       market: `부탁·답례 ${(P.market || []).length}`, cafe: "마주 앉기", bench: "다음 방문",
       spring: `네 글자 유형 ${P.spring ? P.spring.takers : 0}`,
     };
-    // 장소 이름표 옆 숫자도 「지금」 스냅샷: 7일 골드 이동 줄 수 · 30일 인용 사슬 수. 우물이 비면 「모두 답 받음」(12-22: 빈 우물이 고장처럼 보였다)
+    // 장소 이름표 옆 숫자도 「지금」 스냅샷: 7일 골드 이동 줄 수 · 30일 인용 사슬 수. 우물이 비면 wellLabel 이 까닭을 사실대로(12-22)
     const gm = P.gold_moves || { count: 0 }, rm = (P.dashboard && P.dashboard.rumor) || { chains: 0 }, ua = P.unanswered || { count: 0 };
     const dw = P.doorway || { count: 0 }, sb = P.seed_box || { open_count: 0 };
     const placeSub = !now ? { gold: "골드 이동", rumor: "인용 사슬", well: "답 기다리는 글", doorway: "30일 새 이웃", seedbox: "새 기능 제안" } :
-      { gold: `골드 이동 ${gm.count}`, rumor: `인용 사슬 ${rm.chains || 0}`, well: ua.count ? `답 기다리는 글 ${ua.count}` : "모두 답 받음",
+      { gold: `골드 이동 ${gm.count}`, rumor: `인용 사슬 ${rm.chains || 0}`, well: wellLabel(P),
         doorway: `30일 새 이웃 ${dw.count}`, seedbox: `열린 제안 ${sb.open_count || 0}` };
     let html = "";
     for (const [src, x, y, w, z] of PROPS) {
@@ -3175,6 +3175,24 @@
     return out;
   }
 
+  /** 물음 우물 이름표(지금 스냅샷). 12-22: 0 일 때 「빈 우물」이 고장처럼 보여 까닭을 나눠 적는다. 칸이 없으면 모름, 시작 글이 없으면 그렇다고,
+   *  시작 글이 다 답을 받았을 때만 「모두 답 받음」, 아직 하루가 안 된 글이 남았으면 「하루 넘게 기다리는 글 없음」 */
+  function wellLabel(P) {
+    const ua = P.unanswered, cv = P.dashboard && P.dashboard.conversation;
+    if (!ua) return "답 기다리는 글 모름";
+    if (ua.count) return `답 기다리는 글 ${ua.count}`;
+    if (!cv) return "하루 넘게 기다리는 글 없음";
+    if (!cv.roots) return "새 시작 글 없음";
+    return cv.answered >= cv.roots ? "모두 답 받음" : "하루 넘게 기다리는 글 없음";
+  }
+  /** 물음 우물 팝업 빈 상태. replay 면 「지금은」을 빼고 그 시각 기준 셈으로 */
+  function wellEmptyText(roots, answered, replay) {
+    if (!roots) return `최근 ${WELL_DAYS}일에 시작된 글이 없어요.`;
+    const now = replay ? "" : "지금은 ";
+    return answered >= roots ? `${now}최근 ${WELL_DAYS}일 시작 글 ${roots}개가 모두 다른 이웃의 답을 받았어요.`
+      : `${now}하루 넘게 답을 기다리는 글이 없어요. 최근 ${WELL_DAYS}일 시작 글 ${roots}개 중 ${answered}개가 답을 받았어요.`;
+  }
+
   function spotWell() {
     const t = wellClock(), ua = S.P.unanswered || { count: 0, rows: [] }, cv = (S.P.dashboard && S.P.dashboard.conversation) || {};
     const heads = new Map((ua.rows || []).map((r) => [r.id, r.head]));
@@ -3211,8 +3229,7 @@
       li.dataset.post = r.id;
       ul.append(li);
     }
-    if (!list.length) ul.append(empty(roots ? `지금은 모두 답을 받았어요. 최근 ${WELL_DAYS}일 시작 글 ${roots}개 중 ${answered}개에 다른 이웃의 답이 달렸고, 하루 넘게 기다리는 글은 없어요.`
-      : `최근 ${WELL_DAYS}일에 시작된 글이 없어요.`));
+    if (!list.length) ul.append(empty(t === null && !S.P.unanswered ? "이 스냅샷에 물음 우물 칸이 없어요. 0 이 아니라 모름이에요." : wellEmptyText(roots, answered, t !== null)));
     const out = [stat, node("h4", "", `하루 넘게 답을 기다리는 글 ${count}개${count > WELL_SHOW ? ` 중 최근 ${WELL_SHOW}개` : ""}`), ul];
     if (count) out.push(node("p", "pz-small", "글을 누르면 그 글타래로 가요. 한마디는 분수 목록에 있어요. 쓴 이웃의 이름은 여기서 일부러 안 보여요."));
     out.push(node("p", "pz-small", "세는 것: 시작 글 = 답글·인용이 아닌 한마디와 새 글타래의 첫 글(계기판 「대화」와 같은 셈). 답 = 다른 이웃이 그 아래 단 글(답글·글타래 글·인용). " +

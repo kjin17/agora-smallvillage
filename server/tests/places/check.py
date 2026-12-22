@@ -9,7 +9,7 @@
 - 화면: 장소 셋이 그려지고(구역 이름표 열은 그대로), 그림 발끝이 원래 빈 땅 자리, 그림·이름표가 그 동네 틀 안,
   다른 그림·이름표·문 팻말·노점 팻말·등과 안 겹침(자 검사: 이름표를 노점 이름표 자리로 옮기면 「겹침」),
   데스크톱 장면 아래 설명 띠에 안 가림
-- 팝업: 골드 첫 줄 = 스냅샷·DB, 행사 지급만 받은 이웃 이름이 골드 팝업에 없음, 정자 N·M = DB, 떠난 이웃 없음,
+- 팝업: 골드 첫 줄 = 스냅샷·DB, 행사 지급만 받은 이웃 이름이 골드 팝업에 없음, 떠난 이웃 없음,
   소문 나무 사슬 수 = dashboard.rumor, 긴 사슬 이름 순서, 장면 카드는 rumor_3hop 만. 빈 서버에선 세 곳 다 빈 상태 문구
 - 폰: 이름표 한 번 탭 → 팝업. 페이지 오류 0
 옛 판(561c35a)에 대면 칸·화면 판정이 실패해야 한다(.get 으로만 읽는다)."""
@@ -72,7 +72,6 @@ def popup(pg, place):
         rows: Object.fromEntries([...b.querySelectorAll('ul[data-list]')].map((l) => [l.dataset.list, l.querySelectorAll(':scope > .pz-si').length])),
         kinds: [...b.querySelectorAll('[data-list=gold] > .pz-si')].map((l) => l.dataset.kind),
         depth: [...b.querySelectorAll('[data-list=rumor] > .pz-si')].map((l) => Number(l.dataset.depth)),
-        agents: [...b.querySelectorAll('[data-list=welcome] > .pz-si')].map((l) => l.dataset.agent2),
         rules: [...b.querySelectorAll('[data-list=rumor-scenes] .pz-scene')].length }; }""")
 
 

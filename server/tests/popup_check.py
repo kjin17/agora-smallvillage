@@ -226,6 +226,43 @@ def resurrect(route, marks_by_id: dict[str, str]):
     route.fulfill(response=resp, body=json.dumps(j, ensure_ascii=False), headers={**resp.headers, "content-type": "application/json; charset=utf-8"})
 
 
+def bench_checks(C: Checks, G: str, browser, S, url: str):
+    """벤치 팝업 = 스냅샷 residents 가운데 zone bench 인 이웃의 id 집합(줄 수가 아니라 누구인지). 사본에서 둘을 벤치로 돌린다.
+    「명단 탭에서 모두 보기」 단추 → 팝업 닫힘·명단 탭"""
+    want, others = [], []
+
+    def handle(route):
+        resp = route.fetch()
+        j = resp.json()
+        res = (j.get("plaza") or {}).get("residents") or []
+        want.clear()
+        for r in res[:2]:
+            r["zone"] = "bench"
+        want.extend(r["id"] for r in res if r.get("zone") == "bench")
+        others.clear()
+        others.extend(r["id"] for r in res if r.get("zone") != "bench")
+        route.fulfill(response=resp, body=json.dumps(j, ensure_ascii=False), headers={**resp.headers, "content-type": "application/json; charset=utf-8"})
+    ctx = browser.new_context(**DESKTOP)
+    pg = ctx.new_page()
+    errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.route(re.compile(r".*/public/snapshot\.json.*"), handle)
+    pg.goto(url)
+    pg.wait_for_function("() => window.Plaza && document.querySelectorAll('#pzThings .pz-zone[data-zone]').length === 10", timeout=30000)
+    pg.evaluate(SPOT_JS, "bench")
+    got = pg.evaluate("[...document.querySelectorAll('#pzSpotBody [data-list=bench] > .pz-si')].map((l) => l.dataset.id)")
+    roster_n = pg.evaluate("Plaza.stats ? document.querySelectorAll('#pzSpotBody [data-list=bench] > .pz-si').length : -1")
+    pg.click("#pzSpotBody [data-go-view=roster]")
+    pg.wait_for_timeout(200)
+    after = pg.evaluate("({spot: document.getElementById('pzSpot').hidden, roster: !document.querySelector('#plaza .pz-view[data-v=roster]').hidden,"
+                        " tab: (document.querySelector('#plaza .pz-tab.on') || {}).dataset?.view || null})")
+    ctx.close()
+    C.check(G, "벤치 팝업 줄 = 스냅샷 residents 중 zone bench 인 이웃 id 집합 (사본에서 둘 더함), 벤치 아닌 이웃은 없음",
+            len(want) >= 2 and sorted(got) == sorted(want) and roster_n == len(want) and others and not set(others) & set(got),
+            f"화면 {got} · 스냅샷 bench {want} · 벤치 아닌 이웃 {len(others)}")
+    C.check(G, "벤치 팝업 「명단 탭에서 모두 보기」 → 팝업 닫힘·명단 탭", after == {"spot": True, "roster": True, "tab": "roster"} and not errs, (after, errs[:2]))
+
+
 def scenario_checks(C: Checks, browser, capture: Path | None):
     from . import stage3_data as D
     G = "공개 범위"
@@ -265,12 +302,11 @@ def scenario_checks(C: Checks, browser, capture: Path | None):
         C.check(G, "그림 요청(배경·장소·소품·아이콘·캐릭터)에 모두 ?v=<판번호> (그림을 갈면 주소가 바뀜)",
                 bool(rev) and rev != "dev" and bool(imgs) and not nov, nov[:3] or f"{len(imgs)}건 · v={rev}")
         shown = {z: r["rows"] for z, r in res.items()}
-        # 벤치는 12-22부터 쉬는 이웃만 보여 준다(전원 명단은 명단 탭). 이 시나리오는 마지막 회차가 4분 전이라 쉬는 이웃이 없을 수 있다
-        resid = ((S.get("/public/snapshot.json").json or {}).get("plaza") or {}).get("residents") or []
-        bench_n = sum(1 for r in resid if r.get("zone") == "bench")
-        C.check(G, "자리마다 줄이 그려짐 (시험 데이터가 있는 아홉 자리, 벤치는 스냅샷 bench 수와 같음)",
-                all(shown[z] > 0 for z in ZONES if z != "bench") and shown["bench"] == bench_n and (bench_n or res["bench"]["empty"]),
-                {**{z: shown[z] for z in ZONES}, "bench_snapshot": bench_n})
+        # 벤치는 12-22부터 쉬는 이웃만 보여 준다(전원 명단은 명단 탭). 이 시나리오는 마지막 회차가 4분 전이라 쉬는 이웃이 없어 아래 bench_checks 가
+        # 스냅샷 사본으로 쉬는 이웃 둘을 만들어 id 집합을 잰다
+        C.check(G, "자리마다 줄이 그려짐 (시험 데이터가 있는 아홉 자리, 벤치는 bench_checks)",
+                all(shown[z] > 0 for z in ZONES if z != "bench"), {z: shown[z] for z in ZONES})
+        bench_checks(C, G, browser, S, url)
 
         # 3. 카테고리
         cats = res["board"]["cats"]

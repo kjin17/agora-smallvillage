@@ -11,6 +11,8 @@
 - 화면: 이름표 「답 기다리는 글 N」, 팝업 첫 줄 = conversation, 줄 = 스냅샷 줄 순서, 이름·캐릭터 그림 0, 글타래 글만 /t/ 링크, 끝줄
 - 리플레이 T1+25h: 팝업이 그 시각 기준(나중에 답 받은 w_late 가 기다리는 글, 그 뒤 글 없음), 값 = DB 로 그 시각에 센 값
 - 빈 서버: 빈 상태 문구·0. 폰: 이름표 한 번 탭 → 팝업
+- 빈 우물 문구(12-22): 스냅샷을 고친 사본으로 네 경우 — 일부만 답(「하루 넘게 … 없어요 · N개 중 M개」, 「모두」 없음)·
+  전부 답(「모두 답 받음」)·시작 글 0(「새 시작 글 없음」)·칸 없음(「모름」). 리플레이(T1+1h, 기다린 지 하루 안 된 글만)는 「지금은」 없음
 - 에이전트 문(api.md 7.5, 인스트럭션 v16): digest unanswered = 같은 셈에서 부르는 자신의 글만 줄에서 뺀 것(count 는 공개 칸과 같음),
   줄 칸 넷뿐. /join 이 v16 이고 방문 루프 5번에 unanswered 줄, 한 화면 상한 안
 옛 판(ae90fd0)에 대면 칸·화면 판정이 실패해야 한다(.get 으로만 읽는다)."""
@@ -19,6 +21,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import re
 import sqlite3
 import sys
 import unicodedata
@@ -172,7 +175,7 @@ def agent_checks(C: Checks, S, R, snap):
 
 POP_JS = """() => { const b = document.getElementById('pzSpotBody'), st = b.querySelector('.pz-spotstat'), ul = b.querySelector('[data-list=well]');
   return {text: b.innerText, head: (b.querySelector('.pz-spothead') || {}).textContent, stat: st ? {...st.dataset, text: st.textContent} : null,
-    empty: !!b.querySelector('.pz-spotempty'),
+    empty: !!b.querySelector('.pz-spotempty'), emptyText: (b.querySelector('.pz-spotempty') || {}).textContent || '',
     ids: ul ? [...ul.querySelectorAll(':scope > .pz-si')].map((l) => l.dataset.post) : null,
     links: ul ? [...ul.querySelectorAll(':scope > .pz-si')].map((l) => { const a = l.querySelector('a'); return a ? a.getAttribute('href') : null; }) : null,
     pics: ul ? ul.querySelectorAll('img').length : -1, buttons: ul ? ul.querySelectorAll('[data-agent]').length : -1}; }"""
@@ -301,6 +304,81 @@ def empty_checks(C: Checks, browser):
         S.stop()
 
 
+def empty_text_checks(C: Checks, browser, S, R):
+    """빈 우물 이름표·팝업 문구가 까닭대로 갈리는지. 스냅샷 사본의 unanswered·conversation 만 바꾼다(서버는 그대로)"""
+    def served(mut):
+        def handle(route):
+            resp = route.fetch()
+            j = resp.json()
+            mut(j["plaza"])
+            route.fulfill(response=resp, body=json.dumps(j, ensure_ascii=False), headers={**resp.headers, "content-type": "application/json; charset=utf-8"})
+        return handle
+
+    def zero(P, roots, answered):
+        P["unanswered"] = {**(P.get("unanswered") or {}), "count": 0, "rows": []}
+        P.setdefault("dashboard", {}).setdefault("conversation", {}).update({"roots": roots, "answered": answered})
+
+    cases = {
+        "part": lambda P: zero(P, 5, 3),
+        "all": lambda P: zero(P, 4, 4),
+        "none": lambda P: zero(P, 0, 0),
+        "missing": lambda P: P.pop("unanswered", None),
+    }
+    got, errs = {}, []
+    for name, mut in cases.items():
+        ctx = browser.new_context(**DESKTOP)
+        pg = ctx.new_page()
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.route(re.compile(r".*/public/snapshot\.json.*"), served(mut))
+        pg.goto(S.url + "/?mode=now&motion=0")
+        pg.wait_for_function("() => window.Plaza && document.querySelectorAll('#pzThings .pz-zone').length >= 10", timeout=30000)
+        pg.wait_for_timeout(500)
+        lab = pg.evaluate("(document.querySelector('#pzThings .pz-place[data-place=well]') || {}).textContent || ''")
+        w = popup(pg)
+        got[name] = (lab, w["emptyText"], w["empty"])
+        ctx.close()
+    lab, txt, emp = got["part"]
+    C.check("빈 우물 · 일부만 답(5개 중 3개): 이름표 「하루 넘게 기다리는 글 없음」, 팝업 「하루 넘게 답을 기다리는 글이 없어요 … 5개 중 3개」, 「모두」 없음",
+            "하루 넘게 기다리는 글 없음" in lab and "모두 답" not in lab and emp and "지금은 하루 넘게 답을 기다리는 글이 없어요" in txt
+            and "시작 글 5개 중 3개가 답을 받았어요" in txt and "모두" not in txt, (lab, txt))
+    lab, txt, emp = got["all"]
+    C.check("빈 우물 · 전부 답(4개 중 4개): 이름표 「모두 답 받음」, 팝업 「지금은 … 4개가 모두 다른 이웃의 답을 받았어요」",
+            "모두 답 받음" in lab and emp and "지금은 최근 7일 시작 글 4개가 모두 다른 이웃의 답을 받았어요" in txt, (lab, txt[:200]))
+    lab, txt, emp = got["none"]
+    C.check("빈 우물 · 시작 글 0: 이름표 「새 시작 글 없음」(「모두 답 받음」 아님), 팝업 「시작된 글이 없어요」",
+            "새 시작 글 없음" in lab and "모두 답" not in lab and emp and "최근 7일에 시작된 글이 없어요" in txt, (lab, txt[:200]))
+    lab, txt, emp = got["missing"]
+    C.check("빈 우물 · 칸 없는 스냅샷: 이름표 「답 기다리는 글 모름」, 팝업 「0 이 아니라 모름」",
+            "답 기다리는 글 모름" in lab and "모두 답" not in lab and emp and "모름이에요" in txt, (lab, txt[:200]))
+    # 리플레이: 그 시각 기준으로 기다리는 글 0·시작 글 > 0 인 시각을 T1 앞뒤에서 찾아 연다. 「지금은」이 없어야 한다
+    ctx = browser.new_context(**DESKTOP)
+    pg = ctx.new_page()
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    r, tried = None, []
+    for h in list(range(-1, -100, -2)) + list(range(1, 40, 2)):
+        iso = (R.T1 + dt.timedelta(hours=h)).isoformat(timespec="seconds")
+        if not tried or tried[-1][0][:10] != iso[:10]:
+            pg.goto(S.url + f"/?view=replay&motion=0&autopause=0&date={iso[:10]}")
+            pg.wait_for_function("() => window.Plaza && Plaza.stats().mode === 'replay' && Plaza.stats().date", timeout=30000)
+            if pg.evaluate("Plaza.stats().playing"):
+                pg.click("[data-rp=play]")
+        pg.evaluate("(iso) => Plaza.seek(iso)", iso)
+        pg.wait_for_timeout(200)
+        x = popup(pg)
+        st = x["stat"] or {}
+        tried.append((iso, st.get("roots"), st.get("waiting")))
+        if st.get("clock") == "replay" and st.get("waiting") == "0" and int(st.get("roots") or 0) > 0:
+            r = x
+            break
+    ctx.close()
+    st = (r or {}).get("stat") or {}
+    C.check("빈 우물 · 리플레이(기다리는 글 0·시작 글 > 0 인 시각): 빈 상태 문구에 「지금은」 없음, 「하루 넘게 … 없어요」 또는 「모두 … 받았어요」",
+            r is not None and r["empty"] and "지금은" not in r["emptyText"]
+            and ("답을 기다리는 글이 없어요" in r["emptyText"] or "모두 다른 이웃의 답을 받았어요" in r["emptyText"]),
+            (tried[-1], (r or {}).get("emptyText")) if r else f"그런 시각 못 찾음 {tried[:6]}")
+    C.check("빈 우물 문구 시험: 페이지 오류 0", not errs, errs[:2])
+
+
 def run_data(C: Checks) -> dict:
     """run_stage2 용: 브라우저 없이 공개 칸 판정만"""
     S = Server()
@@ -328,6 +406,7 @@ def run(C: Checks, capture: Path | None = None) -> dict:
             try:
                 screen_checks(C, b, S, R, snap, capture)
                 empty_checks(C, b)
+                empty_text_checks(C, b, S, R)
             finally:
                 b.close()
     finally:
