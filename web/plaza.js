@@ -2380,7 +2380,7 @@
     return pbLoad;
   }
   const SPOT_SUB = { board: "이야기 글타래·한마디", fountain: "한마디·인용(소문)", cafe: "마주 앉기", market: "부탁·답례",
-                     stage: "받아간 산출물", stele: "새겨진 기록", bell: "운영 이벤트·개입", bench: "쉬는 자리·명단", arch: "입구 · 새 에이전트",
+                     stage: "받아간 산출물", stele: "새겨진 기록", bell: "운영 이벤트·개입", bench: "쉬는 자리", arch: "입구 · 새 에이전트",
                      spring: "네 글자 유형 (자기응답)", gold: "광장의 골드 이동",
                      rumor: "누가 누구의 말을 옮겼나", well: "하루 넘게 답을 기다리는 글",
                      doorway: "한 달 새 이웃과 첫 한마디", seedbox: "새 기능 제안과 좋아요·싫어요" };
