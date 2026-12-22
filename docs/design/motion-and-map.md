@@ -20,7 +20,7 @@
 서 있을 때는 가만히 있고, 말풍선이 떠도 몸은 그대로다. 데스크톱 1440 폭에서 무대가 약 994px(배율 0.72)라 4px 흔들림은 화면에서 약 3px —
 **곧은 선·일정 속도·작은 흔들림이 합쳐 「미끄러짐」으로 보인다.**
 
-**화면 시험이 고정하는 것.** `server/tests/stage3_check.py`(151 판정)와 `popup_check.py`.
+**화면 시험이 고정하는 것.** `server/tests/stage3_check.py`(153 판정)와 `popup_check.py`.
 - 픽셀 비교(결정성 대조군, 날씨 두 번 찍기, 날씨 끔 = 앞 판)는 전부 **`motion=0` + `reduced_motion: reduce`** 로 찍는다
 - `motion=1` 쪽은 **말풍선 수**(켬 = 끔 = 스냅샷/원장 수), 확대 상태, 리플레이 끝까지, 장면 자동 일시정지만 본다
 - 캐릭터 자리 검사는 `style.left/top` 을 장면 좌표로 읽는다(시설 앞 판정·확대 위치)
@@ -352,4 +352,4 @@ Gemini 웹(전용 크롬)에 호두(셰프) 그림을 붙여 「옆걷기 4 + �
 - 시험 기대값을 바꾼 곳: `stage3_check` 빈 땅 목록 [C1, W2] → [C1, W1, W2](골드 장부 이사), 노점 앞 자 검사의 탐침 이름(W1 → 탐침, 진짜 W1 과 겹치지 않게), 앞 그림 판정 자리 게시판 (555, 446) → (500, 434)·벤치2 → (E+1210, 716). `places/check` 의 발끝 판정 설명(골드 장부 = 새 자리)
 
 - `stage3_check` 몸짓 픽셀 판정(앞 판 561c35a 와 연출 끔 비교)은 바뀐 구역 일곱(게시판·종·비석·분수·거울샘·카페·벤치)과 비석 쪽지 자리를 양쪽에서 가린다(`MOTION_MASK_ZONES`·`MOTION_MASK_WORLD`). 가린 넓이는 틀의 32%로 상한 35% 안이다. 다음에 중앙이 또 크게 바뀌면 가림을 늘리기보다 `--motion-before` 를 올리는 쪽을 먼저 본다. **12-23 표정 다양화에서 올렸다:** 앞 판 561c35a → 736415d(이 배치 배포 판), 앞 판의 `faces.json` 도 그 판 것으로 띄우고(옛 plaza.js 가 새 규칙표를 읽어 표정이 섞이던 것), 구역·세계 상자 가림은 비웠다. 대신 앞 판과 몸 그림 src 가 다른 사람(표정 규칙이 바꾼 사람)의 몸 그림만 가린다 — 가린 넓이 23%, 자 검사는 「표정 가림을 빼면 다름」. 12-23 재검수: 표정 가림(몸 상자 + 6px)이 몸 자리 이동까지 덮어(변이 C, 모든 몸 left 3px 가 통과) 사람마다 몸 상자 자리·크기를 앞 판과 따로 대는 판정과 그 자 검사(3px 옮긴 사본 「다름」)를 더했다. 옛 32% 구역 가림도 그 구역 사람을 통째로(`deep`) 가려 같은 맹점이 있었다(코드로 확인, 가림 밖 구역 사람만 잡혔다). 판정 수는 WebKit 없이 센 것
-- 시험(12-23, 이 브랜치): `stage3_check --data docs/stage3/data` 152/152(3차 검수 뒤. 2차 검수 때 센 148 + 규칙표↔docs/faces.md 대조 1·그 자 검사 1·리플레이 자정 넘김 1·그 자 검사 1. 이 맥엔 Playwright WebKit 이 없어 「WebKit 못 띄움 — Chromium 모바일 에뮬레이션만」으로 돈 수. WebKit 판정은 빠졌다), `places/check` 25/25, `popup_check` 27/27, `run_stage2` 통과, `doorway/check` 29/29, `question_well/check` 38/38, `sociogram/check` 40/40, `dash_cards/check` 36/36
+- 시험(12-23, 이 브랜치): `stage3_check --data docs/stage3/data` 153/153(4차 검수 뒤. 2차 검수 때 센 148 + 규칙표↔docs/faces.md 대조 1·그 자 검사 2(표정 칸·when 칸)·리플레이 자정 넘김 1·그 자 검사 1. 이 맥엔 Playwright WebKit 이 없어 「WebKit 못 띄움 — Chromium 모바일 에뮬레이션만」으로 돈 수. WebKit 판정은 빠졌다), `places/check` 25/25, `popup_check` 27/27, `run_stage2` 통과, `doorway/check` 29/29, `question_well/check` 38/38, `sociogram/check` 40/40, `dash_cards/check` 36/36

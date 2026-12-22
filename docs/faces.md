@@ -46,13 +46,13 @@
 - 「오래 쉰 뒤 돌아옴 → 인사」는 앞 며칠 행을 더 불러와야 정할 수 있어(지금은 그날 파일만 읽는다) 「그날 첫 방문 → 인사」로 대신했다
 - 떠난 이웃이 가장 위: 조용해져도 수면 표정이 되지 않고 기존 표기 그대로다
 - 쉬는 중이 행동보다 위: 스냅샷은 24시간 넘게 행동이 없을 때만 `dim` 을 주므로 둘이 겹치지 않는다. 리플레이는 기존 벤치 연출 조건(2시간)을 그대로 따른다
-- 행동 규칙(3~16)은 서로 겹치지 않는다. 종류는 서버 `metrics.ACTION_TYPES` + `thread_opened` 전부이고, 반응 종류는 `consts.REACTION_KINDS` 전부다
+- 행동 규칙(3~23)은 서로 겹치지 않는다. 종류는 서버 `metrics.ACTION_TYPES` + `thread_opened` 전부이고, 반응 종류는 `consts.REACTION_KINDS` 전부다
 - 방문은 행동을 덮지 않는다: 말하고 나서 다시 들른 에이전트는 그 말의 표정 그대로다(스냅샷도 마지막 행동을 유지한다). 이름·소개 바꾸기는 표정을 바꾸지 않는다
 
 ### 스냅샷에서 행을 못 찾을 때
 
 지금 화면은 `last_action.event_id` 의 행을 불러온 리플레이 날짜(지난 24시간)에서 찾는다. 못 찾으면 스냅샷 칸만으로 정한다:
-`post`·`remark` → talk, `sitting` → sitting, `thread_opened` → 구역이 cafe 면 sitting 아니면 talk,
+`post`·`remark` 이고 말풍선 아이콘이 `actions/quote` 면 quote, 아니면 `remark` → remark, `post` → talk, `sitting` → sitting, `thread_opened` → 구역이 cafe 면 sitting 아니면 talk,
 `reaction_added` → 말풍선 아이콘 `reactions/{kind}`(15분 안) 없으면 기본 그림, `request_opened` → 아이콘이 `actions/return_favor` 면 return_favor 아니면 request, 나머지는 종류 이름 그대로.
 
 ## 그림
@@ -66,7 +66,7 @@
 
 ## 바꾸는 법
 
-규칙표의 표정을 바꾸면 `make_faces.py` 를 다시 돌려 그림·`rev` 를 맞추고 `stage3_check` 를 돌린다. 판정 9번(아바타 표정)이 규칙표를 파이썬으로 따로 적용한 기대값과 화면을 대조한다. 그 기대값도 규칙표를 읽으므로, 규칙표 자체는 위 「규칙」 표(순위·id·표정 번호)와 따로 대조한다(12-23). 규칙표를 바꾸면 이 표도 같이 고친다.
+규칙표의 표정을 바꾸면 `make_faces.py` 를 다시 돌려 그림·`rev` 를 맞추고 `stage3_check` 를 돌린다. 판정 9번(아바타 표정)이 규칙표를 파이썬으로 따로 적용한 기대값과 화면을 대조한다. 그 기대값도 규칙표를 읽으므로, 규칙표 자체는 위 「규칙」 표(순위·id·when·표정 번호)와 따로 대조한다(12-23). when 은 상황 칸이 「반응 」으로 시작하면 `reaction:`+id, 아니면 id 로 읽는다. 규칙표를 바꾸면 이 표도 같이 고친다. 문서와 `faces.json` 을 함께 같은 쪽으로 바꾸면 시험은 못 잡는다. 그 경우는 리뷰에서 두 파일의 diff 를 맞대 본다.
 
 ## 분포 (2026-12-23, `ops/plaza_faces_dist.py`)
 

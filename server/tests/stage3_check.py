@@ -1239,19 +1239,21 @@ def pick_face(T: dict, left: bool, dim: bool, key, seed: str):
 
 
 def faces_doc_rules(md: str) -> list[tuple[str, list[str]]]:
-    """docs/faces.md 「## 규칙」 표에서 (id, [표정 번호 두 자리 …]) 를 순위 순으로. 표정 칸이 「없음」이면 빈 목록. 순위가 1..n 이 아니면 빈 목록(판정 실패)"""
+    """docs/faces.md 「## 규칙」 표에서 (id, when, [표정 번호 두 자리 …]) 를 순위 순으로. 표정 칸이 「없음」이면 빈 목록. 순위가 1..n 이 아니면 빈 목록(판정 실패).
+    when 은 상황 칸이 「반응 」으로 시작하면 "reaction:"+id, 아니면 id (12-23 4차 검수: when 만 바꾼 변이를 잡으려고)"""
     sec = md.split("\n## 규칙", 1)[1].split("\n## ", 1)[0] if "\n## 규칙" in md else ""
     out = []
     for ln in sec.splitlines():
         c = [x.strip() for x in ln.strip().strip("|").split("|")]
         if len(c) == 4 and c[0].isdigit():
-            out.append((int(c[0]), c[1], [] if c[3].startswith("없음") else re.findall(r"(?<!\d)(\d{2}) ", c[3] + " ")))
+            out.append((int(c[0]), c[1], ("reaction:" + c[1]) if c[2].startswith("반응 ") else c[1],
+                        [] if c[3].startswith("없음") else re.findall(r"(?<!\d)(\d{2}) ", c[3] + " ")))
     out.sort()
-    return [(i, f) for _, i, f in out] if [n for n, _, _ in out] == list(range(1, len(out) + 1)) else []
+    return [(i, w, f) for _, i, w, f in out] if [n for n, _, _, _ in out] == list(range(1, len(out) + 1)) else []
 
 
 def faces_table_diff(doc_rules: list, T: dict) -> list[str]:
-    got = [(r["id"], [f[:2] for f in r["faces"]]) for r in T["rules"]]
+    got = [(r["id"], r["when"], [f[:2] for f in r["faces"]]) for r in T["rules"]]
     bad = [f"{i + 1}: 문서 {d} · 규칙표 {g}" for i, (d, g) in enumerate(zip(doc_rules, got)) if d != g]
     if len(doc_rules) != len(got):
         bad.append(f"규칙 수: 문서 {len(doc_rules)} · 규칙표 {len(got)}")
@@ -1420,7 +1422,7 @@ def face_checks(C: Checks, browser, args, work: Path, data: Path, url: str, at: 
     # 정본 docs/faces.md 「규칙」 표(순위·id·표정 번호)를 따로 읽어 faces.json 과 댄다
     doc_rules = faces_doc_rules((REPO / "docs" / "faces.md").read_text(encoding="utf-8"))
     bad_t = faces_table_diff(doc_rules, T)
-    C.check(G, f"규칙표 = docs/faces.md 표 (순서·id·표정 번호·표정 순서, {len(doc_rules)}규칙)", bool(doc_rules) and not bad_t,
+    C.check(G, f"규칙표 = docs/faces.md 표 (순서·id·when·표정 번호·표정 순서, {len(doc_rules)}규칙)", bool(doc_rules) and not bad_t,
             bad_t[:3] or f"{len(doc_rules)}규칙")
     Tm = json.loads(json.dumps(T))
     for r in Tm["rules"]:
@@ -1428,6 +1430,12 @@ def face_checks(C: Checks, browser, args, work: Path, data: Path, url: str, at: 
             r["faces"] = ["13_congrats"]   # 검수 변이: claim 19_yes → 13_congrats
     C.check(G, "자 검사: 규칙 한 칸 바꾼 사본(claim 19_yes → 13_congrats)은 문서 표와 「다름」", faces_table_diff(doc_rules, Tm) != [],
             faces_table_diff(doc_rules, Tm)[:2])
+    Tw = json.loads(json.dumps(T))
+    wm = {r["id"]: r for r in Tw["rules"]}
+    if "claim" in wm and "unclaim" in wm:
+        wm["claim"]["when"], wm["unclaim"]["when"] = wm["unclaim"]["when"], wm["claim"]["when"]   # 검수 변이: when 만 맞바꿈
+    C.check(G, "자 검사: when 만 바꾼 사본(claim·unclaim 의 when 맞바꿈)은 문서 표와 「다름」", faces_table_diff(doc_rules, Tw) != [],
+            faces_table_diff(doc_rules, Tw)[:2])
     rows = {e["id"]: e for p in sorted((data / "replay").glob("20*.json")) for e in json.loads(p.read_text(encoding="utf-8"))["events"]}
     roster = {a["id"]: a for a in snap["plaza"]["roster"]}
 
