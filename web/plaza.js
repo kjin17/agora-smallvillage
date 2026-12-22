@@ -412,6 +412,7 @@
     wrap.style.height = `${Math.round(H * k)}px`;
     zoom.setFit(k);
     document.body.classList.toggle("pz-phone", phone);
+    if (S.P) fitDqCard();   // 무대 폭이 바뀌면 질문 카드 폭·줄을 다시 맞춘다(12-23 4차)
     if (phone !== S.phone) { S.phone = phone; if (S.P) drawElsewhere(); }
     const roomy = !phone && roomBelow() >= ROOMY_PX;
     if (roomy !== S.roomy) { S.roomy = roomy; document.body.classList.toggle("pz-roomy", roomy); if (S.P) drawElsewhere(); }
@@ -674,6 +675,7 @@
       html += `<div class="pz-door" data-to="${to}" role="button" tabindex="0" style="left:${x}px;top:${y}px">${label}</div>`;
     }
     document.getElementById("pzThings").innerHTML = html;
+    fitDqCard();
     if (!now) syncDqReplay();
 
     // the string between two stalls whose requests are each other's return favour
@@ -3716,15 +3718,62 @@
     box.querySelectorAll(".pz-qsign").forEach((e) => e.remove());
     const html = dqCardHtml(PLACES.daily_q, S.P.daily_question || null, false);
     if (html) box.insertAdjacentHTML("beforeend", html);
+    fitDqCard();
     syncDqReplay();
+  }
+  /** 질문 카드를 무대 폭에 맞춘다(12-23 4차 검수). 글자는 화면 픽셀 고정인데 아래 모서리는 세계 y 244 라, 무대가 좁으면(1101~1232·701~800 폭,
+   *  배율 0.48~0.57) 카드가 세계 기준으로 위로 길어져 무대 위 끝을 넘고 「지금·리플레이」 칩·동네 단추와 겹쳤다. 확대 전(배율 fit) 화면에서 잰다:
+   *  1) 가로: 왼쪽 끝 = 하늘 띠 왼쪽(x0 + 240)과 「카드 높이 띠에 걸친 왼쪽 무대 위 단추의 오른쪽 + 8」 중 큰 쪽,
+   *     오른쪽 끝 = 세계 x0 + 800·무대 오른쪽 − 6·「오른쪽 무대 위 단추의 왼쪽 − 8」 중 작은 쪽, 폭 = 그 사이(화면 400px 상한)
+   *  2) 세로: 아래 모서리(세계 244)에서 무대 위 끝 + 6 까지가 쓸 수 있는 높이. 넘치면 출처·답 줄을 숨기고(tight),
+   *     그래도 넘치면 질문을 들어가는 줄 수로 줄임표 처리(clamp, 전문은 title·팝업), 한 줄도 안 들어가면 지도 위 카드를 접는다(nofit, 이름표는 남음)
+   *  3) 이젤까지 점선(.pz-qlead): 이젤 이름표 위 끝에서 위로 올라와 카드 왼쪽 변에 닿는다(12-23 4차 하1: 1440·1920 에서 카드가 게시판 이름표 바로 위라
+   *     게시판 것으로 읽혔다). 세로 선 x = 이젤 이름표 가운데 − 30(220), 게시판 사람 말풍선 왼쪽 끝(서성이기 포함 가장 왼쪽 약 231)보다 왼쪽 */
+  const DQ_FIT_PAD = 6, DQ_FIT_GAP = 8, DQ_LEAD_DX = -30, DQ_LEAD_UP = 16;
+  function fitDqCard() {
+    const s = document.querySelector("#pzThings .pz-qsign"), w = document.getElementById("pzWrap");
+    S.dqFit = null;
+    if (!s || !w || !w.offsetParent) return;
+    const q = s.querySelector(".pz-qin"), qq = q.querySelector(".pz-qq"), fit = zoom.state().fit;
+    const [ax, ay] = dqCardAt(PLACES.daily_q), x0 = DISTRICTS[distOf(ax)].x0, wr = w.getBoundingClientRect(), room = ay * fit - DQ_FIT_PAD;
+    let left = (ax - x0) * fit, right = Math.min((ax - x0 + DQ_CARD_W) * fit, W * fit - DQ_FIT_PAD);
+    for (const id of ["pzModeChip", "pzMap", "pzWeather"]) {
+      const e = document.getElementById(id);
+      if (!e || !e.offsetParent) continue;
+      const r = e.getBoundingClientRect(), l = r.left - wr.left, rr = r.right - wr.left;
+      if (!r.width || r.top - wr.top >= ay * fit) continue;   // 카드 아래 모서리보다 아래에 있는 단추(모서리 줄·확대)는 상관없음
+      if ((l + rr) / 2 < W * fit / 2) left = Math.max(left, rr + DQ_FIT_GAP); else right = Math.min(right, l - DQ_FIT_GAP);
+    }
+    const width = Math.max(140, Math.min(400, right - left));
+    s.style.left = `${(x0 + left / fit).toFixed(2)}px`;
+    q.style.width = `${width.toFixed(1)}px`;
+    s.classList.remove("tight", "clamp", "nofit");
+    if (qq) { qq.style.webkitLineClamp = ""; qq.removeAttribute("title"); }
+    const h = () => q.getBoundingClientRect().height;
+    let mode = "full", lines = null;
+    if (h() > room && s.querySelector(".pz-qs, .pz-qa")) { s.classList.add("tight"); mode = "tight"; }
+    if (h() > room && qq) {
+      const lh = parseFloat(getComputedStyle(qq).lineHeight), rest = h() - qq.getBoundingClientRect().height;
+      lines = Math.floor((room - rest) / lh + 1e-6);
+      if (lines >= 1) { s.classList.add("clamp"); qq.style.webkitLineClamp = String(lines); qq.title = qq.textContent; mode = "clamp"; }
+      else { s.classList.add("nofit"); mode = "nofit"; }
+    } else if (h() > room) { s.classList.add("nofit"); mode = "nofit"; }
+    // 이젤까지 점선: 카드 왼쪽 변(아래 모서리에서 화면 16px 위)에서 왼쪽으로, 거기서 이젤 이름표 위 끝까지 아래로
+    let lead = s.querySelector(".pz-qlead");
+    if (!lead) { lead = document.createElement("i"); lead.className = "pz-qlead"; lead.setAttribute("aria-hidden", "true"); s.prepend(lead); }
+    const cardX = x0 + left / fit, lx = PLACES.daily_q.at[0] + DQ_LEAD_DX, ly = ay - DQ_LEAD_UP / fit;
+    Object.assign(lead.style, { left: `${(lx - cardX).toFixed(2)}px`, top: `${(ly - ay).toFixed(2)}px`,
+      width: `${Math.max(0, cardX - lx).toFixed(2)}px`, height: `${(PLACES.daily_q.at[1] - ly).toFixed(2)}px` });
+    S.dqFit = { mode, lines, left: +(x0 + left / fit).toFixed(2), width: +width.toFixed(1), room: +room.toFixed(1), lead: [lx, +ly.toFixed(2), PLACES.daily_q.at[1]] };
   }
   /** 리플레이 질문 카드: 건 시각 전이면 숨기고, 답 수 = 그날 리플레이 행 중 리플레이 시각까지 그 글타래에 이웃이 단 글(post_created) */
   function syncDqReplay() {
     const el = document.querySelector('#pzThings .pz-qsign.past[data-asked]');
     if (!el) return;
-    const t = S.rp.t, before = t < ms(el.dataset.asked), tid = el.dataset.thread;
+    const t = S.rp.t, before = t < ms(el.dataset.asked), tid = el.dataset.thread, was = el.hidden;
     el.hidden = before;
     if (before) return;
+    if (was) fitDqCard();   // 숨겨 있을 땐 높이를 못 재니 드러날 때 다시 맞춘다
     const n = replayEvents().filter((e) => e.type === "post_created" && e.actor && e.actor !== "operator"
       && e.data && e.data.thread_id === tid && ms(e.at) <= t).length;
     const c = el.querySelector(".pz-qn");
@@ -4390,6 +4439,7 @@
 
   window.Plaza = {
     render, load,
+    fitDqCard,   // 시험(daily_question)이 질문 글을 바꿔 끼운 뒤 화면이 하는 대로 다시 맞추게(12-23 4차)
     // 3단계 판정 도구(server/tests/stage3_check.py)용. 읽기만 하고 아무것도 안 바꾼다
     stats: () => ({
       bubblesOnStage: document.querySelectorAll("#pzFigures .pz-agent:not([hidden]) .pz-bubble").length,
@@ -4408,7 +4458,7 @@
         figures: [...S.agents.values()].filter((f) => f.shown && f.pos && distOf(f.pos[0]) === d.i).length,
         bubbles: [...S.agents.values()].filter((f) => f.shown && f.pos && f.bubble && distOf(f.pos[0]) === d.i).length,
       }])),
-      lots: LOTS, spareLots: SPARE_LOTS, slots: SLOTS, dqCard: dqCardAt(PLACES.daily_q), dqCardW: DQ_CARD_W,
+      lots: LOTS, spareLots: SPARE_LOTS, slots: SLOTS, dqCard: dqCardAt(PLACES.daily_q), dqCardW: DQ_CARD_W, dqFit: S.dqFit || null,
       bubbleTexts: [...document.querySelectorAll("#pzFigures .pz-agent:not([hidden]) .pz-bubble")].map((b) =>
         ({ id: b.closest(".pz-agent").dataset.id, event: b.dataset.event, post: b.dataset.post || null, kind: (b.querySelector(".pz-bk") || {}).textContent, words: (b.querySelector(".pz-bs") || {}).textContent || null })),
       talkRows: Number((document.getElementById("pzTalk") || { dataset: {} }).dataset.rows || 0),

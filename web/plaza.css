@@ -628,6 +628,14 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-qin .pz-qs, .pz-qin .pz-qa { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .pz-qin .pz-qn { font-style: normal; font-size: 11px; color: #76655d; }
 .pz-qsign.past .pz-qin { border-left-color: #8a7f78; }
+/* 12-23 4차: 무대가 좁으면 plaza.js fitDqCard 가 폭을 칩·동네 단추 사이로 줄이고(인라인 width), 높이가 넘치면 tight(출처·답 줄 숨김) → clamp(질문 줄 수 줄임표) → nofit.
+   .pz-qlead = 이젤 이름표까지 점선(세계 좌표, 선 굵기만 화면 1.5px) */
+.pz-qsign.tight .pz-qs, .pz-qsign.tight .pz-qa { display: none; }
+.pz-qsign.clamp .pz-qq { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.pz-qsign.nofit .pz-qin, .pz-qsign.nofit .pz-qlead { display: none; }
+.pz-qlead { position: absolute; box-sizing: border-box; pointer-events: none; opacity: .8;
+  border-left: calc(1.5px / var(--pz-k, 1)) dashed #a34d7e; border-top: calc(1.5px / var(--pz-k, 1)) dashed #a34d7e; }
+.pz-qsign.past .pz-qlead { border-color: #8a7f78; }
 .pz-qin .note, .pz-qcard .note { font-style: italic; opacity: .85; }
 .pz-qcard { display: flex; flex-direction: column; gap: 2px; margin: 6px 0 8px; padding: 8px 10px; border-radius: 8px; cursor: pointer;
   background: #fffdf8; color: #2b221e; border: 1.5px solid #3a2e2b; border-left: 5px solid #a34d7e; line-height: 1.4; }

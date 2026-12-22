@@ -19,6 +19,9 @@
 - 12-23 3차: 카드를 주랑 위 하늘 띠로. 질문 전문(60자 질문 실자료·80자 서버 상한 꼴)이 1280·1440·1920 에서 3줄 안·잘림 0,
   24자 자른 꼴이면 「잘림」 자 검사, 출처·답 줄 한 줄, 카드 ↔ 무대 위 단추·이름표 겹침 0,
   서성이기 폭(가로 ±22·세로 ±7)만큼 말풍선을 부풀려도 겹침 0, 연출을 켜고 잰도 겹침 0
+- 12-23 4차: 좁은 무대(701~1100·1101~1240 열여섯 폭 × 60자·80자)에서 카드가 무대 안, 칩·동네 단추·이름표·말풍선·몸 겹침 0,
+  질문을 줄인 꼴이면 title 에 전문. 폭 맞춤을 끈 56ddc10 꼴이면 701·1101·1185 에서 「무대 밖/단추 겹침」 자 검사.
+  이젤까지 점선이 카드 왼쪽 변과 이젤 이름표 위 끝에 닿고 지나는 길에 이름표·말풍선·몸이 없음 + 점선 숨긴 자 검사
 옛 판(main fafcf83)에 대면 question 명령이 없어 실패해야 한다."""
 from __future__ import annotations
 
@@ -336,10 +339,11 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
                 thing: box(thing), label: box(lab), foot: toScr(P.prop[1], P.prop[2]), at: toScr(P.at[0], P.at[1]), width: c.getBoundingClientRect().width,
                 anchor: [parseFloat(card.style.left), parseFloat(card.style.top)], dqCard: st.dqCard, k}; })()""")
             near = lambda a, b: abs(a - b) <= 1.5
-            C.check("정의 한 곳을 따름: 그림 발끝·이름표 = places.daily_q 의 prop·at, 카드 자리 = 그 정의에서 셈한 값(dqCard)",
+            fit0 = pg.evaluate("Plaza.stats().dqFit")
+            C.check("정의 한 곳을 따름: 그림 발끝·이름표 = places.daily_q 의 prop·at, 카드 자리 = 그 정의에서 셈한 값(dqCard, 1280 에선 폭 맞춤이 안 밂)",
                     near((geo["thing"][0] + geo["thing"][2]) / 2, geo["foot"][0]) and near(geo["thing"][3], geo["foot"][1])
                     and near((geo["label"][0] + geo["label"][2]) / 2, geo["at"][0]) and near(geo["label"][1], geo["at"][1])
-                    and geo["anchor"] == geo["dqCard"], geo)
+                    and geo["anchor"] == geo["dqCard"] and bool(fit0) and fit0["mode"] == "full" and fit0["left"] == geo["dqCard"][0], [geo, fit0])
             C.check("질문 카드: 무대 안(네 변 넘침 없음), 폭 ≤ 340px, 질문 글자 화면 14px, 이름표 위(겹침 없음), 이름표는 그림 위(겹침 없음)",
                     geo["card"][0] >= geo["wrap"][0] and geo["card"][2] <= geo["wrap"][2] and geo["card"][1] >= geo["wrap"][1]
                     and geo["width"] <= 340.5 and geo["font"] == "14px" and geo["card"][3] <= geo["label"][1] + 0.5
@@ -365,7 +369,7 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
                 keep.push([bk, bk.textContent, bs, bs.textContent, made]); bk.textContent = kind; bs.textContent = words;
               }
               const r = (0, eval)('(' + js + ')')();
-              r.maxW = Math.max(0, ...[...document.querySelectorAll('#pzFigures .pz-agent:not([hidden]) .pz-bubble')].map((b) => b.offsetWidth));
+              if (r) r.maxW = Math.max(0, ...[...document.querySelectorAll('#pzFigures .pz-agent:not([hidden]) .pz-bubble')].map((b) => b.offsetWidth));
               for (const [bk, k, bs, w, made] of keep) { bk.textContent = k; if (made) bs.remove(); else bs.textContent = w; }
               return r; }"""
             KO16, EMO16 = "“" + LONG_KO[:16] + "…”", "“" + LONG_EMO[:16] + "…”"
@@ -409,8 +413,9 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
               return {same: q.textContent === want, clipped: cut(q) || cut(c), lines: lines(q), src: lines(c.querySelector('.pz-qs')),
                 ans: lines(c.querySelector('.pz-qa')), inStage: r.left >= w.left - 0.5 && r.right <= w.right + 0.5 && r.top >= w.top - 0.5 && r.bottom <= w.bottom + 0.5,
                 width: Math.round(r.width)}; }"""
+            # 글을 바꿔 끼우면 화면이 하듯 폭·줄을 다시 맞추고(Plaza.fitDqCard, 12-23 4차) 잰 뒤 되돌린다
             SETQ_JS = """([fn, text, want]) => { const q = document.querySelector('#pzThings .pz-qsign .pz-qq'), keep = q.textContent;
-              q.textContent = text; const r = (0, eval)('(' + fn + ')')(want); q.textContent = keep; return r; }"""
+              q.textContent = text; if (Plaza.fitDqCard) Plaza.fitDqCard(); const r = (0, eval)('(' + fn + ')')(want); q.textContent = keep; if (Plaza.fitDqCard) Plaza.fitDqCard(); return r; }"""
             CLIP24 = Q3[:24] + "…"   # plaza.js clip(q.question, 24) 와 같은 꼴(앞 판 437d64a 카드)
             full, full80, cut24 = {}, {}, {}
             for vw, vh in ((1280, 860), (1440, 900), (1920, 1080)):
@@ -442,7 +447,9 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
                 ui[vw] = [pg.evaluate(UI_JS), pg.evaluate(SETQ_JS, ["() => (" + UI_JS + ")()", Q80, None])]
             C.check("카드가 무대 위 단추(지금·리플레이·동네·날씨·모서리·확대)와 이름표를 안 덮음(1280·1440·1920, 60자·80자)",
                     all(not a and not b for a, b in ui.values()), ui)
-            # 서성이기 여유: 연출의 서성이기는 집 자리에서 가로 ±22·세로 ±7(세계)이다. 말풍선·몸을 그만큼 부풀려도 카드와 안 겹치는지 잰다
+            # ── 12-23 4차: 좁은 무대. 1101~1232(오른쪽 계기판 배치)·701~1100(계기판이 아래로 가는 배치)에서 카드 위가 무대 밖으로 나가고
+            # 「지금·리플레이」 칩·동네 단추와 겹쳤다(56ddc10: 1101 에서 60자 22px·80자 40px). 폭마다 무대 안·단추·이름표·말풍선·몸 겹침 0 을 잰다.
+            # 넘치면 화면이 출처·답 줄을 숨기고(tight) 그래도 넘치면 질문을 들어가는 줄 수로 줄임표(clamp, 전문은 title)로 한다
             PACE_JS = """(m) => { const c = document.querySelector('#pzThings .pz-qsign .pz-qin').getBoundingClientRect(), z = Plaza.stats().zoom, k = z.fit * z.z;
               const mx = m[0] * k, my = m[1] * k, out = []; let gap = Infinity;
               for (const a of document.querySelectorAll('#pzFigures .pz-agent:not([hidden])')) for (const e of [a.querySelector('.pz-bubble'), a.querySelector('.pz-body')]) {
@@ -450,6 +457,55 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
                 if (r.left - mx < c.right && r.right + mx > c.left) gap = Math.min(gap, r.top - my - c.bottom);
                 if (r.left - mx < c.right && r.right + mx > c.left && r.top - my < c.bottom && r.bottom + my > c.top) out.push(a.dataset.id); }
               return {over: out, gap: Math.round(gap * 10) / 10}; }"""
+            NARROW = (701, 720, 760, 800, 900, 1000, 1100, 1101, 1113, 1150, 1180, 1185, 1197, 1209, 1232, 1240)
+            NAR_JS = """([full, over, ui, pace]) => { const s = document.querySelector('#pzThings .pz-qsign'), q = s.querySelector('.pz-qq'), f = Plaza.stats().dqFit;
+              const r = (0, eval)('(' + full + ')')(q.textContent); return {inStage: r.inStage, ui: (0, eval)('(' + ui + ')')(), over: (0, eval)('(' + over + ')')().over,
+                pace: (0, eval)('(' + pace + ')')([22, 7]).over, mode: f && f.mode, lines: r.lines, title: q.title || null, shown: !!s.querySelector('.pz-qin').offsetParent}; }"""
+            narrow = {}
+            for vw in NARROW:
+                pg.set_viewport_size({"width": vw, "height": 860})
+                pg.wait_for_timeout(400)
+                narrow[vw] = [pg.evaluate(SETQ_JS, ["(w) => (" + NAR_JS + ")(w)", t, [FULL_JS, OVER_JS, UI_JS, PACE_JS]]) for t in (Q3, Q80)]
+            nar_ok = lambda r: r["shown"] and r["inStage"] and not r["ui"] and not r["over"] and not r["pace"]
+            C.check("좁은 무대(701~1100·1101~1240, 60자·80자): 카드가 무대 안, 「지금·리플레이」 칩·동네 단추·날씨·이름표·사람 말풍선·몸(서성이기 여유 포함) 겹침 0",
+                    all(nar_ok(r) for rs in narrow.values() for r in rs),
+                    {v: [(r["mode"], r["lines"], r["inStage"], r["ui"], r["over"], r["pace"]) for r in rs] for v, rs in narrow.items()})
+            C.check("좁은 무대: 질문을 줄인 꼴(clamp)이면 title 에 전문, 줄이지 않은 꼴이면 title 없음",
+                    all((r["title"] == t) if r["mode"] == "clamp" else r["title"] is None for rs in narrow.values() for r, t in zip(rs, (Q3, Q80))),
+                    {v: [r["mode"] for r in rs] for v, rs in narrow.items()})
+            # 자 검사: 폭 맞춤을 끄고 56ddc10 꼴(왼쪽 x0 + 240, 폭 min(400px, 세계 560), 출처·답 줄 보임)로 돌리면 1101·701 에서 무대 밖·칩 겹침
+            OLD_JS = """([nar]) => { const s = document.querySelector('#pzThings .pz-qsign'), q = s.querySelector('.pz-qin'), qq = s.querySelector('.pz-qq'), st = Plaza.stats();
+              const keep = [s.style.left, q.style.width, s.className, qq.style.webkitLineClamp];
+              s.style.left = st.dqCard[0] + 'px'; q.style.width = ''; s.classList.remove('tight', 'clamp', 'nofit'); qq.style.webkitLineClamp = '';
+              const r = (0, eval)('(' + nar + ')')(); s.style.left = keep[0]; q.style.width = keep[1]; s.className = keep[2]; qq.style.webkitLineClamp = keep[3]; return r; }"""
+            old = {}
+            for vw in (701, 1101, 1185):
+                pg.set_viewport_size({"width": vw, "height": 860})
+                pg.wait_for_timeout(400)
+                old[vw] = pg.evaluate(OLD_JS, ["() => (" + NAR_JS + ")([" + ", ".join(json.dumps(j) for j in (FULL_JS, OVER_JS, UI_JS, PACE_JS)) + "])"])
+            C.check("자 검사: 폭 맞춤을 끈 56ddc10 꼴이면 701·1101·1185 에서 같은 판정이 「무대 밖」 또는 「단추 겹침」",
+                    all(not r["inStage"] or r["ui"] for r in old.values()), {v: [r["inStage"], r["ui"]] for v, r in old.items()})
+            # 하1(12-23 4차): 카드가 게시판 이름표 바로 위라 게시판 것으로 읽혔다. 이젤 이름표 위 끝에서 카드 왼쪽 변까지 점선(.pz-qlead).
+            # 점선 양 끝이 카드 왼쪽 변·이젤 이름표 위 끝에 닿고, 지나는 길에 다른 이름표·사람 말풍선·몸(서성이기 여유 포함)이 없다
+            LEAD_JS = """() => { const s = document.querySelector('#pzThings .pz-qsign'), l = s && s.querySelector('.pz-qlead'); if (!l || !l.offsetParent) return null;
+              const c = s.querySelector('.pz-qin').getBoundingClientRect(), b = l.getBoundingClientRect(), z = Plaza.stats().zoom, k = z.fit * z.z, mx = 22 * k, my = 7 * k;
+              const lab = document.querySelector('#pzThings .pz-place[data-place=daily_q]').getBoundingClientRect(), t = 3;
+              const segs = [[b.left, b.top, b.left + t, b.bottom], [b.left, b.top, b.right, b.top + t]], out = [];
+              const hit = (r, a, m = [0, 0]) => r.width > 0 && r.left - m[0] < a[2] && r.right + m[0] > a[0] && r.top - m[1] < a[3] && r.bottom + m[1] > a[1];
+              for (const e of document.querySelectorAll('#pzThings .pz-zone, #pzThings .pz-place')) { if (e.dataset.place === 'daily_q') continue; if (segs.some((a) => hit(e.getBoundingClientRect(), a))) out.push(e.textContent.trim().slice(0, 8)); }
+              for (const a of document.querySelectorAll('#pzFigures .pz-agent:not([hidden])')) for (const e of [a.querySelector('.pz-bubble'), a.querySelector('.pz-body')])
+                if (e && e.offsetParent && segs.some((g) => hit(e.getBoundingClientRect(), g, [mx, my]))) out.push(a.dataset.id);
+              return {toCard: Math.abs(b.right - c.left) <= 1.5 && b.top > c.top && b.top < c.bottom, toEasel: Math.abs(b.bottom - lab.top) <= 1.5 && b.left > lab.left && b.left < lab.right, over: out}; }"""
+            lead = {}
+            for vw, vh in ((701, 860), (1101, 860), (1280, 860), (1440, 900), (1920, 1080)):
+                pg.set_viewport_size({"width": vw, "height": vh})
+                pg.wait_for_timeout(400)
+                lead[vw] = [pg.evaluate(SWAP_JS, [LEAD_JS, k_, w_]) for k_, w_ in VARIANTS[:4]]
+            C.check("이젤까지 점선: 카드 왼쪽 변 ↔ 이젤 이름표 위 끝에 닿고, 지나는 길에 다른 이름표·말풍선·몸(±22·±7) 없음(701·1101·1280·1440·1920 × 말풍선 꼴 넷)",
+                    all(r and r["toCard"] and r["toEasel"] and not r["over"] for rs in lead.values() for r in rs), lead)
+            nolead = pg.evaluate("(js) => { const l = document.querySelector('#pzThings .pz-qsign .pz-qlead'), d = l.style.display; l.style.display = 'none'; const r = (0, eval)('(' + js + ')')(); l.style.display = d; return r; }", LEAD_JS)
+            C.check("자 검사: 점선을 숨기면 같은 판정이 「점선 없음」", nolead is None, nolead)
+            # 서성이기 여유: 연출의 서성이기는 집 자리에서 가로 ±22·세로 ±7(세계)이다. 말풍선·몸을 그만큼 부풀려도 카드와 안 겹치는지 잰다
             pace = {}
             for vw, vh in ((1280, 860), (1440, 900), (1920, 1080)):
                 pg.set_viewport_size({"width": vw, "height": vh})
