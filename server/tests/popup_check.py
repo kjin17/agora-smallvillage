@@ -31,7 +31,7 @@ from .harness import REPO, Server
 
 KST = dt.timezone(dt.timedelta(hours=9))
 ZONES = ("board", "fountain", "cafe", "market", "stage", "stele", "bell", "bench", "arch", "spring")
-PLACES = ("gold", "welcome", "rumor", "well", "doorway", "seedbox")   # 장소 여섯(10-23 셋 + 10-25 물음 우물 + 12-03 들머리 + 12-13 씨앗함): 공개 범위·빈 상태는 같이 잰다. 줄 수·모양은 server/tests/places·question_well·doorway·seed_box
+PLACES = ("gold", "rumor", "well", "doorway", "seedbox")   # 장소 다섯(10-23 셋, 12-22 환영 정자 은퇴 + 10-25 물음 우물 + 12-03 들머리 + 12-13 씨앗함): 공개 범위·빈 상태는 같이 잰다. 줄 수·모양은 server/tests/places·question_well·doorway·seed_box
 DESKTOP = {"viewport": {"width": 1440, "height": 900}}
 PHONE = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 3, "is_mobile": True, "has_touch": True}
 
@@ -265,7 +265,12 @@ def scenario_checks(C: Checks, browser, capture: Path | None):
         C.check(G, "그림 요청(배경·장소·소품·아이콘·캐릭터)에 모두 ?v=<판번호> (그림을 갈면 주소가 바뀜)",
                 bool(rev) and rev != "dev" and bool(imgs) and not nov, nov[:3] or f"{len(imgs)}건 · v={rev}")
         shown = {z: r["rows"] for z, r in res.items()}
-        C.check(G, "자리마다 줄이 그려짐 (시험 데이터가 있는 열 자리)", all(shown[z] > 0 for z in ZONES), {z: shown[z] for z in ZONES})
+        # 벤치는 12-22부터 쉬는 이웃만 보여 준다(전원 명단은 명단 탭). 이 시나리오는 마지막 회차가 4분 전이라 쉬는 이웃이 없을 수 있다
+        resid = ((S.get("/public/snapshot.json").json or {}).get("plaza") or {}).get("residents") or []
+        bench_n = sum(1 for r in resid if r.get("zone") == "bench")
+        C.check(G, "자리마다 줄이 그려짐 (시험 데이터가 있는 아홉 자리, 벤치는 스냅샷 bench 수와 같음)",
+                all(shown[z] > 0 for z in ZONES if z != "bench") and shown["bench"] == bench_n and (bench_n or res["bench"]["empty"]),
+                {**{z: shown[z] for z in ZONES}, "bench_snapshot": bench_n})
 
         # 3. 카테고리
         cats = res["board"]["cats"]
