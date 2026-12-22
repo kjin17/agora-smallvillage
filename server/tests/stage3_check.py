@@ -1404,18 +1404,26 @@ def synth_day(date: str, roster: list[dict], req_id: str) -> dict:
             "counts": {"bubbles": 0, "bubble_rows": 0}}
 
 
-def synth_snapshot(snap: dict) -> dict:
-    """스냅샷 쪽 대체 경로(원장 행을 못 찾을 때): 거주자마다 last_action 종류를 바꾸고 event_id 는 없는 값으로."""
+# 스냅샷 대체 경로에서 대는 (종류, 구역, 말풍선 아이콘). 거주자보다 많으면 판을 여러 벌 만들어 모두 한 번씩 대 본다
+SNAP_KINDS = [("remark", "fountain", None), ("sitting", "cafe", None), ("thread_opened", "cafe", None), ("thread_opened", "board", None),
+              ("reaction_added", "fountain", "reactions/rebut"), ("reaction_added", "fountain", None),
+              ("request_opened", "market", "actions/return_favor"), ("request_opened", "market", None),
+              ("request_claimed", "market", None), ("mystery_kind", "market", None), (None, "bench", None),
+              ("remark", "fountain", "actions/quote"), ("post", "fountain", None)]
+SNAP_PLAIN = {("mystery_kind", "market", None), ("reaction_added", "fountain", None)}   # 기본 그림이어야 하는 것
+
+
+def synth_snapshot(snap: dict, offset: int = 0) -> tuple[dict, int]:
+    """스냅샷 쪽 대체 경로(원장 행을 못 찾을 때): 거주자마다 last_action 종류를 바꾸고 event_id 는 없는 값으로.
+    거주자 i 는 SNAP_KINDS[(offset + i) % len]. 돌려주는 둘째 값 = 기본 그림이어야 하는 사람 수."""
     s = json.loads(json.dumps(snap))
-    kinds = [("remark", "fountain", None), ("sitting", "cafe", None), ("thread_opened", "cafe", None), ("thread_opened", "board", None),
-             ("reaction_added", "fountain", "reactions/rebut"), ("reaction_added", "fountain", None),
-             ("request_opened", "market", "actions/return_favor"), ("request_opened", "market", None),
-             ("request_claimed", "market", None), ("mystery_kind", "market", None), (None, "bench", None)]
+    plain = 0
     for i, r in enumerate(s["plaza"]["residents"]):
-        kind, zone, icon = kinds[i % len(kinds)]
+        kind, zone, icon = SNAP_KINDS[(offset + i) % len(SNAP_KINDS)]
+        plain += (kind, zone, icon) in SNAP_PLAIN
         r.update(zone=zone, dim=kind is None, bubble={"icon": icon, "event_id": f"ev_nope{i}"} if icon else None,
                  last_action={"kind": kind, "at": s["generated"], "event_id": f"ev_nope{i}"} if kind else None)
-    return s
+    return s, plain
 
 
 def face_checks(C: Checks, browser, args, work: Path, data: Path, url: str, at: dt.datetime, snap: dict, errs: list):
@@ -1497,17 +1505,26 @@ def face_checks(C: Checks, browser, args, work: Path, data: Path, url: str, at: 
             f"틀림 {len(face_diff(expect_now(T2, snap, rows), got))}명")
 
     # 원장 행을 못 찾을 때(스냅샷 칸만): 종류·말풍선 아이콘·구역으로. 모르는 종류·아이콘 없는 반응은 기본 그림
-    s2 = synth_snapshot(snap)
-    site2 = plaza_site(work / "site_faces_snap", data, s2)
-    url2, srv2 = serve(site2)
-    got2, meta2 = faces_now(browser, url2, at, errs)
-    srv2.shutdown()
-    want2 = expect_now(T, s2, {})
-    bad2 = face_diff(want2, got2)
-    plain = sorted(a[-4:] for a, v in want2.items() if v[1] is None)
-    C.check(G, "스냅샷 칸만으로(행 없음): 종류·아이콘·구역 → 표정, 모르는 종류(mystery_kind)·아이콘 없는 반응 → 기본 그림",
-            not bad2 and meta2["loaded"] and len(plain) == 2,
-            f"{len(got2)}명 · 틀림 {bad2[:3] or 0} · 기본 그림 {len(plain)}명")
+    n_res = len(snap["plaza"]["residents"])
+    offs = list(range(0, len(SNAP_KINDS), max(n_res, 1)))   # 거주자가 SNAP_KINDS 보다 적으면 판을 여러 벌로
+    bad2, plain_bad, total2, loaded2, covered = [], [], 0, True, set()
+    for k, off in enumerate(offs):
+        s2, want_plain = synth_snapshot(snap, off)
+        covered |= {(off + i) % len(SNAP_KINDS) for i in range(n_res)}
+        site2 = plaza_site(work / f"site_faces_snap{k}", data, s2)
+        url2, srv2 = serve(site2)
+        got2, meta2 = faces_now(browser, url2, at, errs)
+        srv2.shutdown()
+        want2 = expect_now(T, s2, {})
+        bad2 += [f"벌{k} {x}" for x in face_diff(want2, got2)]
+        plain = sum(1 for v in want2.values() if v[1] is None)
+        if plain != want_plain:
+            plain_bad.append((off, plain, want_plain))
+        total2 += len(got2)
+        loaded2 = loaded2 and bool(meta2["loaded"])
+    C.check(G, "스냅샷 칸만으로(행 없음): 종류·아이콘·구역 → 표정(인용 아이콘 → quote, post → talk 포함), 모르는 종류(mystery_kind)·아이콘 없는 반응 → 기본 그림",
+            not bad2 and loaded2 and not plain_bad and len(covered) == len(SNAP_KINDS),
+            f"{len(offs)}벌 {total2}명 · 댄 종류 {len(covered)}/{len(SNAP_KINDS)} · 틀림 {bad2[:3] or 0} · 기본 그림 어긋남 {plain_bad or 0}")
 
     # 리플레이: 지어낸 하루로 모든 규칙·모르는 종류·떠난 이웃, 그리고 시험 데이터 날마다 몇 시각
     synth_date = "2026-09-20"
@@ -2141,19 +2158,24 @@ def length_checks(C: Checks, page, url: str, work: Path, data: Path, snap: dict)
         ctx.close()
         return st
 
+    # 「칸 없음」 그림도 칸을 지운 사본으로 찍는다. stage3_data 로 새로 뽑은 자료엔 서버가 낸 length 칸이 들어 있어
+    # (12-23 검수: 녹화 자료 docs/stage3/data 에만 칸이 없다) 시험 자료 그대로(url)를 쓰면 띠가 그려져 두 판정이 늘 실패했다
     sites = {}
-    for key, val in (("len", LEN_FIXED), ("lennull", None)):
+    for key, val in (("lennone", ...), ("len", LEN_FIXED), ("lennull", None)):
         s2 = json.loads(json.dumps(snap))
-        s2["plaza"]["dashboard"]["length"] = val
+        if val is ...:
+            s2["plaza"]["dashboard"].pop("length", None)
+        else:
+            s2["plaza"]["dashboard"]["length"] = val
         sites[key] = serve(plaza_site(work / f"site_plaza_{key}", data, s2))
-    base = watch(url, "det_len_none.png")
+    base = watch(sites["lennone"][0], "det_len_none.png")
     a = watch(sites["len"][0], "det_len_a.png")
     watch(sites["len"][0], "det_len_b.png")
     n = watch(sites["lennull"][0], "det_len_null.png")
     ok_ab, why_ab = same_pixels(shots / "det_len_a.png", shots / "det_len_b.png")
     ok_d, why_d = same_pixels(shots / "det_len_none.png", shots / "det_len_a.png")
     ok_n, why_n = same_pixels(shots / "det_len_none.png", shots / "det_len_null.png")
-    C.check("글 길이", "칸 없는 스냅샷(녹화 자료)이면 띠를 안 그림", not base["has"], str(base.get("has")))
+    C.check("글 길이", "칸 없는 스냅샷(옛 스냅샷·녹화 자료, 칸을 지운 사본)이면 띠를 안 그림", not base["has"], str(base.get("has")))
     C.check("글 길이", "고정 값 스냅샷은 두 번 찍어도 같은 그림 (연출 끔)", ok_ab, why_ab)
     C.check("글 길이", "자 검사: 띠를 그린 그림은 칸 없는 그림과 「다름」", a["has"] and not ok_d, why_d)
     C.check("글 길이", "칸이 null(서버 계산 실패)이면 띠 없음 = 칸 없는 그림", not n["has"] and ok_n, why_n)
