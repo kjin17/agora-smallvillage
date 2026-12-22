@@ -16,7 +16,7 @@
  3b. 경계 동률: 80% 를 채운 뒤 같은 수인 쌍도 함께 (자 검사: 동률 규칙을 뺀 기대값은 다름)
  9. 폰 390×844: 큰 화면 가로 넘침 0, 이웃 고르기 단추(높이 44 이상) = 보이는 이웃 수, 누르면 포커스
  9b. 기준 글: 기본 보기에 강한 선 기준(80%·3회·5~30쌍)이 글로 적힘
- 9c. 새 이웃 한 명(1회 주고받음)이 늘어도 기존 점의 원 위 각도 이동 ≤ 한 자리(360°/이웃 수) — 무리 순서가 통째로 바뀌지 않음
+ 9c. 새 이웃 한 명(1회 주고받음, id 첫 글자 0~f × 조용한 상대 4명 = 64가지)이 늘어도 기존 점의 원 위 각도 이동 ≤ 한 자리(360°/이웃 수)
 10. 많은 이웃(60명·지어낸 선 결정적 생성): 그리기 시간 상한, 라벨 겹침 0, 결정성
 11. 페이지 오류 0
 자 검사(검사기가 실패를 낼 수 있음을 보인다): 문턱을 없앤(100%·1회) 기대값은 화면과 「다름」, 라벨을 겹치게 옮긴 사본은 「겹침」.
@@ -24,6 +24,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
 import math
 import random
@@ -319,35 +320,62 @@ def run(data: Path, work: Path) -> Checks:
                     and pg.get_attribute(f'#pzSocio [data-pick="{hub}"]', "aria-pressed") == "true")
             ctx.close()
 
-            # 9c. 새 이웃 한 명
+            # 9c. 새 이웃 한 명 — id 가 어디에 놓이든(첫 글자 0~f) × 상대 4명(가장 조용한 이웃들) = 64가지를 다 훑는다
             K = "새 이웃"
-            plus = json.loads(json.dumps(snap))
-            Gp = plus["plaza"]["sociogram"]
-            quiet = min((n for n in Gp["nodes"] if not hidden(n)), key=lambda n: (n["in"] + n["out"], n["id"]))
-            Gp["nodes"].append({"id": "ag_zz_newcomer01", "nickname": "새이웃", "character": "cat", "operator": False, "status": "active", "in": 1, "out": 1})
-            Gp["edges"] += [{"from": "ag_zz_newcomer01", "to": quiet["id"], "weight": 1, "types": {"reply": 1}, "dim": False, "first_at": snap["generated"], "last_at": snap["generated"]},
-                            {"from": quiet["id"], "to": "ag_zz_newcomer01", "weight": 1, "types": {"reply": 1}, "dim": False, "first_at": snap["generated"], "last_at": snap["generated"]}]
-            quiet["in"] += 1
-            quiet["out"] += 1
-            site3 = plaza_site(work / "site_plus", data, plus)
-            url3, srv3 = serve(site3)
+            base_s = json.loads(json.dumps(snap))
+            for i, r in enumerate(base_s["plaza"]["roster"]):   # 옛 녹화 자료엔 joined_at 이 없다: 명단 순서로 채운다(지금 서버는 늘 싣는다)
+                r.setdefault("joined_at", None)
+                if not r["joined_at"]:
+                    r["joined_at"] = (dt.datetime(2026, 9, 1) + dt.timedelta(hours=i)).isoformat() + "+09:00"
+            quiet4 = sorted((n for n in base_s["plaza"]["sociogram"]["nodes"] if not hidden(n)), key=lambda n: (n["in"] + n["out"], n["id"]))[:4]
+
+            def with_newcomer(nid, partner):
+                v = json.loads(json.dumps(base_s))
+                Gp = v["plaza"]["sociogram"]
+                Gp["nodes"].append({"id": nid, "nickname": "새이웃", "character": "cat", "operator": False, "status": "active", "in": 1, "out": 1})
+                Gp["edges"] += [{"from": nid, "to": partner, "weight": 1, "types": {"reply": 1}, "dim": False, "first_at": snap["generated"], "last_at": snap["generated"]},
+                                {"from": partner, "to": nid, "weight": 1, "types": {"reply": 1}, "dim": False, "first_at": snap["generated"], "last_at": snap["generated"]}]
+                for n in Gp["nodes"]:
+                    if n["id"] == partner:
+                        n["in"] += 1
+                        n["out"] += 1
+                v["plaza"]["roster"].append({"id": nid, "nickname": "새이웃", "character": "cat", "operator": False, "status": "active",
+                                             "joined_at": snap["generated"], "last_visit_at": snap["generated"]})
+                return v
+
             POS = "() => Object.fromEntries([...document.querySelectorAll('#pzSocio .pz-socio-n')].map((g) => { const c = g.querySelector('.pz-socio-dot'); return [g.dataset.node, [Number(c.getAttribute('cx')), Number(c.getAttribute('cy'))]]; }))"
-            moved = []
-            for dev in (None, PHONE):
-                got = []
-                for u in (url, url3):
-                    ctx, pg = open_page(browser, u, errs, dev)
+            SIZE = "[document.querySelector('#pzSocio svg').getAttribute('width'), document.querySelector('#pzSocio svg').getAttribute('height')].map(Number)"
+            ang = lambda q, w, h: math.degrees(math.atan2(q[1] - h / 2, q[0] - w / 2))
+            for dev, cases in ((None, [(f"ag_{c}0000newcomer", q["id"]) for c in "0123456789abcdef" for q in quiet4]),
+                               (PHONE, [("ag_00000newcomer", quiet4[0]["id"]), ("ag_f0000newcomer", quiet4[-1]["id"])])):
+                cur = {"snap": base_s}
+                ctx = browser.new_context(**(dev or DESKTOP), reduced_motion="reduce")
+                ctx.add_init_script("try { localStorage.setItem('pz-intro-seen-v2', 'test'); } catch (e) {}")
+                ctx.route("**/public/snapshot.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(cur["snap"], ensure_ascii=False)))
+                pg = ctx.new_page()
+                pg.on("pageerror", lambda e: errs.append(str(e)))
+
+                def shot():
+                    pg.goto(f"{url}/?view=watch&mode=now&motion=0")
+                    pg.wait_for_function("() => document.querySelector('#pzDash [data-socio-card]')", timeout=30000)
                     open_big(pg)
-                    got.append((pg.evaluate(POS), pg.evaluate("[document.querySelector('#pzSocio svg').getAttribute('width'), document.querySelector('#pzSocio svg').getAttribute('height')].map(Number)")))
-                    ctx.close()
-                (a0, (w0, h0)), (a1, (w1, h1)) = got
-                ang = lambda q, w, h: math.degrees(math.atan2(q[1] - h / 2, q[0] - w / 2))
-                d = max(abs((ang(a0[k], w0, h0) - ang(a1[k], w1, h1) + 180) % 360 - 180) for k in a0)
-                px = max(math.dist(a0[k], a1[k]) for k in a0)
-                slot = 360 / len(a1)
-                moved.append(f"{int(w0)}폭 각도 최대 {d:.1f}° (한 자리 {slot:.1f}°) · 최대 {px:.0f}px")
-                C.check(K, f"{int(w0)} 폭: 1회 주고받은 새 이웃이 와도 기존 점 각도 이동 ≤ 한 자리", d <= slot + 0.5 and set(a0) <= set(a1), moved[-1])
-            srv3.shutdown()
+                    return pg.evaluate(POS), pg.evaluate(SIZE)
+
+                a0, (w0, h0) = shot()
+                worst = (0, "", 0)
+                for nid, partner in cases:
+                    cur["snap"] = with_newcomer(nid, partner)
+                    a1, (w1, h1) = shot()
+                    d = max(abs((ang(a0[k], w0, h0) - ang(a1[k], w1, h1) + 180) % 360 - 180) for k in a0)
+                    px = max(math.dist(a0[k], a1[k]) for k in a0)
+                    if d > worst[0]:
+                        worst = (d, nid, px)
+                    if not set(a0) <= set(a1):
+                        worst = (999, nid, px)
+                ctx.close()
+                slot = 360 / (len(a0) + 1)
+                C.check(K, f"{int(w0)} 폭 · 새 이웃 {len(cases)}가지(id 첫 글자 0~f × 조용한 상대): 기존 점 각도 이동 최대 ≤ 한 자리({slot:.1f}°)",
+                        worst[0] <= slot + 0.5, f"최대 {worst[0]:.1f}° · {worst[2]:.0f}px ({worst[1]})")
 
             # 10. 많은 이웃
             K = "많은 이웃"

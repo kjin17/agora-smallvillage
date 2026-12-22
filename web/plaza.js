@@ -1799,11 +1799,15 @@
     return { set: out, share: tot ? acc / tot : 0, total: tot };
   }
 
-  /** 원 위 순서: 무거운 쌍부터 서로 다른 두 사슬의 끝점끼리 잇는다(탐욕 사슬). 결정적 */
+  /** 원 위 순서: 무거운 쌍부터 서로 다른 두 사슬의 끝점끼리 잇는다(탐욕 사슬). 결정적. pairs 는 무거운 순(socPairs) */
   function socOrder(nodes, pairs) {
     const chainOf = new Map(), deg = new Map();
     for (const n of nodes) { chainOf.set(n.id, [n.id]); deg.set(n.id, 0); }
-    for (const p of pairs) {
+    // 잇는 차례: 강한 쌍(SOC_MIN_W 회 이상)은 무거운 순, 약한 쌍은 그 뒤에 먼저 생긴 순(first_at). 1회짜리 새 이웃의 쌍이
+    // 옛 약한 쌍보다 먼저 끝자리를 차지해 사슬이 다시 짜이는 일을 막는다(12-22 재검수: 녹화 자료 179°)
+    const strong = pairs.filter((p) => p.w >= SOC_MIN_W);
+    const weak = pairs.filter((p) => p.w < SOC_MIN_W).sort((x, y) => socCmp(x.first || "~", y.first || "~") || y.w - x.w || socCmp(x.a, y.a) || socCmp(x.b, y.b));
+    for (const p of strong.concat(weak)) {
       if (!chainOf.has(p.a) || !chainOf.has(p.b)) continue;
       if (deg.get(p.a) > 1 || deg.get(p.b) > 1) continue;
       let A = chainOf.get(p.a), B = chainOf.get(p.b);
@@ -1814,13 +1818,18 @@
       for (const id of C) chainOf.set(id, C);
       deg.set(p.a, deg.get(p.a) + 1); deg.set(p.b, deg.get(p.b) + 1);
     }
-    // 사슬끼리는 안의 가장 작은 id 순(무게 순으로 두면 1회짜리 새 이웃 하나에도 조용한 사슬들의 순서가 통째로 바뀌어 점이 튀었다, 12-22 실측 231px).
-    // 사슬 안 방향도 고정: 첫 점의 id 가 끝 점보다 크면 뒤집는다
+    // 사슬끼리는 「가장 먼저 온 이웃」 순: 명단 joined_at(없으면 아주 뒤), 같으면 id. 새 이웃은 늘 가장 늦게 왔으니 기존 사슬의 기준이 안 바뀐다.
+    // (무게 순은 1회짜리 새 이웃 하나에도 조용한 사슬들이 통째로 자리를 바꿔 231px 튀었고, 가장 작은 id 순은 새 이웃 id 가 작으면 같은 일이 났다 — 12-22 재검수)
+    // 사슬 방향: 가장 먼저 온 이웃이 두 번째로 먼저 온 이웃보다 앞에. 새 이웃이 사슬 끝에 붙어도 이 둘의 앞뒤는 그대로라 뒤집히지 않는다
+    // (「앞 절반」 규칙은 끝에 하나 붙으면 가운데가 밀려 사슬이 통째로 뒤집혔다 — 녹화 자료 179°)
+    const jo = new Map(roster().map((r) => [r.id, r.joined_at || ""]));
+    const key = (id) => (jo.get(id) || "~") + "\u0000" + id;
     const chains = [...new Set(chainOf.values())].map((c) => {
-      const d = c.length > 1 && c[0] > c[c.length - 1] ? c.slice().reverse() : c;
-      return { c: d, min: c.reduce((m, id) => (id < m ? id : m)) };
+      const ks = c.map(key).slice().sort(socCmp);
+      const i1 = c.findIndex((id) => key(id) === ks[0]), i2 = c.length > 1 ? c.findIndex((id) => key(id) === ks[1]) : i1;
+      return { c: i1 > i2 ? c.slice().reverse() : c, k: ks[0] };
     });
-    chains.sort((x, y) => socCmp(x.min, y.min));
+    chains.sort((x, y) => socCmp(x.k, y.k));
     return chains.flatMap((x) => x.c);
   }
 
@@ -1915,7 +1924,7 @@
       pick.setAttribute("aria-label", "이웃 고르기");
       for (const n of nodesAll) {
         if (!vis.has(n.id)) continue;
-        const b = node("button", "pz-socio-pick", n.nickname || nick(n.id));
+        const b = node("button", "pz-socio-pick", (n.nickname || nick(n.id)) + (n.status === "left" ? " (떠남)" : n.operator ? " (운영)" : ""));
         b.type = "button"; b.dataset.pick = n.id;
         b.setAttribute("aria-pressed", SOC.focus === n.id ? "true" : "false");
         pick.append(b);
@@ -1949,8 +1958,8 @@
 
   function socSvg(order, byId, edges, W) {
     const fam = getComputedStyle(document.getElementById("pzSocioBody")).fontFamily || "sans-serif";
-    // 폰 폭은 라벨 줄 간격을 넓혀 이름 누르는 자리를 키운다(겹치지 않게 쌓는 높이 = 누르는 높이)
-    const n = order.length, FS = W < 420 ? 11.5 : 12.5, LH = W < 600 ? FS + 11 : FS + 3;
+    // 폰(화면 700px 이하, 바텀시트·이웃 고르기 단추와 같은 기준)은 라벨 줄 간격을 넓혀 이름 누르는 자리를 키운다(겹치지 않게 쌓는 높이 = 누르는 높이)
+    const n = order.length, FS = W < 420 ? 11.5 : 12.5, LH = window.matchMedia && matchMedia("(max-width: 700px)").matches ? FS + 11 : FS + 3;
     const lab = order.map((id) => {
       const nd = byId.get(id) || {};
       return clip(nd.nickname || nick(id), W < 420 ? SOC_NAME - 2 : SOC_NAME) + (nd.status === "left" ? " (떠남)" : nd.operator ? " (운영)" : "");   // 색만으로 가르지 않게
@@ -2088,7 +2097,8 @@
     SOC.focus = id && SOC.focus !== id ? id : null;
     drawSocio();
     const g = SOC.focus && document.querySelector(`#pzSocio [data-node="${CSS.escape(SOC.focus)}"]`);
-    socSay(g ? `${g.dataset.nick} 선택 · 주고받은 이웃 ${document.querySelectorAll("#pzSocio .pz-socio-list li").length}` : "선택 풀림");
+    const nd = SOC.focus && ((S.P && S.P.sociogram && S.P.sociogram.nodes) || []).find((x) => x.id === SOC.focus);
+    socSay(g ? `${(nd && nd.nickname) || nick(SOC.focus)} 선택 · 주고받은 이웃 ${document.querySelectorAll("#pzSocio .pz-socio-list li").length}` : "선택 풀림");
   }
   function onSocioClick(e) {
     if (e.target.id === "pzSocio") return closeSocio();
