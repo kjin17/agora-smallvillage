@@ -528,14 +528,14 @@ def district_checks(C: Checks, browser, url, at, snap, want_now, errs):
     W = pg.evaluate(WORLD_BOXES_JS)
     hits = lot_hits(W["items"], W["lots"])
     probe = lot_hits(W["items"], dict(W["lots"], E1=[EAST + 835, 640, 150, 80]))
-    probe_w = lot_hits(W["items"], dict(W["lots"], W1=[WEST + 590, 600, 150, 80]))
+    probe_w = lot_hits(W["items"], dict(W["lots"], W1탐침=[WEST + 590, 600, 150, 80]))   # 12-23 W1 이 진짜 빈 땅이 되어 탐침 이름을 따로 둔다
     st = pg.evaluate("Plaza.stats()")
     home = {"W": (WEST, 0), "C": (0, EAST), "E": (EAST, EAST + 1376)}
     lot_in = all(home[k[0]][0] < v[0] < home[k[0]][1] for k, v in W["lots"].items())
-    C.check(G, "남은 빈 땅 두 곳(W2 시장 거리·C1 중앙 — C1 은 12-22 환영 정자 은퇴로 돌아옴, W1·E1 은 10-23 장소, E2 는 10-25 물음 우물)이 이름대로의 동네 안에 있고 소품·장소·이름표·문 팻말·선 자리가 안 겹침",
-            sorted(W["lots"]) == ["C1", "W2"] and not hits and lot_in,
+    C.check(G, "남은 빈 땅 세 곳(W1·W2 시장 거리·C1 중앙 — W1 은 12-23 골드 장부가 노점 줄 다섯째 칸으로 옮겨 돌아옴, C1 은 12-22 환영 정자 은퇴로 돌아옴, E1 은 10-23 장소, E2 는 10-25 물음 우물)이 이름대로의 동네 안에 있고 소품·장소·이름표·문 팻말·선 자리가 안 겹침",
+            sorted(W["lots"]) == ["C1", "W1", "W2"] and not hits and lot_in,
             f"빈 땅 {list(W['lots'])} · 잰 상자 {len(W['items'])} · 겹침 {hits[:3] or 0} · 동네 안 {lot_in}")
-    C.check(G, "자 검사: 빈 땅 하나를 카페 앞(E1)·노점 앞(W1)에 두면 「겹침」", bool(probe) and bool(probe_w), ", ".join((probe + probe_w)[:4]))
+    C.check(G, "자 검사: 빈 땅 하나를 카페 앞(E1)·노점 앞(W1탐침)에 두면 「겹침」", bool(probe) and bool(probe_w), ", ".join((probe + probe_w)[:4]))
     # 2. 구역은 동네별로: 입구·노점은 서쪽, 세 구역은 동쪽, 말풍선 합 = 스냅샷 (다른 동네 말풍선도 원장 행)
     east_want = sum(1 for r in P["residents"] if r["bubble"] and (r.get("zone") or "fountain") in M1_MOVED)
     west_want = sum(1 for r in P["residents"] if r["bubble"] and (r.get("zone") or "fountain") in M2_MOVED)
@@ -982,9 +982,10 @@ def talk_checks(C: Checks, browser, label, device, url, at, pub: Path, snap: dic
 # 지도 M1: 카페·벤치·거울샘은 동쪽 동네(세계 x 1376~). 그 자리는 카메라를 그 동네로 옮겨 잰다(틀 밖은 elementFromPoint 에 안 잡힌다)
 # 지도 M2: 입구(우편함)·노점은 서쪽 동네(세계 x -1376~0)
 EAST = 1376
-FRONT_SPOTS = [("분수", 690, 606), ("벤치", EAST + 1120, 646), ("벤치2", EAST + 1250, 742), ("카페", EAST + 835, 674),
+# 12-23 시설 배치: 게시판 (555,452)→(500,440), 벤치2 (E+1250,748)→(E+1210,722) — 발끝 6px 위 자리도 따라 옮김
+FRONT_SPOTS = [("분수", 690, 606), ("벤치", EAST + 1120, 646), ("벤치2", EAST + 1210, 716), ("카페", EAST + 835, 674),
                ("카페 앞자리(실제 슬롯)", EAST + 832, 620),
-               ("게시판", 555, 446), ("노점", WEST + 430, 539), ("노점4", WEST + 910, 539), ("우편함", WEST + 312, 514), ("무대", 1195, 554),
+               ("게시판", 500, 434), ("노점", WEST + 430, 539), ("노점4", WEST + 910, 539), ("우편함", WEST + 312, 514), ("무대", 1195, 554),
                ("거울샘", EAST + 430, 606)]
 FRONT_JS = """([id, spots, old]) => {
   const add = (css, sid) => { const s = document.createElement('style'); s.id = sid; s.textContent = css; document.head.append(s); };
@@ -1804,8 +1805,10 @@ M2_MOVED = ("arch", "market")   # 지도 M2: 중앙 → 서쪽 시장 거리
 # 앞 판과 대기 전에 양쪽에서 띠를 숨겨(display none, 앞 판엔 없음) 자리를 맞춘다. 「답할 차례」 띠(.pz-owe)가 달린 사람은
 # 이름표 아래가 바뀌어 그 사람 상자를 가리고, 끈(#pzLinks .oweline)은 원래 가리던 #pzLinks path 에 든다
 HIDE_NEW_JS = "() => { const t = document.getElementById('pzTicker'); if (t) t.style.display = 'none'; }"
-MOTION_MASK_ZONES = ()
-MOTION_MASK_WORLD = []
+# 12-23 시설 크기·배치(motion-and-map.md 3.14): 중앙 게시판(크기·자리)·종 자리·비석(자리)·분수 자리, 동쪽 거울샘·카페·벤치(크기·이름표·자리)가 바뀌어
+# 그 구역의 소품·이름표·사람을 양쪽에서 가린다. 비석 아래 「소유주 확인 안 함」 쪽지(x 962→940)는 구역 표시가 없어 세계 상자로 가린다
+MOTION_MASK_ZONES = ("board", "bell", "stele", "fountain", "spring", "cafe", "bench")
+MOTION_MASK_WORLD = [[860, 470, 1040, 504]]
 M1_MASK_JS = """([ids, zones, world]) => {
   const w = document.getElementById('pzWrap').getBoundingClientRect(), out = [];
   const add = (r) => { const l = Math.max(r.left, w.left), t = Math.max(r.top, w.top), rr = Math.min(r.right, w.right), b = Math.min(r.bottom, w.bottom);

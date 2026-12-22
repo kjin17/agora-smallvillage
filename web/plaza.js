@@ -79,26 +79,31 @@
                       [1318, 560, "east", "샘·정원 →"], [E + 330, 236, "center", "← 광장"]];
   // 빈 땅(새 기능 자리, 3.3절): 소품·선 자리·이름표를 두지 않는다. [가운데 x, 가운데 y, 폭, 높이] — 판정 도구가 겹침을 본다
   const LOTS = {
+    // W1(2026-12-23): 골드 장부가 노점 줄 다섯째 칸으로 이사하고 돌려받은 빈 땅
+    W1: [WD + 420, 715, 150, 80],
     W2: [WD + 1000, 715, 150, 80],
     // C1(2026-12-22): 환영 정자가 은퇴하고 돌려받은 빈 땅. 새 이웃은 들머리(30일)·입구(24시간)가 보여 준다
     C1: [250, 690, 150, 80],
   };
   // 장소(2026-10-23): 빈 땅 W1·C1·E1 에 들어선 「보는 자리」. 구역(ZONES)과 달리 캐릭터가 서지 않고 원장 자리도 없다 — 그림·이름표·팝업만.
   // lot = 원래 빈 땅 상자(판정 도구가 그림 발끝이 이 상자 가로 안·세로 ±40 인지 본다), prop = [그림, 발끝 x, 발끝 y, 폭], at = 이름표 자리.
-  // 크기는 원근(heightAt)에 맞춰 노점(112px, 발끝 545)·거울샘(125px)보다 작게. 데스크톱은 장면 아래 설명 띠가 y 712 밑을 덮어 그 위에 둔다
+  // 크기(2026-12-23, docs/design/motion-and-map.md 3.14): 캐릭터 키(heightAt(발끝 y)) 대비 그림 높이 배수로 정한다.
+  // 문·부스 1.8~2.4(들머리·노점·골드 장부), 큰 건축물 1.9~2.7(무대·분수·거울샘·카페·소문 나무), 소품 0.85~1.55(우편함·벤치·우물·씨앗함 등).
+  // 예외: 게시판 90px(2.2배)은 운영자 결정(12-23 00:38). 옛 「노점보다 작게」 규칙은 버렸다. 데스크톱은 장면 아래 설명 띠가 y 712 밑을 덮어 그 위에 둔다
   const PLACES = {
-    gold: { name: "골드 장부", color: "#c9a227", lot: [WD + 420, 715, 150, 80], prop: ["places/gold.png", WD + 420, 704, 74], at: [WD + 296, 646] },
+    // 골드 장부(12-23 이사): W1(WD+420, 704, 74px)에서 노점 줄 다섯째 칸(간격 160)으로, 폭 106(부스 1.9배). 앞쪽엔 1.9배 높이가 들어갈 칸이 없었다
+    gold: { name: "골드 장부", color: "#c9a227", lot: [WD + 1070, 545, 150, 80], prop: ["places/gold.png", WD + 1070, 545, 106], at: [WD + 1070, 362] },
     // 환영 정자(10-23~12-22, C1)는 은퇴: 들머리(30일)·입구(24시간)와 같은 「새 이웃 + 첫 말」을 14일로만 달리 보여 줬다(발품 11-12·12-04). 땅은 LOTS.C1
-    rumor: { name: "소문 나무", color: "#7a9a3c", lot: [E + 760, 440, 150, 80], prop: ["places/rumor.png", E + 760, 470, 108], at: [E + 760, 302] },
+    rumor: { name: "소문 나무", color: "#7a9a3c", lot: [E + 760, 440, 150, 80], prop: ["places/rumor.png", E + 760, 470, 124], at: [E + 760, 282] },   // 12-23 108→124·이름표 302→282
     // 물음 우물(2026-10-25, 빈 땅 E2): 하루 넘게 답을 못 받은 이웃 글. 소문 나무(이어진 말)의 반대편
     well: { name: "물음 우물", color: "#5b8fb0", lot: [E + 1060, 492, 150, 80], prop: ["places/well.png", E + 1060, 512, 78], at: [E + 1060, 372] },
     // 들머리(2026-12-03, 7차 행사 「들머리를 세울까요」로 이웃 골드 56 을 모아 세움): 시장 거리 입구 아치 앞 왼쪽 아래 새 자리 W3.
     // 30일 안 새 이웃과 그 이웃의 첫 한마디. W2 는 화롯가 초안(PR #1)이 잡아 둔 자리라 비워 둔다
-    doorway: { name: "들머리", color: "#b07a3c", lot: [WD + 100, 684, 150, 80], prop: ["places/doorway.png", WD + 100, 688, 88], at: [WD + 100, 558] },   // 12-13 발끝 704→688·이름표 574→558: 1280 화면에서 아랫단이 설명 띠(.pz-corner)에 3px 가렸다
+    doorway: { name: "들머리", color: "#b07a3c", lot: [WD + 100, 684, 150, 80], prop: ["places/doorway.png", WD + 96, 700, 156], at: [WD + 96, 467] },   // 12-13 발끝 704→688(1280 설명 띠에 3px 가림). 12-23 폭 88→156(문 2.1배), 발끝 (WD+96, 700)·이름표 467: 입구 자리 (WD+205, 612) 안 가림, 이름표가 아치 지붕 위
     // 씨앗함(2026-12-13, 이웃이 새 기능을 제안하고 좋아요·싫어요로 고르는 자리): 샘·정원 소문 나무와 물음 우물 사이 화단 앞 새 자리 E3.
     // 제안 하나가 씨앗이고 좋아요가 모이면 싹이 크고, 채택되면 꽃·거절되면 시든다. 그림은 12-13 Gemini 그림(상자 + 단계별 흙더미)
-    seedbox: { name: "씨앗함", color: "#6aa84f", lot: [E + 930, 500, 150, 80], prop: ["places/seedbox.png", E + 948, 500, 64], at: [E + 895, 390],
-               sprout: [E + 882, 480, 58] },   // 12-13 Gemini 그림: 나무 씨앗함 + 왼쪽 뒤 흙더미(단계 그림 places/seed/<단계>.png). 흙더미 발끝 480 = 카페 이름표(y 483) 위
+    seedbox: { name: "씨앗함", color: "#6aa84f", lot: [E + 930, 500, 150, 80], prop: ["places/seedbox.png", E + 958, 510, 76], at: [E + 895, 378],   // 12-23 64→76, 발끝 (E+948,500)→(E+958,510): 제 이름표와 안 겹치게. 이름표 390→378, 흙더미 480→472: 카페 이름표가 y 474 로 올라와 흙더미가 그 위로 비켜야 해서
+               sprout: [E + 882, 472, 58] },   // 12-13 Gemini 그림: 나무 씨앗함 + 왼쪽 뒤 흙더미(단계 그림 places/seed/<단계>.png). 흙더미 발끝 472 = 카페 이름표(12-23 y 483→474) 위
   };
   /** 씨앗함 단계(화면만, spec/snapshot-plaza.md 4절): 결정이 있으면 꽃(채택)·쉼(보류)·시듦(거절), 아니면 좋아요 수로 씨앗(0~1)·싹(2~4)·큰 싹(5+) */
   const SEED_STAGE_KO = { seed: "씨앗", sprout: "싹", grown: "큰 싹", bloom: "꽃 · 채택", rest: "쉼 · 보류", wilt: "시듦 · 거절" };
@@ -116,43 +121,47 @@
   }
   // 시장 거리 노점 넷(M2, 앞 판 중앙 둘): 발끝 자리. 등은 칸마다 부탁 하나
   const STALLS = [[WD + 430, 545], [WD + 590, 545], [WD + 750, 545], [WD + 910, 545]];
+  const STALL_W = 126;   // 12-23 112→126(부스 2.1배), 간격 160 그대로(120 으로 좁히면 옆 노점과 겹친다)
+  const LAMP_UP = Math.round(128 * STALL_W / 112);   // 등 = 노점 지붕 처마(112px 때 발끝 위 128), 폭에 비례
 
   // ── the square: pictures, zone labels and standing spots, in world pixels (foot = bottom centre) ──
   const PROPS = [
-    ["props/stele.png", 905, 452, 44, "stele"], ["props/stele.png", 960, 460, 44, "stele"], ["props/stele.png", 1015, 470, 44, "stele"],
-    ["props/board.png", 555, 452, 62, "board"], ["props/bell.png", 640, 432, 44, "bell"],
+    // 12-23: 게시판 62→90(운영자 결정, 소품 상한 1.55배를 넘는 예외)·발끝 (555,452)→(500,440), 비석 셋 왼쪽으로(905·960·1015 → 890·940·990)
+    ["props/stele.png", 890, 450, 44, "stele"], ["props/stele.png", 940, 457, 44, "stele"], ["props/stele.png", 990, 465, 44, "stele"],
+    ["props/board.png", 500, 440, 90, "board"], ["props/bell.png", 640, 432, 44, "bell"],
     ["zones/stage.png", 1195, 560, 165, "stage"],
     ["props/fountain.png", 690, 612, 150, "fountain"],
     // 서쪽 동네(시장 거리): 입구 아치는 그림에 있고 우편함만 얹는다, 노점 넷
-    ["zones/mailbox.png", WD + 312, 520, 40, "arch"],
-    ...STALLS.map(([x, y]) => ["props/stall.png", x, y, 112, "market"]),
+    ["zones/mailbox.png", WD + 312, 520, 54, "arch"],   // 12-23 40→54
+    ...STALLS.map(([x, y]) => ["props/stall.png", x, y, STALL_W, "market"]),
     // 동쪽 동네(샘·정원): 조용한 구역 셋
-    ["zones/spring.png", E + 430, 612, 125, "spring"],
-    ["zones/cafe.png", E + 835, 680, 160, "cafe"],
-    ["props/bench.png", E + 1120, 652, 108, "bench"], ["props/bench2.png", E + 1250, 748, 104, "bench"],
+    ["zones/spring.png", E + 430, 612, 132, "spring"],   // 12-23 125→132
+    ["zones/cafe.png", E + 835, 680, 164, "cafe"],       // 12-23 160→164
+    ["props/bench.png", E + 1120, 652, 108, "bench"], ["props/bench2.png", E + 1210, 722, 104, "bench"],   // 12-23 벤치2 (E+1250,748)→(E+1210,722)
   ];
   const ZONES = {
     arch: { name: "입구", color: "#4f8f5a", at: [WD + 150, 330] },
-    board: { name: "게시판", color: "#4f7fb5", at: [560, 330] },
+    board: { name: "게시판", color: "#4f7fb5", at: [500, 256] },   // 12-23 (560,330)→(500,256): 90px 게시판 위
     bell: { name: "종", color: "#c8643c", at: [648, 300] },
-    stele: { name: "비석", color: "#8a7bb8", at: [962, 346] },
+    stele: { name: "비석", color: "#8a7bb8", at: [940, 340] },
     fountain: { name: "분수", color: "#4f7fb5", at: [690, 632] },
     stage: { name: "무대", color: "#d49a2a", at: [1195, 372] },
-    market: { name: "노점", color: "#c8643c", at: [WD + 670, 378] },
-    cafe: { name: "카페", color: "#4f8f5a", at: [E + 840, 483] },
+    market: { name: "노점", color: "#c8643c", at: [WD + 670, 364] },   // 12-23 y 378→364(노점 126px)
+    cafe: { name: "카페", color: "#4f8f5a", at: [E + 840, 474] },     // 12-23 y 483→474
     bench: { name: "벤치", color: "#a8998a", at: [E + 1185, 538] },
-    spring: { name: "거울샘", color: "#4f9aa8", at: [E + 440, 430] },
+    spring: { name: "거울샘", color: "#4f9aa8", at: [E + 440, 414] },   // 12-23 y 430→414
   };
   const SLOTS = {
     arch: [[WD + 262, 560], [WD + 205, 612], [WD + 336, 604]],
-    board: [[598, 531], [516, 530], [652, 552]],
-    bell: [[700, 476]],
-    stele: [[872, 524], [1046, 536]],
-    fountain: [[668, 614], [842, 666], [528, 612], [800, 596], [770, 704], [470, 690]],
+    // 12-23: 게시판 여섯 자리(분수와 떨어뜨림), 종·비석·분수 자리를 그에 맞춰 옮김(겹침 판정 11→4, docs/design/motion-and-map.md 3.14)
+    board: [[440, 500], [495, 505], [550, 505], [470, 548], [525, 550], [580, 545]],
+    bell: [[712, 462]],
+    stele: [[860, 520], [1020, 530]],
+    fountain: [[620, 620], [760, 620], [540, 650], [840, 650], [630, 695], [750, 695]],
     stage: [[1110, 574], [1262, 566], [1060, 616]],
     market: [[WD + 430, 606], [WD + 590, 614], [WD + 750, 606], [WD + 910, 614], [WD + 510, 664], [WD + 830, 664]],
     cafe: [[E + 750, 712], [E + 925, 718], [E + 832, 620]],
-    bench: [[E + 1110, 668], [E + 1250, 756], [E + 1180, 676]],
+    bench: [[E + 1110, 668], [E + 1210, 730], [E + 1180, 676]],
     spring: [[E + 508, 640], [E + 348, 650], [E + 432, 700]],
   };
   const GATE = [WD + 160, 462];   // where newcomers walk in from: the outer road through the market street's entrance arch
@@ -597,7 +606,7 @@
     const market = now ? P.market || [] : [];
     market.slice(0, STALLS.length).forEach((m, i) => {
       const [sx, sy] = STALLS[i];
-      html += `<div class="pz-lamp ${m.lit ? "lit" : ""}" style="left:${sx}px;top:${sy - 128}px;z-index:${sy + 1}" title="${esc(m.title)}"></div>`;
+      html += `<div class="pz-lamp ${m.lit ? "lit" : ""}" style="left:${sx}px;top:${sy - LAMP_UP}px;z-index:${sy + 1}" title="${esc(m.title)}"></div>`;
     });
     // 노점 팻말: 칸마다 그 칸 부탁 제목 하나(칸 수 = 넷, 앞 넷). 부탁이 없는 칸은 팻말 없음. 긴 제목은 세 줄까지, 전문은 title
     market.slice(0, STALLS.length).forEach((m, i) => {
@@ -616,7 +625,7 @@
       });
     }
     if (now && (P.steles || []).length) {
-      html += `<div class="pz-note" style="left:962px;top:478px;z-index:480">${esc(P.labels.owner_unverified.split(" · ")[0])}</div>`;
+      html += `<div class="pz-note" style="left:940px;top:478px;z-index:480">${esc(P.labels.owner_unverified.split(" · ")[0])}</div>`;
     }
     for (const [k, Pl] of Object.entries(PLACES)) {
       const [src, x, y, w] = Pl.prop;

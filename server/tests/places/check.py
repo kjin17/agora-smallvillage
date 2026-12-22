@@ -141,7 +141,7 @@ def screen_checks(C: Checks, browser, S, R, snap, capture: Path | None):
     pl = st.get("places") or {}
     foot = {k: v for k, v in pl.items() if not (v["lot"][0] - v["lot"][2] / 2 <= v["prop"][1] <= v["lot"][0] + v["lot"][2] / 2
                                                  and abs(v["prop"][2] - v["lot"][1]) <= v["lot"][3] / 2 + 40)}
-    C.check("그림 발끝이 원래 빈 땅 자리 (W1·C1·E1·E2·W3·E3 상자 가로 안, 세로 ±40)", len(pl) == len(ALL_PLACES) and not foot,
+    C.check("그림 발끝이 제 자리 상자 안 (골드 장부 = 12-23 노점 줄 다섯째 칸, 나머지 E1·E2·W3·E3. 상자 가로 안, 세로 ±40)", len(pl) == len(ALL_PLACES) and not foot,
             {k: v["prop"][1:] for k, v in pl.items()})
     out = {}
     for d in ("west", "center", "east"):
