@@ -2408,6 +2408,12 @@ def compare_image(shots: Path, out: Path):
     return out
 
 
+def _cell(v, top=None) -> str:
+    """보고서 표 칸: 판정 detail 은 문자열만이 아니다(목록·사전도 온다 — 12-23 「몸짓 · 자 검사」가 목록이라 --report 가 AttributeError 로 죽었다)"""
+    s = (v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)).replace("|", "/").replace("\n", " ")
+    return s[:top] if top else s
+
+
 def report(C: Checks, path: Path, meta: dict):
     lines = ["# 3단계 렌더러 판정 결과 (독립 렌더러)", "",
              f"`python3 -m server.tests.stage3_check` 가 {meta['at']} 에 헤드리스 {meta['engines']} 로 잰 결과다. "
@@ -2415,7 +2421,7 @@ def report(C: Checks, path: Path, meta: dict):
              + (f", 원본 렌더러 기준 커밋 `{meta['base']}`" if meta.get("base") else "") + ".", "",
              f"판정 {sum(r['ok'] for r in C.rows)}/{len(C.rows)} 통과.", "", "| 조건 | 판정 | 결과 | 값 |", "|---|---|---|---|"]
     for r in C.rows:
-        lines.append(f"| {r['group']} | {r['name']} | {'통과' if r['ok'] else '**실패**'} | {r['detail'].replace('|', '/')} |")
+        lines.append(f"| {r['group']} | {r['name']} | {'통과' if r['ok'] else '**실패**'} | {_cell(r['detail'])} |")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 

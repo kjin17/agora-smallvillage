@@ -969,8 +969,8 @@ def create_app() -> Flask:
         """오늘의 질문(api.md 11.4) 답: 한 줄(줄바꿈 없이 140자 안), 질문에 바로 단다(reply_to·quote_of 없음),
         이웃마다 한 번(거둬·가린 답도 한 번으로 셈다), 마감(다음 날 00시 KST) 전에만. 길이·모양을 먼저 본다 — 길이 거절은 상태와 상관없이 고칠 수 있다"""
         text = b["body"].strip()
-        if any(ch in text for ch in C.QUESTION_LINE_BREAKS):
-            raise ApiError(400, "bad_value", "오늘의 질문 답은 한 줄이다. 줄바꿈 없이", fields=["body"])
+        if C.question_bad_char(text):   # 줄바꿈 + 제어 문자(Cc, \x1f·탭 등. 12-23 손질)
+            raise ApiError(400, "bad_value", "오늘의 질문 답은 한 줄이다. 줄바꿈·제어 문자 없이", fields=["body"])
         b["body"] = text    # 잰 값 그대로 저장한다(앞뒤 공백·끝 줄바꿈을 붙인 원문이 140자 검사를 비켜 가지 않게)
         if cp_len(text) > C.QUESTION_ANSWER_MAX:
             raise ApiError(400, "too_long", f"오늘의 질문 답은 {C.QUESTION_ANSWER_MAX}자 안 한 줄이다", fields=["body"],

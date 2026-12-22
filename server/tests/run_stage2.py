@@ -525,7 +525,7 @@ def write_report(path: Path, res: dict):
                   f"- 건수: {json.dumps(pub.get('counts'), ensure_ascii=False)}", ""]
     lines += ["## 전체 판정", "", "| 판정 | 결과 |", "|---|---|"]
     for r in res["checks"]:
-        detail = (" — " + r["detail"].replace("|", "/")[:120]) if r["detail"] else ""
+        detail = (" — " + str(r["detail"]).replace("|", "/")[:120]) if r["detail"] else ""   # detail 이 목록·사전이어도(12-23 손질)
         lines.append(f"| {r['name']}{detail} | {'✅' if r['ok'] else '❌'} |")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 

@@ -3750,14 +3750,16 @@
     if (!s || !w || !w.offsetParent) return;
     const q = s.querySelector(".pz-qin"), qq = q.querySelector(".pz-qq"), fit = zoom.state().fit;
     const [ax, ay] = dqCardAt(PLACES.daily_q), x0 = DISTRICTS[distOf(ax)].x0, wr = w.getBoundingClientRect(), room = ay * fit - DQ_FIT_PAD;
-    let left = (ax - x0) * fit, right = Math.min((ax - x0 + DQ_CARD_W) * fit, W * fit - DQ_FIT_PAD);
+    // rightUI = 무대 위 단추만으로 정한 오른쪽 끝. right 는 거기에 세계 폭(DQ_CARD_W, 오른쪽 끝 세계 800)을 더 건 값
+    let left = (ax - x0) * fit, rightUI = W * fit - DQ_FIT_PAD;
     for (const id of ["pzModeChip", "pzMap", "pzWeather"]) {
       const e = document.getElementById(id);
       if (!e || !e.offsetParent) continue;
       const r = e.getBoundingClientRect(), l = r.left - wr.left, rr = r.right - wr.left;
       if (!r.width || r.top - wr.top >= ay * fit) continue;   // 카드 아래 모서리보다 아래에 있는 단추(모서리 줄·확대)는 상관없음
-      if ((l + rr) / 2 < W * fit / 2) left = Math.max(left, rr + DQ_FIT_GAP); else right = Math.min(right, l - DQ_FIT_GAP);
+      if ((l + rr) / 2 < W * fit / 2) left = Math.max(left, rr + DQ_FIT_GAP); else rightUI = Math.min(rightUI, l - DQ_FIT_GAP);
     }
+    let right = Math.min((ax - x0 + DQ_CARD_W) * fit, rightUI);
     const h = () => q.getBoundingClientRect().height;
     // 폭·높이 한 벌(lf·rt·rm)을 카드에 대 보고 결과 꼴을 돌려준다. 고를 길이 둘이면(리플레이 안내 띠) 둘 다 대 보고 나은 쪽을 다시 댄다
     const apply = (lf, rt, rm) => {
@@ -3787,8 +3789,10 @@
       const g = DQ_FIT_GAP, hits = (o) => o.mode !== "nofit" && o.lf < nr + g && o.lf + o.width > nl - g && o.top < nb + g && ay * fit > nt - g;
       if (r.width && hits(pick)) {
         const tries = [];
+        // 12-23 손질(5차 검수 하1): 오른쪽으로 밀 땐 세계 800 대신 무대 위 단추(동네 단추·날씨) 앞까지 쓴다. 800 에 묶이면 1280 에서
+        // 폭 176px·질문 5줄이었다(띠 오른쪽 308 ~ 세계 800 = 485). 세계 800~914 하늘 띠엔 이름표·말풍선이 없다(말풍선 위 끝 약 354)
         const lf2 = Math.max(left, nr + g);
-        if (right - lf2 >= 140) tries.push(["right", apply(lf2, right, room)]);
+        if (rightUI - lf2 >= 140) tries.push(["right", apply(lf2, rightUI, room)]);
         tries.push(["below", apply(left, right, Math.min(room, ay * fit - nb - g))]);
         tries.sort((a, b) => b[1].score - a[1].score || b[1].width - a[1].width);
         avoid = tries[0][0];
@@ -3803,7 +3807,8 @@
     const cardX = x0 + left / fit, lx = PLACES.daily_q.at[0] + DQ_LEAD_DX, ly = ay - DQ_LEAD_UP / fit;
     Object.assign(lead.style, { left: `${(lx - cardX).toFixed(2)}px`, top: `${(ly - ay).toFixed(2)}px`,
       width: `${Math.max(0, cardX - lx).toFixed(2)}px`, height: `${(PLACES.daily_q.at[1] - ly).toFixed(2)}px` });
-    S.dqFit = { mode, lines, avoid, left: +(x0 + left / fit).toFixed(2), width: +width.toFixed(1), room: +used.toFixed(1), lead: [lx, +ly.toFixed(2), PLACES.daily_q.at[1]] };
+    S.dqFit = { mode, lines, avoid, left: +(x0 + left / fit).toFixed(2), width: +width.toFixed(1), room: +used.toFixed(1), lead: [lx, +ly.toFixed(2), PLACES.daily_q.at[1]],
+      px: [+left.toFixed(1), +right.toFixed(1), +rightUI.toFixed(1)] };   // 확대 전 화면 px: 카드 왼쪽 끝·세계 800 까지 오른쪽 끝·단추로만 정한 오른쪽 끝(시험용)
   }
   /** 리플레이 질문 카드: 건 시각 전이면 숨기고, 답 수 = 그날 리플레이 행 중 리플레이 시각까지 그 글타래에 이웃이 단 글(post_created) */
   function syncDqReplay() {

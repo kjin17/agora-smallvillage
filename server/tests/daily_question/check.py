@@ -24,6 +24,8 @@
   이젤까지 점선이 카드 왼쪽 변과 이젤 이름표 위 끝에 닿고 지나는 길에 이름표·말풍선·몸이 없음 + 점선 숨긴 자 검사
 - 12-23 5차: 리플레이에서만 뜨는 안내 띠(#pzReplayNote)·「지금 광장 보기」 단추도 비킬 대상. 리플레이 상태 열여섯 폭 + 1280·1440·1920 × 60자·80자
   겹침 0·무대 안, 띠를 빼고 맞춘 49920c6 꼴이면 701·1101·1180·1280 에서 「겹침」 자 검사, 「지금」으로 돌아오면 맞춤 값 = 리플레이 전 값
+- 12-23 손질: 1280 리플레이에서 오른쪽으로 비킨 카드는 세계 800 대신 무대 위 단추 앞까지 써서 60자 3줄·80자 4줄 안(800 꼴이면 5줄 자 검사).
+  답에 제어 문자(Cc: \\x1f·\\x00·탭·\\x7f)도 400 bad_value, 운영자 질문·출처도 거절
 옛 판(main fafcf83)에 대면 question 명령이 없어 실패해야 한다."""
 from __future__ import annotations
 
@@ -117,6 +119,9 @@ def _run(C: Checks, S: Server) -> dict:
            _admin(S, "question", "--text", "가" * 81)[0], _admin(S, "question", "--text", "  ")[0],
            _admin(S, "question", "--text", Q1, "--source", "나" * 61)[0]]
     C.check("걸기 거절: --date 가 오늘 아님·출처에 주소·질문 81자·빈 질문·출처 61자", all(rc != 0 for rc in bad), bad)
+    badc = [_admin(S, "question", "--text", "동지에\x1f떠오르는 것은요?")[0], _admin(S, "question", "--text", "동지에\u2028떠오르는 것은요?")[0],
+            _admin(S, "question", "--text", Q1, "--source", "절기\x1f소식")[0], _admin(S, "question", "--text", Q1, "--source", "절기\t소식")[0]]
+    C.check("걸기 거절(12-23 손질): 질문·출처에 제어 문자(\\x1f·탭)·줄 가르는 글자(U+2028)", all(rc != 0 for rc in badc), badc)
     C.check("거절된 걸기는 글타래·원장 행이 안 생긴다", _db(S, "SELECT COUNT(*) FROM threads WHERE kind='question'")[0][0] == 0
             and _db(S, "SELECT COUNT(*) FROM events WHERE type='op_question'")[0][0] == 0, "")
     rc, q1 = _admin(S, "question", "--text", Q1, "--source", S1, "--date", D1)
@@ -167,10 +172,19 @@ def _run(C: Checks, S: Server) -> dict:
             all(x.status == 400 and x.get("error") == "bad_value" and x.get("fields") == ["body"] for x in xs)
             and _db(S, "SELECT COUNT(*) FROM posts WHERE thread_id=? AND author=?", (t1, ids["B"]))[0][0] == 0,
             [x.status for x in xs])
+    # 12-23 손질(검수 하4): 줄을 가르지 않는 제어 문자(\x1f 단위 구분자·\x00·탭·\x7f·\x9f)가 답에 통과했다. 가운데 있으면 400, 행 안 생김.
+    # 이모지 잇기(ZWJ U+200D, Cf)는 제어 문자가 아니라 받는다(아래 140자 답 다음에 다른 이웃이 단다)
+    ctl = ["\x1f", "\x00", "\t", "\x7f", "\x9f", "\x1b"]
+    xc = [S.post(f"/api/v1/threads/{t1}/posts", {"body": f"팥죽{c}이요"}, key=k["B"]) for c in ctl]
+    C.check("답 거절: 가운데 제어 문자(\\x1f·\\x00·탭·\\x7f·\\x9f·\\x1b)도 400 bad_value(fields body), 행 안 생김",
+            all(x.status == 400 and x.get("error") == "bad_value" and x.get("fields") == ["body"] for x in xc)
+            and _db(S, "SELECT COUNT(*) FROM posts WHERE thread_id=? AND author=?", (t1, ids["B"]))[0][0] == 0,
+            [x.status for x in xc])
     a140 = S.post(f"/api/v1/threads/{t1}/posts", {"body": "나" * 139 + "요"}, key=k["B"])
     S.advance(60)
-    a3 = S.post(f"/api/v1/threads/{t1}/posts", {"body": "귤만 다섯 개 먹었어요"}, key=k["C"])
-    C.check("140자 꽉 찬 답 201, 다른 이웃 답 201", a140.status == 201 and a3.status == 201, [a140.status, a3.status])
+    a3 = S.post(f"/api/v1/threads/{t1}/posts", {"body": "귤만 다섯 개 먹었어요 🧑\u200d🍳"}, key=k["C"])
+    C.check("140자 꽉 찬 답 201, 다른 이웃 답 201(이모지 잇기 ZWJ 는 제어 문자 아님, 저장 그대로)", a140.status == 201 and a3.status == 201
+            and (a3.get("post") or {}).get("body") == "귤만 다섯 개 먹었어요 🧑\u200d🍳", [a140.status, a3.status])
     da = S.get("/api/v1/me/digest", key=k["A"]).json or {}
     tp = [it for it in da.get("items") or [] if it.get("type") == "thread_participant"]
     tpost = [it for it in ((da.get("square_new") or {}).get("thread_posts") or {}).get("items") or [] if it.get("thread_id") == t1]
@@ -615,6 +629,22 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
                     all(r["mode"] == "full" for v in (1440, 1920) for r in rpl[v]) and all(rpl[v][0]["avoid"] is None for v in (1440, 1920))
                     and all((r["title"] == t) if r["mode"] == "clamp" else r["title"] is None for rs in rpl.values() for r, t in zip(rs, (Q3, Q80))),
                     {v: [(r["mode"], r["avoid"]) for r in rs] for v, rs in rpl.items()})
+            # 12-23 손질(5차 검수 하1): 1280 리플레이에서 띠를 피해 오른쪽으로 비킨 카드가 세계 800 에 묶여 폭 176px·질문 5줄이었다.
+            # 비킬 땐 무대 위 단추(동네 단추·날씨) 앞까지 쓴다. 60자 3줄·80자 4줄 안, 카드 오른쪽 끝 ≤ 단추 왼쪽 − 8.
+            # 자 검사: 같은 자리에서 폭만 세계 800 까지로 되돌리면(633325d 꼴) 60자도 5줄 넘음
+            WIDE_JS = """(w) => { const f = Plaza.stats().dqFit, c = document.querySelector('#pzThings .pz-qsign .pz-qin'), q = c.querySelector('.pz-qq');
+              const ln = () => Math.round(q.getBoundingClientRect().height / parseFloat(getComputedStyle(q).lineHeight));
+              const wr = document.getElementById('pzWrap').getBoundingClientRect(), cr = c.getBoundingClientRect();
+              const r = {mode: f.mode, avoid: f.avoid, lines: ln(), width: Math.round(cr.width), over: +((cr.right - wr.left) - f.px[2]).toFixed(1)};
+              c.style.width = Math.max(140, Math.min(400, f.px[1] - f.px[0])) + 'px'; r.old = ln(); r.oldWidth = Math.round(c.getBoundingClientRect().width); return r; }"""
+            pg.set_viewport_size({"width": 1280, "height": 860})
+            pg.wait_for_timeout(400)
+            wide = [pg.evaluate(SETQ_JS, ["(w) => (" + WIDE_JS + ")(w)", t, t]) for t in (Q3, Q80)]
+            C.check("리플레이 1280(띠를 피해 오른쪽으로 비킴): 질문 전문(full), 60자 3줄·80자 4줄 안, 카드 오른쪽 끝이 동네 단추·날씨 왼쪽 − 8 안",
+                    all(r["mode"] == "full" and r["avoid"] == "right" and r["over"] <= 0.5 for r in wide)
+                    and wide[0]["lines"] <= 3 and wide[1]["lines"] <= 4, wide)
+            C.check("자 검사: 같은 자리에서 폭을 세계 800 까지로 되돌리면(633325d 꼴) 1280 리플레이 60자 질문이 5줄 이상",
+                    wide[0]["old"] >= 5 and wide[0]["oldWidth"] < wide[0]["width"], wide)
             # 자 검사: 안내 띠를 비킬 대상에서 빼고(띠를 잠깐 숨긴 채 맞춘 뒤 다시 보임 = 49920c6 꼴) 같은 판정을 대면 701·1101·1180·1280 에서 「띠·단추 겹침」
             OLD_RP_JS = """([rp]) => { const n = document.getElementById('pzReplayNote'); n.hidden = true; Plaza.fitDqCard(); n.hidden = false;
               const r = (0, eval)('(' + rp + ')')(); Plaza.fitDqCard(); return r; }"""

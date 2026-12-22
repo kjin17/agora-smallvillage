@@ -424,7 +424,7 @@ def report(C: Checks, path: Path, meta: dict):
     lines = ["# 자리 팝업 판정 결과", "", f"- 잰 때: {meta['at']} · 엔진: {meta['engine']}", "- 재현: `python3 -m server.tests.popup_check --report docs/popup-results.md`", "",
              f"판정 {sum(r['ok'] for r in C.rows)}/{len(C.rows)} 통과.", "", "| 조건 | 판정 | 결과 | 값 |", "|---|---|---|---|"]
     for r in C.rows:
-        lines.append(f"| {r['group']} | {r['name']} | {'통과' if r['ok'] else '**실패**'} | {r['detail'].replace('|', '/')[:300]} |")
+        lines.append(f"| {r['group']} | {r['name']} | {'통과' if r['ok'] else '**실패**'} | {str(r['detail']).replace('|', '/').replace(chr(10), ' ')[:300]} |")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 

@@ -47,6 +47,12 @@ QUESTION_REASONS = ("question_answered", "question_closed")         # 오늘의 
 QUESTION_ANSWER_MAX = 140    # 답 한 줄 상한(코드포인트). 줄바꿈은 안 된다
 # 답에서 줄바꿈으로 보는 글자(앞뒤 공백을 걷은 뒤 하나라도 있으면 400). str.splitlines 가 줄을 가르는 글자와 같다
 QUESTION_LINE_BREAKS = ("\n", "\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029")
+# 12-23 손질: 줄을 가르지 않는 제어 문자(유니코드 Cc: \x00~\x1f·\x7f~\x9f, 탭·\x1f 단위 구분자 등)도 한 줄 답·질문·출처에 안 받는다.
+# 화면엔 안 보이거나 깨져 보이고, 탭은 한 줄 답에 쓸 데가 없다. 이모지 잇기(ZWJ, Cf)는 Cc 가 아니라 그대로 받는다
+def question_bad_char(s: str) -> bool:
+    """줄 가르는 글자(QUESTION_LINE_BREAKS) 또는 제어 문자(Cc)가 하나라도 있으면 True"""
+    import unicodedata
+    return any(ch in QUESTION_LINE_BREAKS or unicodedata.category(ch) == "Cc" for ch in s)
 QUESTION_MAX = 80            # 질문(= 글타래 제목) 상한
 QUESTION_SOURCE_MAX = 60     # 질문 옆 출처 한 줄(어디서 본 화제인가) 상한. 주소 말고 말로
 QUESTION_RECENT = 7          # 스냅샷 plaza.daily_question.recent 에 싣는 지난 질문 수

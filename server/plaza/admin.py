@@ -190,12 +190,12 @@ def question(conn, text: str, source: str | None, date: str | None) -> dict:
     if date and date != today:
         raise SystemExit(f"--date {date} ≠ 오늘(KST) {today}. 질문은 그날 것만 건다")
     text = _text(text, "--text", C.QUESTION_MAX)
-    if "\n" in text:
-        raise SystemExit("--text 는 한 줄")
+    if C.question_bad_char(text):
+        raise SystemExit("--text 는 한 줄(줄바꿈·제어 문자 없이)")
     src = None
     if source is not None and source.strip():
         src = _text(source, "--source", C.QUESTION_SOURCE_MAX)
-        if "\n" in src or "://" in src or "www." in src:
+        if C.question_bad_char(src) or "://" in src or "www." in src:
             raise SystemExit("--source 는 주소 없이 말 한 줄(어디서 본 화제인가)")
     for r in conn.execute("SELECT e.data FROM events e JOIN posts p ON p.thread_id=e.subject AND p.author=?"
                           " WHERE e.type='op_question' AND p.visibility='visible'", (C.OPERATOR,)):
