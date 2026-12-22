@@ -1781,7 +1781,7 @@ def plaza_checks(C: Checks, browser, args, work: Path, extra=(), capture=None):
     length_checks(C, page, url, work, data, snap)
 
     before = plaza_site(work / "site_motion_before", data)
-    for f in ("plaza.js", "plaza.css"):
+    for f in ("plaza.js", "plaza.css", "faces.json"):   # faces.json 도 앞 판 것(12-23: 옛 plaza.js 가 새 규칙표를 읽으면 표정이 섞인다)
         (before / "web" / f).write_text(before_web(args.motion_before, f), encoding="utf-8")
     url_mb, srv_mb = serve(before)
     moved_ids = [r["id"] for r in P["residents"] if (r.get("zone") or "fountain") in MOTION_MASK_ZONES]
@@ -1844,8 +1844,10 @@ M2_MOVED = ("arch", "market")   # 지도 M2: 중앙 → 서쪽 시장 거리
 HIDE_NEW_JS = "() => { const t = document.getElementById('pzTicker'); if (t) t.style.display = 'none'; }"
 # 12-23 시설 크기·배치(motion-and-map.md 3.14): 중앙 게시판(크기·자리)·종 자리·비석(자리)·분수 자리, 동쪽 거울샘·카페·벤치(크기·이름표·자리)가 바뀌어
 # 그 구역의 소품·이름표·사람을 양쪽에서 가린다. 비석 아래 「소유주 확인 안 함」 쪽지(x 962→940)는 구역 표시가 없어 세계 상자로 가린다
-MOTION_MASK_ZONES = ("board", "bell", "stele", "fountain", "spring", "cafe", "bench")
-MOTION_MASK_WORLD = [[860, 470, 1040, 504]]
+# 12-23 앞 판을 736415d 로 올리며 구역·세계 상자 가림을 비웠다(배치는 앞 판에 이미 들었다). 대신 앞 판과 새 판의 몸 그림(.pz-body) src 가
+# 다른 사람(= 표정 규칙이 바꾼 사람)의 몸 그림 상자만 양쪽에서 가린다(motion_checks). 말풍선·이름·자리는 그대로 잰다
+MOTION_MASK_ZONES = ()
+MOTION_MASK_WORLD = []
 M1_MASK_JS = """([ids, zones, world]) => {
   const w = document.getElementById('pzWrap').getBoundingClientRect(), out = [];
   const add = (r) => { const l = Math.max(r.left, w.left), t = Math.max(r.top, w.top), rr = Math.min(r.right, w.right), b = Math.min(r.bottom, w.bottom);
@@ -1862,9 +1864,14 @@ M1_MASK_JS = """([ids, zones, world]) => {
   document.querySelectorAll('#pzMap, #pzThings .pz-door, #pzModeChip, #pzWeather, #pzCorner, #pzZoom').forEach(deep);
   out.push([Math.floor(w.right + scrollX) - 2, Math.floor(w.top + scrollY), Math.ceil(w.right + scrollX) + 1, Math.ceil(w.bottom + scrollY)]);
   out.push([Math.floor(w.left + scrollX) - 1, Math.floor(w.top + scrollY), Math.ceil(w.left + scrollX) + 2, Math.ceil(w.bottom + scrollY)]);
+  const faces = {};   // 사람마다 몸 그림 src 와 상자(표정이 바뀐 사람만 파이썬에서 골라 가린다)
+  document.querySelectorAll('#pzFigures .pz-agent .pz-body').forEach((b) => { const r = b.getBoundingClientRect();
+    if (r.right > w.left && r.left < w.right && r.bottom > w.top && r.top < w.bottom)
+      faces[b.closest('.pz-agent').dataset.id] = [b.getAttribute('src'), Math.floor(Math.max(r.left, w.left) + scrollX) - 6, Math.floor(Math.max(r.top, w.top) + scrollY) - 6,
+                                                  Math.ceil(Math.min(r.right, w.right) + scrollX) + 6, Math.ceil(Math.min(r.bottom, w.bottom) + scrollY) + 6]; });
   const places = new Set([...document.querySelectorAll('#pzThings .pz-place[data-place]')].filter((e) => { const r = e.getBoundingClientRect();
     return r.right > w.left && r.left < w.right && r.bottom > w.top && r.top < w.bottom; }).map((e) => e.dataset.place)).size;
-  return {boxes: out, wrap: [w.left + scrollX, w.top + scrollY, w.right + scrollX, w.bottom + scrollY], places};
+  return {boxes: out, wrap: [w.left + scrollX, w.top + scrollY, w.right + scrollX, w.bottom + scrollY], places, faces};
 }"""
 
 
@@ -1894,6 +1901,13 @@ def masked_same(a: Path, b: Path, boxes: list, tol: int = M1_TOL) -> tuple[bool,
     return big is None, why, area
 
 
+def face_changes(p_new: dict, p_bef: dict) -> tuple[list, list]:
+    """앞 판과 새 판에서 몸 그림(.pz-body) src 가 다른 사람(표정 규칙이 바꾼 사람)의 몸 그림 상자(양쪽 것)와 그 id"""
+    fn, fb = p_new.get("faces") or {}, p_bef.get("faces") or {}
+    ids = sorted(i for i in set(fn) | set(fb) if (fn.get(i) or [None])[0] != (fb.get(i) or [None])[0])
+    return [v[1:] for i in ids for v in (fn.get(i), fb.get(i)) if v], ids
+
+
 def motion_checks(C: Checks, page, still, url: str, url_before: str, before_name: str, shots: Path, moved_ids=()):
     """① 연출 끔(motion=0) 화면 = 몸짓 앞 판(--motion-before) 화면 픽셀 동일 + 몸 그림 인라인 transform·.pz-pop·.mo 0.
        자 검사: 같은 자로 연출 켬 화면은 「다름」. 앞 판 고정이라 web/ 이 몸짓 말고 다른 이유로 바뀌면 --motion-before 를 그 판으로 올린다.
@@ -1906,16 +1920,20 @@ def motion_checks(C: Checks, page, still, url: str, url_before: str, before_name
     s_new = still(url, "mo_off_new.png", q=q0, probe=probe, pre=HIDE_NEW_JS)
     still(url, "mo_off_new2.png", q=q0, pre=HIDE_NEW_JS)
     s_bef = still(url_before, "mo_off_before.png", q=q0, probe=probe, pre=HIDE_NEW_JS)
-    boxes = s_new["probe"]["boxes"] + s_bef["probe"]["boxes"]
+    face_boxes, changed = face_changes(s_new["probe"], s_bef["probe"])
+    boxes_noface = s_new["probe"]["boxes"] + s_bef["probe"]["boxes"]
+    boxes = boxes_noface + face_boxes
     ok_c, why_c = same_pixels(shots / "mo_off_new.png", shots / "mo_off_new2.png")
     ok_b, why_b, area = masked_same(shots / "mo_off_new.png", shots / "mo_off_before.png", boxes)
+    ok_nf, why_nf, _ = masked_same(shots / "mo_off_new.png", shots / "mo_off_before.png", boxes_noface)
     ok_raw, why_raw = same_pixels(shots / "mo_off_new.png", shots / "mo_off_before.png")
     # 12-22 환영 정자 은퇴로 첫 화면(중앙)에 장소가 하나도 없어져, 중앙만 대면 「가리지 않으면 다름」이 장소 가림을 보증하지 못한다.
-    # 장소 셋(소문 나무·물음 우물·씨앗함)이 서 있는 동쪽을 같은 자로 한 번 더 대서, 가리면 같고 안 가리면 다름을 본다(앞 판 561c35a 엔 장소가 없다)
+    # 장소 셋(소문 나무·물음 우물·씨앗함)이 서 있는 동쪽을 같은 자로 한 번 더 댄다(12-23 앞 판을 736415d 로 올린 뒤로는 앞 판에도 장소가 있어 「안 가리면 다름」은 표정으로 본다)
     qe = q0 + "&district=east"
     s_new_e = still(url, "mo_off_new_east.png", q=qe, probe=probe, pre=HIDE_NEW_JS)
     s_bef_e = still(url_before, "mo_off_before_east.png", q=qe, probe=probe, pre=HIDE_NEW_JS)
-    boxes_e = s_new_e["probe"]["boxes"] + s_bef_e["probe"]["boxes"]
+    face_boxes_e, changed_e = face_changes(s_new_e["probe"], s_bef_e["probe"])
+    boxes_e = s_new_e["probe"]["boxes"] + s_bef_e["probe"]["boxes"] + face_boxes_e
     ok_be, why_be, _ = masked_same(shots / "mo_off_new_east.png", shots / "mo_off_before_east.png", boxes_e)
     ok_raw_e, why_raw_e = same_pixels(shots / "mo_off_new_east.png", shots / "mo_off_before_east.png")
     places_e = s_new_e["probe"].get("places", 0)
@@ -1938,12 +1956,13 @@ def motion_checks(C: Checks, page, still, url: str, url_before: str, before_name
     ctx.close()
     ok_r, why_r, _ = masked_same(shots / "mo_off_new.png", shots / "mo_on_new.png", boxes)
     C.check(G, "대조군: 연출 끔 화면 두 번 찍어 같은 그림", ok_c, why_c)
-    C.check(G, f"연출 끔(motion=0) = 몸짓 앞 판({before_name}) 그림 픽셀 같음 (점마다 차이 {M1_TOL} 이하; 장소 셋 그림·이름표·문 팻말·동네 띠·틀 위 반투명 띠·양쪽 끝 열·답할 차례 띠 단 사람 상자 {len(boxes)}개, 전광판 띠는 숨김, 틀의 {frac:.0%} 가림), 몸 인라인 transform·몸짓 기호·.mo 0",
+    C.check(G, f"연출 끔(motion=0) = 앞 판({before_name}) 그림 픽셀 같음 (점마다 차이 {M1_TOL} 이하; 장소 그림·이름표·문 팻말·동네 띠·틀 위 반투명 띠·양쪽 끝 열·답할 차례 띠 단 사람·표정이 바뀐 사람 {len(changed)}명의 몸 그림, 상자 {len(boxes)}개, 전광판 띠는 숨김, 틀의 {frac:.0%} 가림), 몸 인라인 transform·몸짓 기호·.mo 0",
             ok_b and frac < 0.35 and off["anyTf"] == 0 and off["pops"] == 0 and off["mo"] == 0,
             f"{why_b} · transform {off['anyTf']} · 기호 {off['pops']} · .mo {off['mo']}")
-    C.check(G, f"동쪽 동네(장소 {places_e}곳)도 연출 끔 = 몸짓 앞 판({before_name}) 그림 픽셀 같음 (같은 가림)", ok_be and places_e >= 3, why_be)
-    C.check(G, "자 검사: 같은 자(같은 가림)로 연출 켬 화면은 「다름」, 동쪽 동네를 가리지 않고 대면 앞 판과 「다름」(장소를 실제로 그림)",
-            not ok_r and not ok_raw_e and places_e >= 3, f"{why_r} · 동쪽 안 가림 {why_raw_e} · 중앙 안 가림 {why_raw}")
+    C.check(G, f"동쪽 동네(장소 {places_e}곳)도 연출 끔 = 앞 판({before_name}) 그림 픽셀 같음 (같은 가림, 표정 바뀐 사람 {len(changed_e)}명)", ok_be and places_e >= 3, why_be)
+    C.check(G, "자 검사: 같은 자(같은 가림)로 연출 켬 화면은 「다름」, 표정이 바뀐 사람이 있으면 그 몸 그림을 안 가리고 대면 앞 판과 「다름」(표정 가림이 실제로 하는 일)",
+            not ok_r and (not changed or not ok_nf),
+            f"{why_r} · 표정 바뀐 사람 {len(changed)}명, 안 가리면 {why_nf}")
 
     # ② 시간에 따라 바뀌는 transform, 끄면 빈 문자열
     ctx, pg = page(1440, 900, "mode=now&motion=1", True)
@@ -2308,8 +2327,10 @@ def main(argv=None) -> int:
                     help="캐릭터 앞 「전」 캡처에 쓸 옛 판 (plaza.js·plaza.css 가 든 폴더, 또는 이 리포의 커밋)")
     ap.add_argument("--faces-before", default=str(BEFORE_DIR / "faces_b0af64d"),
                     help="아바타 표정 자 검사에 쓸 표정 앞 판 (폴더 또는 이 리포의 커밋)")
-    ap.add_argument("--motion-before", default="561c35a",
-                    help="몸짓 판정 ①의 「연출 끔 = 앞 판」에 쓸 몸짓 앞 판 (폴더 또는 이 리포의 커밋)")
+    # 12-23: 561c35a(몸짓 직전 판)에서 736415d(시설 배치 배포 판)로 올림. 그동안 바뀐 곳을 가리는 넓이가 틀의 32%(상한 35%)에 닿았고,
+    # 옛 plaza.js 가 새 faces.json 을 읽어 표정이 달라지는 것까지 가려야 했다. 이제 「연출 끔 화면 = 앞 배포 판의 연출 끔 화면」(바뀐 표정만 가림)
+    ap.add_argument("--motion-before", default="736415d",
+                    help="몸짓 판정 ①의 「연출 끔 = 앞 판」에 쓸 앞 판 (폴더 또는 이 리포의 커밋). plaza.js·plaza.css·faces.json 을 그 판 것으로")
     a = ap.parse_args(argv)
     work = Path(a.work).expanduser()
     work.mkdir(parents=True, exist_ok=True)
