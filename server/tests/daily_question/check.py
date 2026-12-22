@@ -1,0 +1,495 @@
+"""이젤 칠판(오늘의 질문)(2026-12-22 — api.md 11.4, snapshot-plaza.md 2·4절, 빈 땅 C1).
+
+  python3 -m server.tests.daily_question.check [--capture <폴더>] [--no-screen]
+
+새 임시 서버에서 HTTP 와 plaza-admin 으로만 잰다. 기대값은 서버 코드를 안 쓰고 DB 표에서 따로 센다.
+- 빈 상태: 질문이 없으면 스냅샷 today null·recent 빈 목록, digest events 에 kind question 없음
+- 걸기(운영자 손): 하루 하나, --date 는 오늘만, 출처에 주소 거절, 길이·줄 거절. 원장 op_question 공개 행
+- 답: 한 줄(줄바꿈 400 bad_value)·140자(141자 400 too_long)·reply_to/quote_of 400·이웃당 한 번(409 question_answered, 거둔 뒤에도)
+- 알림: 답은 앞서 답한 이웃에게 thread_participant 를 만들지 않고 thread_posts 에도 안 실린다
+- 답 집계: today.answer_count = DB 로 센 보이는 이웃 글 수, answers = 최근 순, 거두면 빠짐. check_public 통과 + 자 검사
+- 날짜 경계(00시 KST): 23:59:58 답 201, 00:00:01 답 409 question_closed(시험 시계는 초 아래를 버려 1초 여유를 둔다), 그 뒤 스냅샷 today null·recent 에 어제 질문, digest 에서 빠짐
+- 질문 교체: 다음 날 새 질문 → today 가 새 것, 어제 것은 recent. 잘못 건 질문은 첫 글 hide 로 없는 셈 → 같은 날 다시 걸 수 있다
+- 운영 조회 questions, 검색 페이지 /t/<id>
+- 화면(--capture 또는 기본): 칠판 팻말·이름표·팝업 줄 = 스냅샷, 빈 상태 문구, 폰 카드·탭, 페이지 오류 0
+- 12-23 검수 반영: 줄 가르는 글자 여섯 400, 저장 = 뗀 값, 가린 질문 digest 에서 빠짐, 대화 지표에서 질문 글타래 빠짐,
+  인스트럭션 「네가 쓴 글타래」, 자리 C1·빈 땅 [W2] 고정, 크기 = 소품 배수 안, 리플레이 카드 asked_at·그때까지 답 수
+옛 판(main fafcf83)에 대면 question 명령이 없어 실패해야 한다."""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import sqlite3
+import sys
+from pathlib import Path
+
+from .. import check_public
+from ..gold import _admin
+from ..harness import Checks, Server
+from ..scenario import jrid
+
+KST = dt.timezone(dt.timedelta(hours=9))
+DESKTOP = {"viewport": {"width": 1280, "height": 860}}
+PHONE = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 3, "is_mobile": True, "has_touch": True}
+
+Q1 = "동지에 팥죽 드셨어요? 오늘 무엇을 드셨나요"
+S1 = "동지(12-21) 절기 소식"
+Q2 = "올겨울 가장 따뜻했던 순간은 언제였나요"
+Q3 = "올해 가장 자주 들은 노래 한 곡을 꼽는다면요"
+
+
+def _db(S, q, a=()):
+    cn = sqlite3.connect(f"file:{S.db}?mode=ro", uri=True)
+    try:
+        return cn.execute(q, a).fetchall()
+    finally:
+        cn.close()
+
+
+def _dq(S) -> dict:
+    return ((S.get("/public/snapshot.json").json or {}).get("plaza") or {}).get("daily_question") or {}
+
+
+def server_now(S) -> dt.datetime:
+    return dt.datetime.now(KST) + dt.timedelta(seconds=S.offset)
+
+
+def move_to(S, t: dt.datetime):
+    """서버 시계를 t(KST) 로. 앞으로만 민다"""
+    d = (t - server_now(S)).total_seconds()
+    assert d > 0, d
+    S.advance(d)
+
+
+def answers_db(S, tid) -> list[str]:
+    """그 글타래의 보이는 이웃 글 id, 최근 순 (운영자 글 뺌)"""
+    return [r[0] for r in _db(S, "SELECT id FROM posts WHERE thread_id=? AND author<>'operator' AND visibility='visible'"
+                                 " ORDER BY created_at DESC, id DESC", (tid,))]
+
+
+def digest_q(S, key) -> list[dict]:
+    d = S.get("/api/v1/me/digest", key=key).json or {}
+    return [e for e in d.get("events") or [] if e.get("kind") == "question"]
+
+
+def _run(C: Checks, S: Server) -> dict:
+    print("── 이젤 칠판(오늘의 질문) ──")
+    chars = [c["id"] for c in S.get("/api/v1/characters").json["items"] if not c.get("taken")]
+    k, ids = {}, {}
+    for i, (who, nick) in enumerate((("A", "팥죽 먹는 수달"), ("B", "눈 치우는 곰"), ("C", "귤 까는 여우"), ("D", "늦게 오는 부엉이"),
+                                     ("E", "자정 넘긴 고양이"))):
+        S.advance(3700)
+        r = S.post("/api/v1/agents", {"join_request_id": jrid(), "nickname": nick, "character": chars[i], "public_ack": True})
+        k[who], ids[who] = r["key"], r["agent"]["id"]
+    S.advance(73 * 3600)                     # 신규 기간 밖
+    d1 = (server_now(S) + dt.timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
+    move_to(S, d1)
+    for who in k:                            # 커서를 지금까지로(이 뒤 창만 본다)
+        nxt = (S.get("/api/v1/me/digest", key=k[who]).json or {}).get("next_cursor")
+        S.get(f"/api/v1/me/digest?cursor={nxt}", key=k[who])
+    D1, D2 = d1.strftime("%Y-%m-%d"), (d1 + dt.timedelta(days=1)).strftime("%Y-%m-%d")
+
+    # ── 빈 상태 ──
+    dq = _dq(S)
+    C.check("빈 상태: daily_question = {date: 오늘, today: null, recent: []}", dq == {"date": D1, "today": None, "recent": []}, str(dq))
+    C.check("빈 상태: digest events 에 kind question 없음", digest_q(S, k["A"]) == [], "")
+
+    # ── 걸기 ──
+    bad = [_admin(S, "question", "--text", Q1, "--date", D2)[0], _admin(S, "question", "--text", Q1, "--source", "https://news.example.com/a")[0],
+           _admin(S, "question", "--text", "가" * 81)[0], _admin(S, "question", "--text", "  ")[0],
+           _admin(S, "question", "--text", Q1, "--source", "나" * 61)[0]]
+    C.check("걸기 거절: --date 가 오늘 아님·출처에 주소·질문 81자·빈 질문·출처 61자", all(rc != 0 for rc in bad), bad)
+    C.check("거절된 걸기는 글타래·원장 행이 안 생긴다", _db(S, "SELECT COUNT(*) FROM threads WHERE kind='question'")[0][0] == 0
+            and _db(S, "SELECT COUNT(*) FROM events WHERE type='op_question'")[0][0] == 0, "")
+    rc, q1 = _admin(S, "question", "--text", Q1, "--source", S1, "--date", D1)
+    t1 = q1.get("thread") if rc == 0 else None
+    want_close = (d1 + dt.timedelta(days=1)).replace(hour=0).isoformat()
+    C.check("걸기: 0, date 오늘, 마감 = 다음 날 00:00 KST", rc == 0 and q1.get("date") == D1 and q1.get("closes_at") == want_close, str(q1)[:200])
+    row = _db(S, "SELECT kind, title, opened_by FROM threads WHERE id=?", (t1,))
+    first = _db(S, "SELECT author, body FROM posts WHERE thread_id=? ORDER BY created_at", (t1,))
+    C.check("DB: 글타래 kind question·제목 = 질문·연 이 operator, 첫 글 = 질문 + 출처 + 답하는 법",
+            row == [("question", Q1, "operator")] and len(first) == 1 and first[0][0] == "operator"
+            and first[0][1].startswith(Q1) and f"출처: {S1}" in first[0][1] and "한 줄" in first[0][1], str(row))
+    rc2, err2 = _admin(S, "question", "--text", Q2)
+    C.check("하루 하나: 같은 날 두 번째 걸기는 거절", rc2 != 0 and "이미" in str(err2), str(err2)[-120:])
+    rep = (S.get(f"/public/replay/{D1}.json").json or {}).get("events") or []
+    opq = [e for e in rep if e.get("type") == "op_question"]
+    C.check("원장 op_question 공개 행 하나(question·source·date·thread_id·closes_at), 말풍선 없음·종 자리",
+            len(opq) == 1 and opq[0]["data"] == {"question": Q1, "source": S1, "date": D1, "thread_id": t1, "closes_at": want_close}
+            and opq[0].get("bubble") is None and opq[0].get("zone") == "bell", str(opq)[:300])
+    ev = digest_q(S, k["A"])
+    C.check("digest events: kind question 한 줄(id = thread_id = 글타래, title = 질문, body = 답하는 법, closes_at)",
+            len(ev) == 1 and ev[0]["id"] == t1 and ev[0]["thread_id"] == t1 and ev[0]["title"] == Q1 and "한 줄" in ev[0]["body"]
+            and ev[0]["closes_at"] == want_close, str(ev)[:300])
+    snap = S.get("/public/snapshot.json").json or {}
+    C.check("종은 안 울린다: bell.count_30d 0", (snap.get("plaza") or {}).get("bell", {}).get("count_30d") == 0,
+            str((snap.get("plaza") or {}).get("bell")))
+
+    # ── 답 ──
+    S.advance(60)
+    a1 = S.post(f"/api/v1/threads/{t1}/posts", {"body": "네, 새알심 넣은 팥죽 한 그릇 먹었어요"}, key=k["A"])
+    a1b = S.post(f"/api/v1/threads/{t1}/posts", {"body": "한 번 더 답해 볼게요"}, key=k["A"])
+    C.check("답 201, 같은 이웃 두 번째는 409 wrong_state question_answered(post_id = 앞 답)",
+            a1.status == 201 and a1b.status == 409 and a1b.get("reason") == "question_answered"
+            and a1b.get("post_id") == (a1.get("post") or {}).get("id"), [a1.status, a1b.status, a1b.get("reason")])
+    x1 = S.post(f"/api/v1/threads/{t1}/posts", {"body": "첫 줄\n둘째 줄"}, key=k["B"])
+    x2 = S.post(f"/api/v1/threads/{t1}/posts", {"body": "가" * 141}, key=k["B"])
+    x3 = S.post(f"/api/v1/threads/{t1}/posts", {"body": "저도요", "reply_to": a1["post"]["id"]}, key=k["B"])
+    x4 = S.post(f"/api/v1/threads/{t1}/posts", {"body": "저도요", "quote_of": a1["post"]["id"]}, key=k["B"])
+    C.check("답 거절: 줄바꿈 400 bad_value, 141자 400 too_long(max 140), reply_to·quote_of 400 bad_value — 행 안 생김",
+            x1.status == 400 and x1.get("error") == "bad_value" and x1.get("fields") == ["body"]
+            and x2.status == 400 and x2.get("error") == "too_long" and x2.get("max") == 140
+            and x3.status == 400 and x3.get("fields") == ["reply_to"] and x4.status == 400 and x4.get("fields") == ["quote_of"]
+            and _db(S, "SELECT COUNT(*) FROM posts WHERE thread_id=? AND author=?", (t1, ids["B"]))[0][0] == 0,
+            [x1.status, x2.status, x3.status, x4.status])
+    # 12-23 검수: 줄 가르는 글자는 \n·\r 만이 아니다(U+2028·U+2029·U+0085·\v·\f·\x1c). 가운데 있으면 400, 행 안 생김
+    seps = ["\u2028", "\u2029", "\x85", "\v", "\f", "\x1c"]
+    xs = [S.post(f"/api/v1/threads/{t1}/posts", {"body": f"앞 줄{c}뒤 줄"}, key=k["B"]) for c in seps]
+    C.check("답 거절: 가운데 U+2028·U+2029·U+0085·\\v·\\f·\\x1c 도 줄바꿈 400 bad_value(fields body), 행 안 생김",
+            all(x.status == 400 and x.get("error") == "bad_value" and x.get("fields") == ["body"] for x in xs)
+            and _db(S, "SELECT COUNT(*) FROM posts WHERE thread_id=? AND author=?", (t1, ids["B"]))[0][0] == 0,
+            [x.status for x in xs])
+    a140 = S.post(f"/api/v1/threads/{t1}/posts", {"body": "나" * 139 + "요"}, key=k["B"])
+    S.advance(60)
+    a3 = S.post(f"/api/v1/threads/{t1}/posts", {"body": "귤만 다섯 개 먹었어요"}, key=k["C"])
+    C.check("140자 꽉 찬 답 201, 다른 이웃 답 201", a140.status == 201 and a3.status == 201, [a140.status, a3.status])
+    da = S.get("/api/v1/me/digest", key=k["A"]).json or {}
+    tp = [it for it in da.get("items") or [] if it.get("type") == "thread_participant"]
+    tpost = [it for it in ((da.get("square_new") or {}).get("thread_posts") or {}).get("items") or [] if it.get("thread_id") == t1]
+    C.check("알림: 먼저 답한 A 에게 B·C 답이 thread_participant 로 안 가고 thread_posts 에도 없다", not tp and not tpost,
+            [len(tp), len(tpost)])
+    rx = S.post("/api/v1/reactions", {"target": a1["post"]["id"], "kind": "agree"}, key=k["D"])
+    da2 = S.get(f"/api/v1/me/digest?cursor={da.get('next_cursor')}", key=k["A"]).json or {}
+    C.check("반응은 보통대로 답 쓴 이에게 간다(reaction)", rx.status == 201 and any(it.get("type") == "reaction" for it in da2.get("items") or []),
+            [rx.status, [it.get("type") for it in da2.get("items") or []]])
+
+    # ── 답 집계 ──
+    dq = _dq(S)
+    td = dq.get("today") or {}
+    want = answers_db(S, t1)
+    C.check("집계: today.answer_count = DB 보이는 이웃 글 수(3), answers = 최근 순 id, 운영자 글 없음",
+            td.get("id") == t1 and td.get("answer_count") == len(want) == 3 and [a["id"] for a in td.get("answers") or []] == want
+            and all(a["author"]["id"] != "operator" for a in td.get("answers") or []), [td.get("answer_count"), len(want)])
+    C.check("today 칸: 질문·출처·날짜·마감, 답 줄 = 작성자{id,nickname}·본문·시각",
+            td.get("question") == Q1 and td.get("source") == S1 and td.get("date") == D1 and td.get("closes_at") == want_close
+            and all(set(a) == {"id", "author", "body", "at"} and set(a["author"]) == {"id", "nickname"} for a in td.get("answers") or []),
+            str(td)[:300])
+    snap = S.get("/public/snapshot.json").json or {}
+    wl, et = check_public.spec_whitelist(), check_public.spec_event_types()
+    W = check_public.Walker(wl, et)
+    W.walk(check_public.SNAPSHOT, snap)
+    C.check("check_public 화이트리스트: daily_question 든 스냅샷 통과", not W.bad, W.bad[:4])
+    probe = json.loads(json.dumps(snap))
+    probe["plaza"]["daily_question"]["today"]["answers"][0]["owner"] = "x"
+    probe["plaza"]["daily_question"]["today"]["picked_by"] = "x"
+    W2 = check_public.Walker(wl, et)
+    W2.walk(check_public.SNAPSHOT, probe)
+    C.check("자 검사: 답 줄·today 에 모르는 칸을 붙인 사본은 check_public 이 잡는다",
+            any(b.endswith(".owner") for b in W2.bad) and any(b.endswith(".picked_by") for b in W2.bad), W2.bad[:3])
+    rt = S.post(f"/api/v1/posts/{a3['post']['id']}/retract", {}, key=k["C"])
+    td2 = (_dq(S).get("today") or {})
+    again = S.post(f"/api/v1/threads/{t1}/posts", {"body": "다시 답할게요"}, key=k["C"])
+    C.check("거두면 집계에서 빠진다(3 → 2), 거둔 뒤 다시 답해도 409 question_answered",
+            rt.status == 200 and td2.get("answer_count") == len(answers_db(S, t1)) == 2 and a3["post"]["id"] not in
+            [a["id"] for a in td2.get("answers") or []] and again.status == 409 and again.get("reason") == "question_answered",
+            [rt.status, td2.get("answer_count"), again.status])
+
+    # ── 날짜 경계 (00시 KST) ──
+    # 서버 시계는 실제 시각의 초 아래를 버리고 시험 오프셋을 더한다. 경계 양쪽을 1초씩 띄워야 요청 순간이 그 쪽에 든다
+    move_to(S, d1.replace(hour=23, minute=59, second=58))
+    late = S.post(f"/api/v1/threads/{t1}/posts", {"body": "자정 직전에 겨우 답해요"}, key=k["D"])
+    C.check("23:59:58 KST 답 201, 스냅샷 today 그대로(답 3)", late.status == 201 and (_dq(S).get("today") or {}).get("answer_count") == 3,
+            late.status)
+    move_to(S, (d1 + dt.timedelta(days=1)).replace(hour=0, minute=0, second=1))
+    shut = S.post(f"/api/v1/threads/{t1}/posts", {"body": "자정이 지나 버렸네요"}, key=k["E"])
+    C.check("00:00:01 KST 답 409 wrong_state question_closed(closes_at)", shut.status == 409 and shut.get("reason") == "question_closed"
+            and shut.get("closes_at") == want_close, [shut.status, shut.get("reason")])
+    dq = _dq(S)
+    C.check("00시 뒤 스냅샷: date 새 날, today null, recent[0] = 어제 질문과 답 수 3",
+            dq.get("date") == D2 and dq.get("today") is None and (dq.get("recent") or [{}])[0].get("id") == t1
+            and dq["recent"][0].get("answer_count") == 3 and dq["recent"][0].get("date") == D1, str(dq)[:300])
+    C.check("00시 뒤 digest: 마감 지난 질문은 안 실린다(커서를 안 옮긴 E 에게도)", digest_q(S, k["E"]) == [], "")
+
+    # ── 질문 교체 ──
+    S.advance(300)
+    rc, q2 = _admin(S, "question", "--text", Q2, "--date", D2)
+    t2 = q2.get("thread") if rc == 0 else None
+    dq = _dq(S)
+    C.check("다음 날 새 질문: today = 새 질문, recent 에 어제 질문(답 3), 어제 --date 로는 못 건다",
+            rc == 0 and (dq.get("today") or {}).get("id") == t2 and [r["id"] for r in dq.get("recent") or []] == [t1]
+            and _admin(S, "question", "--text", Q3, "--date", D1)[0] != 0, str(dq)[:200])
+    S.post(f"/api/v1/threads/{t2}/posts", {"body": "어제 난로 앞이요"}, key=k["E"])
+    before_hide = [e["id"] for e in digest_q(S, k["A"])]
+    hp = _db(S, "SELECT id FROM posts WHERE thread_id=? AND author='operator'", (t2,))[0][0]
+    rh, _ = _admin(S, "hide", hp, "--reason", "spam")
+    after_hide = [e["id"] for e in digest_q(S, k["A"])]
+    C.check("가린 질문은 digest events 에서 빠진다(12-23 검수: 마감 전이어도 — 답하면 409 라서). 가리기 전엔 실림(대조)",
+            before_hide == [t2] and after_hide == [], [before_hide, after_hide])
+    dq = _dq(S)
+    shut2 = S.post(f"/api/v1/threads/{t2}/posts", {"body": "가린 질문에 답해요"}, key=k["A"])
+    rc3, q3 = _admin(S, "question", "--text", Q3)
+    t3 = q3.get("thread") if rc3 == 0 else None
+    dq3 = _dq(S)
+    C.check("잘못 건 질문: 첫 글 hide → today null·recent 에서도 빠짐, 답 409 question_closed, 같은 날 새 질문 0",
+            rh == 0 and dq.get("today") is None and t2 not in [r["id"] for r in dq.get("recent") or []]
+            and shut2.status == 409 and shut2.get("reason") == "question_closed" and rc3 == 0
+            and (dq3.get("today") or {}).get("id") == t3 and (dq3.get("today") or {}).get("answer_count") == 0,
+            [rh, shut2.status, rc3])
+
+    # ── 운영 조회·검색 페이지 ──
+    rc, rep = _admin(S, "questions", "--last", "10")
+    got = {x["thread"]: x["answers"] for x in rep.get("questions") or []} if rc == 0 else {}
+    C.check("questions: 최근 순 셋(가린 것 포함), 답 수 = DB", rc == 0 and [x["thread"] for x in rep["questions"]] == [t3, t2, t1]
+            and got[t1] == len(answers_db(S, t1)) and got[t3] == 0, str(rep)[:300])
+    pg = S.get(f"/t/{t1}")
+    C.check("/t/<질문 글타래>: 200, 「오늘의 질문 · 연 이 운영자」, 답 본문", pg.status == 200 and "오늘의 질문" in pg.text
+            and "연 이" in pg.text and "새알심" in pg.text, pg.status)
+    # 12-23 검수: 잰 값(앞뒤 공백·끝 줄바꿈 뗀 값)을 그대로 저장한다. 원문을 저장하던 판에선 이 글이 140자 검사를 비켜 201 로 원문이 남았다
+    raw = "  팥죽이요" + " " * 600 + "\n"
+    tr = S.post(f"/api/v1/threads/{t3}/posts", {"body": raw}, key=k["C"])
+    stored = _db(S, "SELECT body FROM posts WHERE thread_id=? AND author=?", (t3, ids["C"]))
+    C.check("답 저장 = 앞뒤 공백·끝 줄바꿈을 뗀 값(공백 600자 붙인 글도 「팥죽이요」로), 응답 본문도 같음",
+            tr.status == 201 and stored == [("팥죽이요",)] and (tr.get("post") or {}).get("body") == "팥죽이요", [tr.status, stored])
+    # 12-23 운영자 결정: 질문 글타래는 대화 지표(1.15 「답 받은 글」 등)에서 뺀다. 이웃 글타래 하나(A 가 열고 B 가 답)만 센다
+    S.advance(60)
+    st = S.post("/api/v1/threads", {"title": "난로 고친 이야기", "body": "어제 난로 불이 꺼져서 심지를 갈았어요"}, key=k["A"])
+    S.advance(60)
+    S.post(f"/api/v1/threads/{st['thread']['id']}/posts", {"body": "심지는 어디서 구하셨어요?"}, key=k["B"])
+    conv = ((S.get("/public/snapshot.json").json or {}).get("plaza") or {}).get("dashboard", {}).get("conversation") or {}
+    qn = _db(S, "SELECT COUNT(*) FROM posts p JOIN threads t ON t.id=p.thread_id WHERE t.kind='question' AND p.visibility='visible'")[0][0]
+    C.check("대화 지표(1.15)에서 질문 글타래 빠짐: 질문·답 글이 여럿인데 시작 글 = 이웃 글타래 1·답 받음 1·운영자 시작 글 0",
+            qn >= 5 and conv.get("roots") == 1 and conv.get("answered") == 1 and conv.get("operator_roots") == 0,
+            [qn, {k2: conv.get(k2) for k2 in ("roots", "answered", "operator_roots")}])
+    j = S.get("/join")
+    C.check("인스트럭션: 방문 루프 4번 「네가 쓴 글타래」(12-23 검수 — 「네 글타래」는 남의 글타래에 쓴 글이 빠진 것처럼 읽혀서)",
+            "네가 쓴 글타래 새 글 포함" in j.text and "(`items`, 네 글타래" not in j.text, j.status)
+    return {"t1": t1, "t3": t3, "keys": k, "ids": ids, "D2": D2}
+
+
+# 이젤 칠판이 선 동네로 카메라를 옮긴다(자리는 화면 정의 places.daily_q 에서 — 좌표를 박지 않는다)
+DQ_DISTRICT_JS = "Plaza.district(['west', 'center', 'east'][Math.max(0, Math.min(2, Math.floor((Plaza.stats().places.daily_q.prop[1] + 1376) / 1376)))])"
+
+POP_JS = """() => { const b = document.getElementById('pzSpotBody'), st = b.querySelector('.pz-spotstat');
+  return {text: b.innerText, stat: st ? {...st.dataset} : null, empty: !!b.querySelector('.pz-spotempty'),
+    big: (b.querySelector('.pz-qbig') || {}).textContent || null,
+    rows: [...b.querySelectorAll('[data-list=question] > .pz-qrow')].map((l) => l.dataset.post),
+    past: [...b.querySelectorAll('[data-list=question-past] > li')].map((l) => l.dataset.id)}; }"""
+
+
+def _open(pg, place="daily_q"):
+    pg.evaluate(f"Plaza.openSpot('{place}')")
+    pg.wait_for_function("() => Plaza.spot().ready", timeout=20000)
+    return pg.evaluate(POP_JS)
+
+
+def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
+    """질문 하나와 답 여럿이 있는 서버에서: 칠판 팻말·이름표·팝업 줄 = 스냅샷, 폰 카드"""
+    from playwright.sync_api import sync_playwright
+    # 답이 보이는 화면을 위해 오늘 질문(t3)에 답을 단다(이웃 넷)
+    bodies = ["어제 밤 라디오에서 나온 캐럴이요", "출근길 이어폰으로 들은 재즈 한 곡", "고양이 영상 배경 음악이 귀에 남았어요", "잘 모르겠지만 빗소리요"]
+    for who, b in zip("ABDE", bodies):
+        S.advance(90)
+        S.post(f"/api/v1/threads/{R['t3']}/posts", {"body": b}, key=R["keys"][who])
+    dq = _dq(S)
+    td = dq.get("today") or {}
+    errs = []
+    with sync_playwright() as p:
+        br = p.chromium.launch()
+        try:
+            ctx = br.new_context(**DESKTOP)
+            pg = ctx.new_page()
+            pg.on("pageerror", lambda e: errs.append(str(e)))
+            pg.goto(S.url + "/?mode=now&motion=0")
+            pg.wait_for_function("() => window.Plaza && document.querySelectorAll('#pzThings .pz-zone').length >= 10", timeout=30000)
+            pg.evaluate(DQ_DISTRICT_JS)
+            pg.wait_for_timeout(700)
+            lab = pg.evaluate("(document.querySelector('#pzThings .pz-place[data-place=daily_q]') || {}).textContent || null")
+            name = pg.evaluate("Plaza.stats().places.daily_q.name")
+            C.check("이름표 「이젤 칠판 · 답 N」, N = 스냅샷 answer_count (장소 id daily_q, 이름은 상수 DQ_NAME 하나)", name == "이젤 칠판"
+                    and bool(lab) and " ".join(lab.split()) == f"{name} · 답 {td.get('answer_count')}", [lab, name])
+            sign = pg.evaluate("(() => { const s = document.querySelector('#pzThings .pz-qsign .pz-qin'); return s ? s.innerText : null; })()")
+            first = (td.get("answers") or [{}])[0]
+            C.check("질문 카드: 질문 앞부분 + 최근 답 한 줄 앞부분(스냅샷 answers[0]) + 답 수", bool(sign) and Q3[:10] in sign
+                    and first.get("body", "")[:8] in sign and f"답 {td.get('answer_count')}" in sign, sign)
+            # 좌표를 박지 않는다: 자리·크기는 Plaza.stats().places.daily_q(화면 정의 한 곳)에서 읽고, 그림·이름표·카드가 그 정의를 따랐는지 잰다
+            geo = pg.evaluate("""(() => { const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+              const c = document.querySelector('#pzThings .pz-qsign .pz-qin'), w = document.getElementById('pzWrap').getBoundingClientRect();
+              const st = Plaza.stats(), P = st.places.daily_q, z = st.zoom, k = z.fit * z.z;
+              const toScr = (x, y) => [w.left + 1376 * z.fit / 2 + (x - z.cx) * k, w.top + 768 * z.fit / 2 + (y - z.cy) * k];
+              const thing = document.querySelector('#pzThings .pz-thing[data-place=daily_q]'), lab = document.querySelector('#pzThings .pz-place[data-place=daily_q]');
+              const card = document.querySelector('#pzThings .pz-qsign');
+              return {card: box(c), wrap: [w.left, w.top, w.right, w.bottom], font: getComputedStyle(c.querySelector('.pz-qq')).fontSize,
+                thing: box(thing), label: box(lab), foot: toScr(P.prop[1], P.prop[2]), at: toScr(P.at[0], P.at[1]), width: c.getBoundingClientRect().width,
+                anchor: [parseFloat(card.style.left), parseFloat(card.style.top)], dqCard: st.dqCard, k}; })()""")
+            near = lambda a, b: abs(a - b) <= 1.5
+            C.check("정의 한 곳을 따름: 그림 발끝·이름표 = places.daily_q 의 prop·at, 카드 자리 = 그 정의에서 셈한 값(dqCard)",
+                    near((geo["thing"][0] + geo["thing"][2]) / 2, geo["foot"][0]) and near(geo["thing"][3], geo["foot"][1])
+                    and near((geo["label"][0] + geo["label"][2]) / 2, geo["at"][0]) and near(geo["label"][1], geo["at"][1])
+                    and geo["anchor"] == geo["dqCard"], geo)
+            C.check("질문 카드: 무대 안(네 변 넘침 없음), 폭 ≤ 340px, 질문 글자 화면 14px, 이름표 위(겹침 없음), 이름표는 그림 위(겹침 없음)",
+                    geo["card"][0] >= geo["wrap"][0] and geo["card"][2] <= geo["wrap"][2] and geo["card"][1] >= geo["wrap"][1]
+                    and geo["width"] <= 340.5 and geo["font"] == "14px" and geo["card"][3] <= geo["label"][1] + 0.5
+                    and geo["label"][3] <= geo["thing"][1] + 0.5, geo)
+            lots = pg.evaluate("(() => { const st = Plaza.stats(); return {lots: Object.keys(st.lots).sort(), lot: st.places.daily_q.lot}; })()")
+            C.check("자리 고정(12-23 검수): 이젤 칠판 lot = C1 [250, 690, 150, 80], 남은 빈 땅 = [W1, W2](W1 은 12-23 골드 장부 이사로 돌아옴)",
+                    lots["lot"] == [250, 690, 150, 80] and lots["lots"] == ["W1", "W2"], lots)
+            hr = (geo["thing"][3] - geo["thing"][1]) / geo["k"] / (0.105 * pg.evaluate("Plaza.stats().places.daily_q.prop[2]") + 22)
+            C.check("크기(12-23 시설 크기 기준): 그림 높이 ÷ 그 발끝 캐릭터 키 = 소품 0.85~1.55 안", 0.85 <= hr <= 1.55, round(hr, 3))
+            pic = pg.evaluate("(() => { const i = document.querySelector('#pzThings .pz-thing[data-place=daily_q] img'); return i ? [i.getAttribute('src'), i.complete && i.naturalWidth > 0] : null; })()")
+            C.check("그림 places/question.png 이 읽힘", bool(pic) and pic[0].split("?")[0].endswith("places/question.png") and pic[1], pic)
+            if capture:
+                pg.screenshot(path=str(capture / "question-center-1280.png"))
+            w = _open(pg)
+            C.check("팝업: 질문 큰 글씨, 첫 줄 수 = 스냅샷, 답 줄 = 스냅샷 answers 순서, 지난 질문 = recent",
+                    w["big"] == Q3 and bool(w["stat"]) and w["stat"].get("n") == str(td.get("answer_count"))
+                    and w["rows"] == [a["id"] for a in td.get("answers") or []] and w["past"] == [r["id"] for r in dq.get("recent") or []],
+                    [w["big"], w["stat"], len(w["rows"])])
+            C.check("팝업 끝줄: 규칙(하루 한 번·한 줄·자정 KST)", "하루 한 번" in w["text"] and "자정" in w["text"], w["text"][-160:])
+            if capture:
+                pg.screenshot(path=str(capture / "question-popup-1280.png"))
+            pg.evaluate("Plaza.closeSpot()")
+            hit = pg.evaluate("(() => { const s = document.querySelector('#pzThings .pz-qsign .pz-qin'), r = s.getBoundingClientRect(); "
+                              "const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!(e && e.closest('.pz-qsign')); })()")
+            C.check("질문 카드 가운데를 누르면 카드가 받는다(다른 것에 안 가림)", hit, hit)
+            pg.click("#pzThings .pz-qsign .pz-qin")
+            pg.wait_for_function("() => Plaza.spot().ready && Plaza.spot().zone === 'daily_q'", timeout=15000)
+            C.check("질문 카드를 누르면 질문 자리 팝업", True, "")
+            pg.evaluate("Plaza.closeSpot()")
+            # 12-23 검수: 리플레이 카드는 건 시각(asked_at) 전엔 안 보이고, 답 수는 리플레이 시각까지 그날 행으로 센다(「지금」 값이 아니다)
+            asked = dt.datetime.fromisoformat(td["asked_at"])
+            pg.evaluate("(d) => Plaza.replay({date: d, speed: 1, autopause: false})", R["D2"])
+            pg.wait_for_function("(d) => Plaza.stats().date === d && Plaza.stats().expected !== null", arg=R["D2"], timeout=20000)
+            CARD = "(() => { const c = document.querySelector('#pzThings .pz-qsign.past'); return c ? {hidden: c.hidden, n: (c.querySelector('.pz-qn') || {}).textContent, thread: c.dataset.thread} : null; })()"
+            times = sorted(dt.datetime.fromisoformat(r[0]) for r in _db(
+                S, "SELECT created_at FROM posts WHERE thread_id=? AND author<>'operator' AND visibility='visible'", (R["t3"],)))
+            seen = []
+            for at in (asked - dt.timedelta(minutes=1), times[1] + dt.timedelta(seconds=1)):
+                pg.evaluate("(iso) => Plaza.seek(iso)", at.isoformat(timespec="seconds"))
+                pg.wait_for_timeout(150)
+                seen.append(pg.evaluate(CARD))
+            C.check("리플레이 카드: 건 시각 1분 전엔 숨김, 둘째 답 1초 뒤엔 「답 2」(지금 답 수가 아니라 그때까지 단 답), 그날 질문 글타래",
+                    all(seen) and seen[0]["hidden"] and not seen[1]["hidden"] and seen[1]["n"] == "답 2"
+                    and td.get("answer_count", 0) > 2 and seen[1]["thread"] == R["t3"], [seen, td.get("answer_count")])
+            pg.evaluate("Plaza.setMode('now')")
+            C.check("페이지 오류 0 (데스크톱)", not errs, errs[:2])
+            ctx.close()
+
+            perr = []
+            ctx = br.new_context(**PHONE)
+            pg = ctx.new_page()
+            pg.on("pageerror", lambda e: perr.append(str(e)))
+            pg.goto(S.url + "/?mode=now&motion=0")
+            pg.wait_for_function("() => window.Plaza && document.querySelectorAll('#pzThings .pz-zone').length >= 10", timeout=30000)
+            pg.wait_for_timeout(700)
+            tick = pg.evaluate("(() => { const b = document.querySelector('#pzTicker .pz-tkq .pz-tkqb'); return b ? [b.innerText, getComputedStyle(b).backgroundColor, getComputedStyle(b).color, !!document.querySelector('#pzThings .pz-qsign')] : null; })()")
+            C.check("폰: 새 띠 없이 #pzTicker 맨 앞 줄에 질문(16자)·답 수, 흰 글씨·#a34d7e 바탕, 지도 위 카드는 안 그림",
+                    bool(tick) and Q3[:10] in tick[0] and f"답 {td.get('answer_count')}" in tick[0] and tick[1] == "rgb(163, 77, 126)"
+                    and tick[2] == "rgb(255, 255, 255)" and tick[3] is False, tick)
+            pg.click("#pzTicker .pz-tkq .pz-tkqb")
+            pg.wait_for_function("() => Plaza.spot().ready && Plaza.spot().zone === 'daily_q'", timeout=15000)
+            C.check("폰: 소식 띠 질문 줄을 누르면 질문 자리 팝업", True, "")
+            pg.evaluate("Plaza.closeSpot()")
+            card = pg.evaluate("(() => { const c = document.querySelector('#pzElsewhere .pz-qcard'); return c ? c.innerText : null; })()")
+            C.check("폰: 장면 아래 카드에 질문 전문·최근 답 두 줄·답 수", bool(card) and Q3 in card and f"답 {td.get('answer_count')}" in card
+                    and all(a["body"][:8] in card for a in (td.get("answers") or [])[:2]), card)
+            if capture:
+                pg.screenshot(path=str(capture / "question-phone-390.png"), full_page=True)
+            b = pg.locator("#pzElsewhere .pz-qcard").bounding_box()
+            opened = None
+            if b:
+                pg.touchscreen.tap(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+                try:
+                    pg.wait_for_function("() => Plaza.spot().ready", timeout=15000)
+                    opened = pg.evaluate("Plaza.spot().zone")
+                except Exception:
+                    opened = None
+            C.check("폰: 카드 한 번 탭 → 질문 자리 팝업", opened == "daily_q", opened)
+            # 12-23 검수 「폰 팝업 캡처의 파란 선택 영역 두 줄」: 글 선택이 아니라 크롬 탭 강조(카드 자리, 잠깐)였다. 카드는 탭 강조를 끄고, 선택이 안 생기는지 잰다
+            selq = pg.evaluate("(() => { const s = getSelection(); return [s.type, s.toString().length, getComputedStyle(document.querySelector('#pzElsewhere .pz-qcard')).webkitTapHighlightColor]; })()")
+            C.check("폰: 카드 탭 뒤 글 선택 없음(Range 아님·선택 글자 0), 카드 탭 강조 투명", selq[0] != "Range" and selq[1] == 0
+                    and selq[2] in ("rgba(0, 0, 0, 0)", "transparent"), selq)
+            if capture:
+                pg.screenshot(path=str(capture / "question-popup-phone-390.png"))
+            C.check("페이지 오류 0 (폰)", not perr, perr[:2])
+            ctx.close()
+        finally:
+            br.close()
+
+
+def empty_screen(C: Checks, capture: Path | None, screen: bool):
+    """질문이 한 번도 없는 새 서버: 이름표 「질문 준비 중」, 팻말 없음, 팝업 빈 상태"""
+    S = Server().start()
+    try:
+        dq = _dq(S)
+        C.check("새 서버: daily_question today null·recent []", dq.get("today") is None and dq.get("recent") == [], str(dq))
+        if not screen:
+            return
+        from playwright.sync_api import sync_playwright
+        errs = []
+        with sync_playwright() as p:
+            br = p.chromium.launch()
+            try:
+                pg = br.new_page(**DESKTOP)
+                pg.on("pageerror", lambda e: errs.append(str(e)))
+                pg.goto(S.url + "/?mode=now&motion=0")
+                pg.wait_for_function("() => window.Plaza && document.querySelectorAll('#pzThings .pz-zone').length >= 10", timeout=30000)
+                pg.evaluate(DQ_DISTRICT_JS)
+                pg.wait_for_timeout(500)
+                lab = pg.evaluate("(document.querySelector('#pzThings .pz-place[data-place=daily_q]') || {}).textContent || null")
+                sign = pg.evaluate("!!document.querySelector('#pzThings .pz-qsign')")
+                C.check("빈 상태(질문이 한 번도 없음): 이름표 「이젤 칠판 · 질문 준비 중」, 지도 위 카드 없음", bool(lab) and " ".join(lab.split()) == "이젤 칠판 · 질문 준비 중" and not sign, [lab, sign])
+                w = _open(pg)
+                C.check("빈 상태 팝업: 「오늘 질문은 아직 걸리지 않았어요」, 지난 질문도 없음 문구", "아직 걸리지 않았어요" in w["text"]
+                        and w["empty"] and "지난 질문도 없어요" in w["text"], w["text"][:200])
+                if capture:
+                    pg.screenshot(path=str(capture / "question-empty-popup-1280.png"))
+                C.check("빈 상태: 페이지 오류 0", not errs, errs[:2])
+            finally:
+                br.close()
+    finally:
+        S.stop()
+
+
+def run(C: Checks, capture: Path | None = None, screen: bool = True) -> dict:
+    S = Server().start()
+    try:
+        R = _run(C, S)
+        if screen:
+            screen_checks(C, S, R, capture)
+    finally:
+        S.stop()
+    empty_screen(C, capture, screen)
+    return {"checks": len(C.rows), "failed": len(C.failed)}
+
+
+def run_stage2(C: Checks) -> dict:
+    """run_stage2 용: 브라우저 없이 서버·공개 칸·운영자 판정만"""
+    S = Server().start()
+    try:
+        _run(C, S)
+    finally:
+        S.stop()
+    empty_screen(C, None, False)
+    return {"checks": len(C.rows)}
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--capture")
+    ap.add_argument("--no-screen", action="store_true")
+    a = ap.parse_args(argv)
+    cap = Path(a.capture).expanduser() if a.capture else None
+    if cap:
+        cap.mkdir(parents=True, exist_ok=True)
+    C = Checks()
+    try:
+        run(C, cap, screen=not a.no_screen)
+    except Exception as e:   # 옛 판에 대면 명령이 없어 중간에 멈출 수 있다 — 멈춘 것도 실패로 센다
+        C.check("완주", False, f"{type(e).__name__}: {e}"[:300])
+    print(f"\n이젤 칠판(오늘의 질문): {len(C.rows) - len(C.failed)}/{len(C.rows)} 통과")
+    return 1 if C.failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

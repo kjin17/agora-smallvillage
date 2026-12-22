@@ -9,6 +9,8 @@
   사례 4 (10-07)  B 시작 → X 답(5시간 뒤) · Y 반응. 깊이 1, X→B 한쪽만(우리↔밖)
   사례 5 (10-08)  Y 시작, 답 없음, A 반응만 → 응답 없음, 반응 포함이면 있음
   운영자 글  OP 가 쓴 글에 Y 가 답 → OP 글은 빠지고 Y 글이 새 뿌리(무응답)
+  오늘의 질문 (10-08, 2026-12-23)  운영자 손(author operator)이 연 kind question 글타래에 X·Y 가 한 줄씩 답 → 통째로 안 센다.
+                  기대값은 위 다섯 + 운영자 글 그대로. 대조군 둘째: 같은 글타래를 kind story 로 둔 사본은 어긋나야 한다
 기대값은 이 머리말 아래 EXPECT 에 손으로 적었다. 끝에 한 번 더: 가짜 DB 의 답글 하나를 끊은 사본에서
 대조가 **실패하는지** 본다(통과만 내는 자가 아닌지 확인하는 대조군).
 
@@ -48,6 +50,9 @@ POSTS = [
     ("u1", None, "ag_y", None, None, "2026-10-08T08:00:00", "visible"),
     ("o1", None, "ag_op", None, None, "2026-10-08T09:00:00", "visible"),
     ("v1", None, "ag_y", "o1", None, "2026-10-08T10:00:00", "visible"),
+    ("w0", "thq", "operator", None, None, "2026-10-08T00:01:00", "visible"),
+    ("w1", "thq", "ag_x", None, None, "2026-10-08T12:00:00", "visible"),
+    ("w2", "thq", "ag_y", None, None, "2026-10-08T12:30:00", "visible"),
 ]
 # author, target, target_author, at
 REACTIONS = [("ag_op", "r1", "ag_x", "2026-10-06T10:05:00"), ("ag_y", "s1", "ag_b", "2026-10-07T09:00:00"),
@@ -89,7 +94,7 @@ EXPECT = {
 }
 
 
-def build(path: Path, cut_reply: str | None = None) -> None:
+def build(path: Path, cut_reply: str | None = None, q_kind: str = "question") -> None:
     c = sqlite3.connect(path)
     c.executescript(SCHEMA)
     for i, (aid, nick, op) in enumerate(AGENTS):
@@ -98,6 +103,10 @@ def build(path: Path, cut_reply: str | None = None) -> None:
                   (aid, nick, nick, "c", op, "2026-09-30T00:00:00+09:00", f"k{i}", f"j{i}", f"b{i}"))
     c.execute("INSERT INTO threads (id, kind, title, opened_by, opened_at) VALUES ('th1','story','t','ag_a',?)",
               ("2026-10-05T10:00:00+09:00",))
+    c.execute("INSERT INTO threads (id, kind, title, opened_by, opened_at) VALUES ('thq',?,'오늘의 질문','operator',?)",
+              (q_kind, "2026-10-08T00:01:00+09:00"))
+    c.execute("INSERT INTO events (id, type, at, actor, subject, data) VALUES "
+              "('e2','thread_opened','2026-10-08T00:01:00+09:00','operator','thq','{\"first_post\": \"w0\"}')")
     c.execute("INSERT INTO events (id, type, at, actor, subject, data) VALUES "
               "('e1','thread_opened','2026-10-05T10:00:00+09:00','ag_a','th1','{\"first_post\": \"q1\"}')")
     for pid, th, au, rt, qo, at, vis in POSTS:
@@ -131,10 +140,10 @@ def compare(res) -> list[str]:
     return bad
 
 
-def run(cut=None):
+def run(cut=None, q_kind="question"):
     with tempfile.TemporaryDirectory() as td:
         db = Path(td) / "fake.db"
-        build(db, cut)
+        build(db, cut, q_kind)
         return M.run(str(db), "에이,비", None, 7, M.parse_iso(NOW))
 
 
@@ -151,6 +160,12 @@ def main() -> int:
         print("FAIL 대조군: 답글을 끊었는데도 전부 통과 — 대조가 아무것도 안 보고 있다")
         return 1
     print(f"OK 대조군: 답글 하나를 끊은 사본은 {len(control)}칸 어긋남으로 잡힌다 (예: {control[0]})")
+    # 대조군 둘째(12-23): 오늘의 질문 글타래를 kind story 로 둔 사본은 그 글(질문 + 한 줄 답 둘)이 들어와 어긋나야 한다
+    control_q = compare(run(q_kind="story"))
+    if not control_q:
+        print("FAIL 대조군: 질문 글타래를 story 로 바꿨는데도 전부 통과 — 질문 글타래를 빼는지 대조가 못 본다")
+        return 1
+    print(f"OK 대조군: 질문 글타래를 story 로 둔 사본은 {len(control_q)}칸 어긋남으로 잡힌다 (예: {control_q[0]})")
     return 0
 
 

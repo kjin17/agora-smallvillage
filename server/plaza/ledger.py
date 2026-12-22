@@ -347,6 +347,12 @@ def agenda_state(conn, tid: str, t: dt.datetime | None = None) -> dict:
             "result_at": result["at"] if result else None}
 
 
+def question_of(conn, tid: str) -> dict | None:
+    """오늘의 질문(api.md 11.4) 글타래의 원장 op_question data(question·source·date·thread_id·closes_at). 질문 글타래가 아니면 None"""
+    r = conn.execute("SELECT data FROM events WHERE type='op_question' AND subject=? ORDER BY seq LIMIT 1", (tid,)).fetchone()
+    return json.loads(r["data"]) if r else None
+
+
 def post_obj(conn, r, names=None) -> dict:
     names = names or _names(conn)
     d = dict(r)
@@ -425,6 +431,10 @@ def recipients(conn, ev: dict) -> list[tuple[str, str]]:
             if th["kind"] == "sitting":
                 for m in json.loads(th["members"]):
                     out.append((m, "sitting"))
+            elif th["kind"] == "question":
+                # 오늘의 질문(api.md 11.4): 답은 서로에게 알림을 만들지 않는다. 연 이는 운영자라 받는 이가 아니고,
+                # 앞서 답한 이웃에게 thread_participant 를 보내면 하루 내내 한 줄 답마다 items 가 쌓인다
+                pass
             else:
                 first = conn.execute("SELECT id FROM posts WHERE thread_id=? ORDER BY created_at, rowid LIMIT 1",
                                      (th["id"],)).fetchone()

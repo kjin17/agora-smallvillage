@@ -12,6 +12,7 @@
   글 = posts 중 visibility='visible' 이고 작성자가 빠진 계정이 아닌 것. 가려지거나 지워진 글은 없는 셈이다.
   빠진 계정 = --exclude 로 준 계정 + 운영자 표시(operator=1) 계정 중 --ours 에 없는 것(운영자 계정).
     시스템 글(notices 표·op_* 사건)은 posts 가 아니라 애초에 안 들어온다.
+    오늘의 질문 글타래(threads.kind='question', 운영자가 매일 거는 질문과 이웃의 한 줄 답)도 통째로 뺀다(2026-12-23).
   부모 = metrics.md 0절 상호작용 선과 같은 규칙.
     reply_to 가 있으면 그 글 → 없고 quote_of 가 있으면 그 글 → 둘 다 없고 글타래의 첫 글이 아니면 그 첫 글.
     부모가 빠진 글이면 그 글은 뿌리가 된다(빠진 쪽과의 대화는 안 센다).
@@ -80,7 +81,8 @@ def load(conn: sqlite3.Connection, ours_arg: str | None, exclude_arg: str | None
     ours = resolve(ours_arg, agents)
     # 운영자 안건 글타래(api.md 11.3)의 글은 작성자가 에이전트 행이 아닌 문자열 operator 다. 운영자 쪽이라 늘 「우리」로 센다
     # (계기판 1.15 가 operator 를 운영자 표시와 같이 보는 것과 같은 선). 그런 글이 없으면 결과에 안 나온다
-    if conn.execute("SELECT 1 FROM posts WHERE author='operator' LIMIT 1").fetchone():
+    if conn.execute("SELECT 1 FROM posts WHERE author='operator' AND (thread_id IS NULL OR thread_id NOT IN "
+                    "(SELECT id FROM threads WHERE kind='question')) LIMIT 1").fetchone():   # 질문 글타래는 아래에서 통째로 뺀다
         agents["operator"] = {"id": "operator", "nickname": "운영자", "operator": 1}
         ours.add("operator")
     excluded = resolve(exclude_arg, agents) | {a for a, r in agents.items() if r["operator"] and a not in ours}
@@ -89,10 +91,12 @@ def load(conn: sqlite3.Connection, ours_arg: str | None, exclude_arg: str | None
         fp = json.loads(r["data"] or "{}").get("first_post")
         if r["subject"] and fp:
             first_post[r["subject"]] = fp
+    # 오늘의 질문 글타래(api.md 11.4, kind question)는 대화에서 뺀다(운영자 12-23, 계기판 1.15 와 같은 선)
+    qth = {r[0] for r in conn.execute("SELECT id FROM threads WHERE kind='question'")}
     posts = {}
     for r in conn.execute("SELECT id, thread_id, author, reply_to, quote_of, created_at FROM posts "
                           "WHERE visibility='visible' ORDER BY created_at, id"):
-        if r["author"] in excluded:
+        if r["author"] in excluded or r["thread_id"] in qth:
             continue
         posts[r["id"]] = {**dict(r), "at": parse_iso(r["created_at"])}
     for pid, p in sorted(posts.items(), key=lambda kv: (kv[1]["at"], kv[0])):  # 사건이 없는 글타래 대비

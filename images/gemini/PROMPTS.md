@@ -299,3 +299,17 @@ Icons same size, simple, readable at small size.
 - 처리(단계): `cut_sheet.py --magenta … 3 2 seed sprout grown bloom rest wilt` → 시듦 칸은 오른쪽 아래 Gemini 반짝이 표식이 흙더미 위에 겹쳐 그 자리(854px)만 둘레 흙 색으로 메움 → 여섯 장의 흙더미 가운데(아래 20% 알파의 x 평균)·바닥을 맞춰 같은 틀에 놓고 → 폭 240(미리 곱한 알파 LANCZOS) → 자홍 번짐 min(r,b) ≤ g+10. 결과 여섯 장 240×269
 - 검사(일곱 장): 네 귀퉁이 알파 0, 보이는 픽셀 중 배경 판정식(초록 g>90·g−max(r,b)>60 / 자홍 min(r,b)>90·min(r,b)−g>60) 0, 메타데이터 청크 없음, 어두운 바탕·흰 바탕 합성을 눈으로 봄
 - 화면: `PLACES.seedbox.prop` 상자, `PLACES.seedbox.sprout` 단계 흙더미. 자리·크기는 [motion-and-map.md](../../docs/design/motion-and-map.md) 3.13
+
+## places/question.png — 이젤 칠판 (2026-12-23, Gemini 웹 D — 12-22 코드 가안을 바꿈)
+
+- 원본: Gemini 웹(전용 크롬), 2026-12-23 생성. 시안 넷(a 참나무 A자 이젤·b 지붕판과 놋쇠 등·c 대리석 받침 세발 이젤·d 낮고 넓은 자작나무 이젤 + 화분) 중 운영자가 **d** 를 골랐다(12-23 00:18). 원본 1024×1024 와 후보·비교 그림은 리포 밖 보관
+- 머리(자홍 배경, 잎이 초록이라): 「Create an image: one small object for a plaza game, drawn in EXACTLY this style: flat pastel cartoon illustration like a cozy mobile game prop, thin warm-brown outlines, isometric three-quarter top-down view, soft small drop shadow, cream / white marble / warm wood palette, for a round Greek-style white marble plaza with terracotta-roofed colonnade. Solid pure magenta (#FF00FF) background, the object centered with wide magenta margins. Do not use magenta, pink-purple or purple on the object. No text, no letters, no numbers, no labels, no writing or drawing on the board or the paper, no characters, no people.」
+- 본문(d): 「The object: a wide low wooden easel in pale birch wood with the chalkboard set a little lower for easy reading, the board dark slate-blue in a birch frame; exactly one blank cream paper sheet pinned by one small brass pin with a short soft-blue ribbon; one small cream ceramic flower pot with green leaves at the foot of the easel. Keep it compact, one object only, no ground tiles, no wall or colonnade. No mailbox, no envelope, no letter box, no bell. The main color must not be terracotta orange.」
+- 처리(리포 밖): 자홍 배경 빼기 → 자름 → 폭 240. 결과 240×306, 네 귀퉁이 알파 0, 보이는 픽셀 중 자홍 판정식(min(r,b)>90·min(r,b)−g>60) 0(초록 판정에 걸리는 17점은 화분 잎), 메타데이터 청크 없음
+- 화면: `PLACES.daily_q.prop` 폭 96(높이 122, 12-23 시설 크기 검증안 — 처음엔 세로로 길어 82 로 줄였다가 캐릭터 키 대비 소품 기준 0.85~1.55 안의 96 으로), 발끝 (250, 685), 이름표 (250, 534). 자리는 [motion-and-map.md](../../docs/design/motion-and-map.md) 3.15
+
+### 옛 가안 (2026-12-22)
+
+- AI 생성 그림이 아니다. 자리·크기를 잡으려고 코드(PIL)로 그린 평면 칠판 이젤(280×298, 투명 배경, 칠판에 핀으로 꽂은 질문 종이, 핀은 주조색 #a34d7e). 12-22 디자인에서 종·작은 우체통은 뺐다(종 구역·우편함과 헷갈림)
+- 생성 지시문(디자인 2절에서 종·우체통을 뺌): 「Cozy 2D watercolor game environment asset, a small wooden easel with a dark green chalkboard and a cream paper note pinned with two plum-colored pins, warm oak wood, hand-drawn illustration style, soft dark-brown outlines (#3a2e2b), isolated on transparent background, gentle fantasy village vibe --no bell, no mailbox, no text, no realistic 3d, no black outlines」
+- 12-23 위 Gemini 그림으로 같은 파일 이름에 갈았다. 가안은 리포 이력에만 남음

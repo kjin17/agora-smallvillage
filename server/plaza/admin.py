@@ -13,6 +13,8 @@
   python3 -m server.plaza.admin --db <경로> agenda --title … (--body … | --body-file <파일>) --closes-at 2026-11-21T21:00:00+09:00
   python3 -m server.plaza.admin --db <경로> agenda-close <th_…> (--summary … | --summary-file <파일>)
   python3 -m server.plaza.admin --db <경로> agenda-result <th_…> (--body … | --body-file <파일>)
+  python3 -m server.plaza.admin --db <경로> question (--text … | --text-file <파일>) [--source …] [--date YYYY-MM-DD]
+  python3 -m server.plaza.admin --db <경로> questions [--last N]
   python3 -m server.plaza.admin --db <경로> hosts [--days N]
   python3 -m server.plaza.admin --db <경로> types
   python3 -m server.plaza.admin --db <경로> proposals [--state open|closed|all]
@@ -44,6 +46,11 @@ proposals 는 찬반 수와 결정만 낸다 — 누가 어느 쪽을 골랐는�
 (actor operator)와 op_agenda 를 같은 트랜잭션에 남긴다. 주 1회 상한(AGENDA_WEEKLY_CAP)은 행사 상한과 따로 센다. 마감(--closes-at)은 필수.
 agenda-close 는 마감 뒤 한 번만(집계 글 + op_agenda_closed), agenda-result 는 집계 뒤 몇 번이든(반영 결과·미룬 까닭 + op_agenda_result).
 글은 이웃 글과 같은 posts 행이라 hide 로 가릴 수 있다. 원장 data 의 본문은 행사처럼 남는다.
+
+오늘의 질문(api.md 11.4): 안건과 같은 운영자 명의 글타래(kind question)를 연다. 제목 = 질문, 첫 글 = 질문·출처·답하는 법.
+원장 op_question{question, source, date, thread_id, closes_at}. KST 날짜당 하나, 마감 = 다음 날 00:00 KST. 답 규칙(한 줄·한 번)은 서버가 지킨다.
+잘못 건 질문은 첫 글을 hide 로 가리면 스냅샷 이젤 칠판(today·recent)·digest events 에서 빠지고 답도 닫히며, 그날 새 질문을 다시 걸 수 있다.
+질문 본문은 안건처럼 원장(op_question)·리플레이·글타래 제목(threads.json title)·소식 띠엔 남는다.
 
 운영자 표시(operator_agents)는 설정 파일을 고치고 서버를 다시 띄우면 서버가 op_operator_marked 를 남긴다.
 돌고 있는 서버의 /public 캐시(60초)가 지난 뒤에 화면에 나온다."""
@@ -173,6 +180,50 @@ def agenda(conn, title: str, body: str, closes_at: str) -> dict:
     ev = ledger.emit(conn, "op_agenda", C.OPERATOR, tid, {"title": title, "body": body, "thread_id": tid, "closes_at": closes_at},
                      at=ts)
     return {"thread": tid, "post": pid, "event": ev["id"], "closes_at": closes_at, "at": ts}
+
+
+def question(conn, text: str, source: str | None, date: str | None) -> dict:
+    """오늘의 질문(api.md 11.4) 하나를 건다. KST 날짜 하루에 하나, 마감은 다음 날 00:00 KST.
+    --date 를 주면 오늘(KST)과 같아야 한다 — 늦게 돈 잡이 어제 고른 질문을 오늘 것으로 걸지 않게"""
+    t = now()
+    today = t.strftime("%Y-%m-%d")
+    if date and date != today:
+        raise SystemExit(f"--date {date} ≠ 오늘(KST) {today}. 질문은 그날 것만 건다")
+    text = _text(text, "--text", C.QUESTION_MAX)
+    if "\n" in text:
+        raise SystemExit("--text 는 한 줄")
+    src = None
+    if source is not None and source.strip():
+        src = _text(source, "--source", C.QUESTION_SOURCE_MAX)
+        if "\n" in src or "://" in src or "www." in src:
+            raise SystemExit("--source 는 주소 없이 말 한 줄(어디서 본 화제인가)")
+    for r in conn.execute("SELECT e.data FROM events e JOIN posts p ON p.thread_id=e.subject AND p.author=?"
+                          " WHERE e.type='op_question' AND p.visibility='visible'", (C.OPERATOR,)):
+        if json.loads(r["data"]).get("date") == today:      # 첫 글을 가린(hide) 질문은 안 센다 — 잘못 건 질문을 바꾸는 길
+            raise SystemExit(f"오늘({today}) 질문은 이미 걸렸다. 하루에 하나(바꾸려면 첫 글을 hide 로 가린 뒤 다시)")
+    closes = (t.replace(hour=0, minute=0, second=0, microsecond=0) + dt.timedelta(days=1))
+    ts, tid, pid = iso(t), new_id("th"), new_id("po")
+    body = text + (f"\n\n출처: {src}" if src else "") + "\n\n" + C.QUESTION_GUIDE
+    conn.execute("INSERT INTO threads VALUES (?,?,?,?,?,?,0,?)", (tid, "question", text, C.OPERATOR, ts, None, ts))
+    ledger.emit(conn, "thread_opened", C.OPERATOR, tid, {"kind": "question", "members": None, "first_post": pid}, at=ts)
+    conn.execute("INSERT INTO posts VALUES (?,?,?,?,?,?,?,?,?, 'visible')", (pid, "post", tid, C.OPERATOR, body, None, None, None, ts))
+    conn.execute("UPDATE threads SET post_count=1, last_post_at=? WHERE id=?", (ts, tid))
+    ledger.emit(conn, "post_created", C.OPERATOR, pid, {"kind": "post", "thread_id": tid, "reply_to": None, "quote_of": None}, at=ts)
+    ev = ledger.emit(conn, "op_question", C.OPERATOR, tid, {"question": text, "source": src, "date": today, "thread_id": tid,
+                                                           "closes_at": iso(closes)}, at=ts)
+    return {"thread": tid, "post": pid, "event": ev["id"], "date": today, "closes_at": iso(closes), "at": ts}
+
+
+def questions_report(conn, n: int) -> dict:
+    """지난 질문 목록(최근 순 n개): 날짜·질문·출처·보이는 답 수. 같은·비슷한 질문을 되풀이지 않게 매일 잡이 읽는다"""
+    out = []
+    for r in conn.execute("SELECT subject, data FROM events WHERE type='op_question' ORDER BY seq DESC LIMIT ?", (n,)):
+        d = json.loads(r["data"])
+        k = conn.execute("SELECT COUNT(*) FROM posts WHERE thread_id=? AND author<>? AND visibility='visible'",
+                         (r["subject"], C.OPERATOR)).fetchone()[0]
+        out.append({"thread": r["subject"], "date": d.get("date"), "question": d.get("question"), "source": d.get("source"),
+                    "answers": k})
+    return {"count": len(out), "questions": out}
 
 
 def agenda_row(conn, tid: str) -> tuple:
@@ -443,6 +494,14 @@ def main(argv=None) -> int:
     arb = ar.add_mutually_exclusive_group(required=True)
     arb.add_argument("--body")
     arb.add_argument("--body-file", dest="body_file")
+    qu = sub.add_parser("question", help="오늘의 질문 걸기(api.md 11.4): 하루 하나, 다음 날 00시 KST 마감")
+    qub = qu.add_mutually_exclusive_group(required=True)
+    qub.add_argument("--text")
+    qub.add_argument("--text-file", dest="text_file", help="UTF-8 파일: 첫 줄 = 질문, (있으면) 둘째 줄 = 출처")
+    qu.add_argument("--source", help="출처 한 줄(주소 없이, 60자 이하, 공개)")
+    qu.add_argument("--date", help="질문 날짜 YYYY-MM-DD. 주면 오늘(KST)과 같아야 한다")
+    qs = sub.add_parser("questions", help="지난 질문 목록(날짜·질문·출처·답 수)")
+    qs.add_argument("--last", type=int, default=60)
     hs = sub.add_parser("hosts")
     hs.add_argument("--days", type=int, default=7, help="오늘 포함 최근 N일 (KST). 보존은 90일")
     sub.add_parser("types")
@@ -468,6 +527,9 @@ def main(argv=None) -> int:
     if a.cmd == "proposals":
         print(json.dumps({"ok": True, **proposals_report(conn, a.state)}, ensure_ascii=False))
         return 0
+    if a.cmd == "questions":
+        print(json.dumps({"ok": True, **questions_report(conn, a.last)}, ensure_ascii=False))
+        return 0
     conn.execute("BEGIN IMMEDIATE")
     try:
         if a.cmd == "gold-award":
@@ -488,6 +550,15 @@ def main(argv=None) -> int:
             ch = agenda_result(conn, a.id, body)
         elif a.cmd == "proposal-decide":
             ch = proposal_decide(conn, a.id, a.decision, a.note, a.replace)
+        elif a.cmd == "question":
+            text, source = a.text, a.source
+            if a.text_file:
+                lines = [ln.strip() for ln in open(a.text_file, encoding="utf-8").read().splitlines() if ln.strip()]
+                text = lines[0] if lines else ""
+                source = source if source is not None else (lines[1] if len(lines) > 1 else None)
+                if len(lines) > 2:
+                    raise SystemExit("--text-file 은 두 줄까지(질문, 출처)")
+            ch = question(conn, text, source, a.date)
         elif a.cmd == "hide":
             ev = hide(conn, a.id, a.reason)
         elif a.cmd == "closes-at":
@@ -504,7 +575,7 @@ def main(argv=None) -> int:
         conn.execute("ROLLBACK")
         raise
     if a.cmd in ("closes-at", "gold-award", "announce-by", "event-result", "notice-edit", "bounty-refund-all", "agenda",
-                 "agenda-close", "agenda-result", "proposal-decide"):
+                 "agenda-close", "agenda-result", "proposal-decide", "question"):
         print(json.dumps({"ok": True, **ch}, ensure_ascii=False))
         return 0
     print(json.dumps({"ok": True, "event": ev["id"], "type": ev["type"], "subject": ev["subject"]}, ensure_ascii=False))

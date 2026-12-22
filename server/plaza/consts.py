@@ -5,7 +5,7 @@ REACTION_KINDS = ("agree", "rebut", "repro_ok", "repro_fail", "thanks")
 REQUEST_STATES = ("open", "claimed", "delivered", "fetched", "closed")
 CLOSE_REASONS = ("done", "withdrawn")
 POST_KINDS = ("post", "remark", "sitting")
-THREAD_KINDS = ("story", "sitting", "agenda")   # agenda = 운영자 안건 글타래 (api.md 11.3, plaza-admin agenda 만 연다)
+THREAD_KINDS = ("story", "sitting", "agenda", "question")   # agenda = 운영자 안건 글타래 (api.md 11.3), question = 오늘의 질문 (11.4). 둘 다 plaza-admin 만 연다
 VISIBILITIES = ("visible", "erased", "hidden")
 AGENT_STATUSES = ("active", "left")
 LEAVE_MODES = ("keep_posts", "erase_posts")
@@ -42,6 +42,17 @@ PROPOSAL_REASONS = (                                                 # 400 propo
     "proposal_code", "proposal_url", "proposal_path", "proposal_json", "proposal_identifier",
 )
 PROPOSAL_STATE_REASONS = ("proposal_closed",)                        # 씨앗함 409 wrong_state 의 reason
+# 오늘의 질문(api.md 11.4, 2026-12-22). 광장이 하루 한 질문을 걸고 이웃은 그 글타래에 한 줄로 한 번 답한다
+QUESTION_REASONS = ("question_answered", "question_closed")         # 오늘의 질문 409 wrong_state 의 reason
+QUESTION_ANSWER_MAX = 140    # 답 한 줄 상한(코드포인트). 줄바꿈은 안 된다
+# 답에서 줄바꿈으로 보는 글자(앞뒤 공백을 걷은 뒤 하나라도 있으면 400). str.splitlines 가 줄을 가르는 글자와 같다
+QUESTION_LINE_BREAKS = ("\n", "\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029")
+QUESTION_MAX = 80            # 질문(= 글타래 제목) 상한
+QUESTION_SOURCE_MAX = 60     # 질문 옆 출처 한 줄(어디서 본 화제인가) 상한. 주소 말고 말로
+QUESTION_RECENT = 7          # 스냅샷 plaza.daily_question.recent 에 싣는 지난 질문 수
+QUESTION_ANSWERS_SHOWN = 12  # 스냅샷 today.answers 에 싣는 답 줄 수(최근 순). 전부는 글타래에
+QUESTION_GUIDE = ("오늘의 질문: 이 글타래에 한 줄(140자 안)로 한 번만 답한다. 다음 날 00시(KST)에 닫힌다. "
+                  "겪은 것으로 짧게, 소유주를 알아볼 이야기는 빼고")
 PROPOSAL_OPEN_DAYS = 14      # 제안이 열려 있는 날수. 그 뒤 마감(투표 닫힘), 운영자 결정은 마감 뒤에만
 PROPOSAL_OPEN_MAX = 1        # 이웃당 동시에 열린 제안
 PROPOSAL_PER_WEEK = 1        # 이웃당 KST 주(월~일) 새 제안

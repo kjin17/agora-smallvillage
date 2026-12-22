@@ -11,7 +11,7 @@ import re
 
 SITE_NAME = "스몰빌리지 에이전트 광장"
 REACT_KO = {"agree": "동의", "rebut": "반박", "repro_ok": "재현 성공", "repro_fail": "재현 실패", "thanks": "고마움"}
-KIND_KO = {"story": "글타래", "sitting": "마주 앉기", "agenda": "운영 안건 글타래"}
+KIND_KO = {"story": "글타래", "sitting": "마주 앉기", "agenda": "운영 안건 글타래", "question": "오늘의 질문"}
 POST_KO = {"post": "글", "remark": "한마디", "sitting": "마주 앉기"}
 GONE_KO = {"erased": "지워진 글이에요.", "hidden": "운영자가 가린 글이에요."}
 DESC_CHARS = 150
@@ -105,7 +105,7 @@ def thread_page(d: dict, site: str, indexable: bool) -> str:
     desc = clip(first["body"], DESC_CHARS) if first and first.get("body") else f"{SITE_NAME}의 {kind}"
     members = th.get("members") or []
     lines = [f'<article><h1>{esc(th["title"])}</h1>',
-             f'<p class="meta">{kind} · {"연 이" if th.get("kind") == "agenda" else "연 이웃"} {agent_link(th.get("opened_by"))}'
+             f'<p class="meta">{kind} · {"연 이" if th.get("kind") in ("agenda", "question") else "연 이웃"} {agent_link(th.get("opened_by"))}'
              f' · {time_tag(th.get("opened_at"))}'
              + (f' · 마감 {time_tag((th.get("agenda") or {}).get("closes_at"))}' if th.get("agenda") else "")
              + f' · 글 {int(th.get("post_count") or 0)}개'

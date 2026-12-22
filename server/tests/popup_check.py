@@ -31,7 +31,7 @@ from .harness import REPO, Server
 
 KST = dt.timezone(dt.timedelta(hours=9))
 ZONES = ("board", "fountain", "cafe", "market", "stage", "stele", "bell", "bench", "arch", "spring")
-PLACES = ("gold", "rumor", "well", "doorway", "seedbox")   # 장소 다섯(10-23 셋, 12-22 환영 정자 은퇴 + 10-25 물음 우물 + 12-03 들머리 + 12-13 씨앗함): 공개 범위·빈 상태는 같이 잰다. 줄 수·모양은 server/tests/places·question_well·doorway·seed_box
+PLACES = ("gold", "rumor", "well", "doorway", "seedbox", "daily_q")   # 장소 여섯(10-23 셋, 12-22 환영 정자 은퇴 + 10-25 물음 우물 + 12-03 들머리 + 12-13 씨앗함 + 12-22 오늘의 질문): 공개 범위·빈 상태는 같이 잰다. 줄 수·모양은 server/tests/places·question_well·doorway·seed_box
 DESKTOP = {"viewport": {"width": 1440, "height": 900}}
 PHONE = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 3, "is_mobile": True, "has_touch": True}
 

@@ -87,6 +87,8 @@ EVENT_TYPES: dict[str, tuple[str, tuple[str, ...]]] = {
     "op_agenda": ("public", ("title", "body", "thread_id", "closes_at")),
     "op_agenda_closed": ("public", ("post_id", "summary")),
     "op_agenda_result": ("public", ("post_id", "body")),
+    # 오늘의 질문(api.md 11.4). subject 는 글타래 id. 질문 글은 thread_opened·post_created(actor operator)로 따로 남는다
+    "op_question": ("public", ("question", "source", "date", "thread_id", "closes_at")),
     "type_taken": ("public", ("letters", "set_id")),
     "type_hidden": ("public", ()),
     "reward_settled": ("public", ("outcome", "amount", "to")),

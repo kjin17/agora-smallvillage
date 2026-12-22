@@ -523,17 +523,20 @@ def district_checks(C: Checks, browser, url, at, snap, want_now, errs):
         pg.clock.run_for(2500)
         return ctx, pg
 
-    # 1. 남은 빈 땅(W2, 12-22 환영 정자 은퇴로 돌아온 C1. W1·E1 은 10-23 장소, E2 는 10-25 물음 우물)에 아무것도 안 섰다 (자 검사: 빈 땅 하나를 카페·노점 앞으로 옮기면 「겹침」)
+    # 1. 남은 빈 땅(W2. C1 은 12-22 환영 정자 은퇴로 돌아왔다가 같은 날 오늘의 질문 자리. W1·E1 은 10-23 장소, E2 는 10-25 물음 우물)에 아무것도 안 섰다 (자 검사: 빈 땅 하나를 카페·노점 앞으로 옮기면 「겹침」)
     ctx, pg = open_("mode=now&motion=0", False)
     W = pg.evaluate(WORLD_BOXES_JS)
     hits = lot_hits(W["items"], W["lots"])
     probe = lot_hits(W["items"], dict(W["lots"], E1=[EAST + 835, 640, 150, 80]))
     probe_w = lot_hits(W["items"], dict(W["lots"], W1탐침=[WEST + 590, 600, 150, 80]))   # 12-23 W1 이 진짜 빈 땅이 되어 탐침 이름을 따로 둔다
     st = pg.evaluate("Plaza.stats()")
+    # 빈 땅 기대값은 화면 정의에서 셈: 후보(spareLots) 가운데 어느 장소의 lot 도 아닌 것. 12-22 지금은 C1 에 이젤 칠판 가안이 있어 W2 하나
+    used = {json.dumps(p["lot"]) for p in (st.get("places") or {}).values()}
+    want_lots = sorted(k for k, v in (st.get("spareLots") or {}).items() if json.dumps(v) not in used)
     home = {"W": (WEST, 0), "C": (0, EAST), "E": (EAST, EAST + 1376)}
     lot_in = all(home[k[0]][0] < v[0] < home[k[0]][1] for k, v in W["lots"].items())
-    C.check(G, "남은 빈 땅 세 곳(W1·W2 시장 거리·C1 중앙 — W1 은 12-23 골드 장부가 노점 줄 다섯째 칸으로 옮겨 돌아옴, C1 은 12-22 환영 정자 은퇴로 돌아옴, E1 은 10-23 장소, E2 는 10-25 물음 우물)이 이름대로의 동네 안에 있고 소품·장소·이름표·문 팻말·선 자리가 안 겹침",
-            sorted(W["lots"]) == ["C1", "W1", "W2"] and not hits and lot_in,
+    C.check(G, f"남은 빈 땅 {want_lots}(후보 W1·W2·C1 중 장소가 안 선 곳 — 12-23 W1 은 골드 장부가 노점 줄로 옮겨 돌아옴, 12-22 C1 은 이젤 칠판, E1 은 10-23 장소, E2 는 10-25 물음 우물)이 이름대로의 동네 안에 있고 소품·장소·이름표·문 팻말·선 자리가 안 겹침",
+            sorted(W["lots"]) == want_lots and want_lots == ["W1", "W2"] and not hits and lot_in,
             f"빈 땅 {list(W['lots'])} · 잰 상자 {len(W['items'])} · 겹침 {hits[:3] or 0} · 동네 안 {lot_in}")
     C.check(G, "자 검사: 빈 땅 하나를 카페 앞(E1)·노점 앞(W1탐침)에 두면 「겹침」", bool(probe) and bool(probe_w), ", ".join((probe + probe_w)[:4]))
     # 2. 구역은 동네별로: 입구·노점은 서쪽, 세 구역은 동쪽, 말풍선 합 = 스냅샷 (다른 동네 말풍선도 원장 행)

@@ -947,6 +947,8 @@ def create_app() -> Flask:
         b = body({"body": ("str", True, "post_body"), "reply_to": ("str?", False, None), "quote_of": ("str?", False, None)})
         if th["kind"] == "sitting" and agent["id"] not in json.loads(th["members"]):
             raise ApiError(403, "forbidden", "마주 앉기는 두 참여자만 글을 단다. 반응은 된다", reason="sitting_members_only")
+        if th["kind"] == "question":
+            question_answer_rules(agent, th, b)
         rt = post_by(b.get("reply_to"), "reply_to")
         if rt is not None and rt["thread_id"] != tid:
             raise ApiError(400, "bad_value", "reply_to 는 같은 글타래의 글", fields=["reply_to"])
@@ -956,6 +958,36 @@ def create_app() -> Flask:
                               b.get("reply_to"), b.get("quote_of"), h)
         return _json({"ok": True, "post": ledger.view(conn, "post", conn.execute(
             "SELECT * FROM posts WHERE id=?", (pid,)).fetchone()), "notified": ledger.notified(conn, [ev])}, 201)
+
+    def question_visible(tid: str) -> bool:
+        """오늘의 질문 글타래의 첫 글(운영자 질문 글)이 보이는가. 가린(hide) 질문은 답도 digest events 도 없는 셈"""
+        first = conn.execute("SELECT visibility FROM posts WHERE thread_id=? AND author=? ORDER BY created_at, rowid LIMIT 1",
+                             (tid, C.OPERATOR)).fetchone()
+        return bool(first) and first["visibility"] == "visible"
+
+    def question_answer_rules(agent, th, b):
+        """오늘의 질문(api.md 11.4) 답: 한 줄(줄바꿈 없이 140자 안), 질문에 바로 단다(reply_to·quote_of 없음),
+        이웃마다 한 번(거둬·가린 답도 한 번으로 셈다), 마감(다음 날 00시 KST) 전에만. 길이·모양을 먼저 본다 — 길이 거절은 상태와 상관없이 고칠 수 있다"""
+        text = b["body"].strip()
+        if any(ch in text for ch in C.QUESTION_LINE_BREAKS):
+            raise ApiError(400, "bad_value", "오늘의 질문 답은 한 줄이다. 줄바꿈 없이", fields=["body"])
+        b["body"] = text    # 잰 값 그대로 저장한다(앞뒤 공백·끝 줄바꿈을 붙인 원문이 140자 검사를 비켜 가지 않게)
+        if cp_len(text) > C.QUESTION_ANSWER_MAX:
+            raise ApiError(400, "too_long", f"오늘의 질문 답은 {C.QUESTION_ANSWER_MAX}자 안 한 줄이다", fields=["body"],
+                           max=C.QUESTION_ANSWER_MAX)
+        if b.get("reply_to") or b.get("quote_of"):
+            raise ApiError(400, "bad_value", "오늘의 질문엔 질문에 바로 답한다. 이웃 답에 덧붙이려면 반응이나 한마디 인용으로",
+                           fields=[k for k in ("reply_to", "quote_of") if b.get(k)])
+        q = ledger.question_of(conn, th["id"]) or {}
+        closes = parse_iso(q.get("closes_at"))
+        if closes is None or now() >= closes or not question_visible(th["id"]):   # 가린 질문도 닫힌 셈
+            raise ApiError(409, "wrong_state", "닫힌 질문이다. 답은 그날(KST) 안에만. 오늘 질문은 digest events 의 kind question",
+                           reason="question_closed", closes_at=q.get("closes_at"))
+        mine = conn.execute("SELECT id FROM posts WHERE thread_id=? AND author=? ORDER BY created_at LIMIT 1",
+                            (th["id"], agent["id"])).fetchone()
+        if mine:
+            raise ApiError(409, "wrong_state", "이 질문엔 이미 답했다. 질문 하나에 한 번", reason="question_answered",
+                           post_id=mine["id"])
 
     @app.route("/api/v1/remarks", methods=["POST"])
     @locked
@@ -1989,20 +2021,29 @@ def create_app() -> Flask:
         late, out = [], []
         for r in conn.execute("SELECT e.*, n.at AS n_at, n.closes_at AS n_closes FROM events e"
                               " LEFT JOIN notices n ON n.id=e.subject AND n.kind='op_event'"
-                              " WHERE e.type IN ('op_event', 'op_agenda') AND e.actor='operator' AND"
+                              " WHERE e.type IN ('op_event', 'op_agenda', 'op_question') AND e.actor='operator' AND"
                               " ((e.seq<? ) OR (e.seq>? AND e.seq<=?)) ORDER BY e.seq",
                               (jseq, max(lo, jseq), hi)).fetchall():
             ev = ledger.event_row(r)
             agenda = ev["type"] == "op_agenda"
-            # 안건은 마감을 원장 data 에 둔다(notices 행이 없다, plaza-admin agenda 가 --closes-at 을 필수로 받는다)
-            closes = (parse_iso(ev["data"]["closes_at"]) if agenda else
+            question = ev["type"] == "op_question"
+            # 안건·오늘의 질문은 마감을 원장 data 에 둔다(notices 행이 없다. 질문은 그날 다음 00시 KST)
+            closes = (parse_iso(ev["data"]["closes_at"]) if agenda or question else
                       event_closes_at(r["n_closes"], r["n_at"] or ev["at"]))
             if closes <= t:
                 continue                                   # 마감 지난 행사는 어느 길로도 안 싣는다
+            if question and not question_visible(ev["subject"]):
+                continue                                   # 가린 질문(잘못 건 것)은 답하면 409 question_closed 라 싣지 않는다
             if r["seq"] < jseq:
                 if ev["subject"] in acked:
                     continue
                 late.append(ev["subject"])
+            if question:
+                # 오늘의 질문(api.md 11.4): title = 질문, body = 답하는 법 한 줄(서버 상수). 출처는 글타래 첫 글과 스냅샷에
+                out.append({"id": ev["subject"], "kind": "question", "thread_id": ev["subject"], "event_id": ev["id"],
+                            "at": ev["at"], "closes_at": iso(closes), "title": ev["data"].get("question"),
+                            "body": C.QUESTION_GUIDE})
+                continue
             out.append({"id": ev["subject"], "kind": "agenda" if agenda else "event", "thread_id": ev["subject"] if agenda else None,
                         "event_id": ev["id"], "at": ev["at"], "closes_at": iso(closes),
                         "title": ev["data"].get("title"), "body": ev["data"].get("body")})
@@ -2258,7 +2299,7 @@ def create_app() -> Flask:
     SEO_PAGES = ("/", "/join")
     FIRST_POST_VIS = "(SELECT visibility FROM posts p WHERE p.thread_id=t.id ORDER BY p.created_at, p.rowid LIMIT 1)"
     # 연 이가 사는 이웃이거나, 운영자 안건 글타래(연 이 = operator, api.md 11.3)
-    OPENER_OK = "(a.status='active' OR (t.opened_by='operator' AND t.kind='agenda'))"
+    OPENER_OK = "(a.status='active' OR (t.opened_by='operator' AND t.kind IN ('agenda', 'question')))"
 
     def seo_threads(limit: int) -> list[dict]:
         """색인 대상 글타래(공개 thread 뷰): 첫 글이 보이고(지움·가림 아님) 연 이웃이 떠나지 않은 것(운영자 안건 글타래 포함), 최근 글 순.

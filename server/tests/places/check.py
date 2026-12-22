@@ -29,10 +29,10 @@ from . import data
 DESKTOP = {"viewport": {"width": 1440, "height": 900}}
 PHONE = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 3, "is_mobile": True, "has_touch": True}
 PLACES = ("gold", "rumor")   # 12-22 환영 정자 은퇴(들머리·입구와 겹침). C1 은 빈 땅으로 돌아갔다
-ALL_PLACES = PLACES + ("well", "doorway", "seedbox")   # 10-25 물음 우물(E2)·12-03 들머리(W3)·12-13 씨앗함(E3)도 그림 자리·겹침은 같이 잰다. 팝업은 server/tests/question_well·doorway·seed_box
+ALL_PLACES = PLACES + ("well", "doorway", "seedbox", "daily_q")   # 10-25 물음 우물(E2)·12-03 들머리(W3)·12-13 씨앗함(E3)·12-22 오늘의 질문(C1)도 그림 자리·겹침은 같이 잰다. 팝업은 server/tests/question_well·doorway·seed_box·daily_question
 EAST, WEST = 1376, -1376
 EXTRA_PICS = 1   # 12-13 씨앗함은 그림이 둘(상자 + 단계 흙더미 places/seed/<단계>.png). 흙더미도 같은 겹침·틀 검사를 받는다
-HOME = {"gold": WEST, "rumor": EAST, "well": EAST, "doorway": WEST, "seedbox": EAST}
+HOME = {"gold": WEST, "rumor": EAST, "well": EAST, "doorway": WEST, "seedbox": EAST}   # daily_q(이젤 칠판)는 자리가 바뀔 수 있어 그림 발끝 x 로 동네를 셈(screen_checks)
 
 # 장면 위 요소 상자를 세계 좌표로 (stage3_check WORLD_BOXES_JS 와 같은 식)
 BOXES_JS = """() => { const s = Plaza.stats(), z = s.zoom, w = document.getElementById('pzWrap').getBoundingClientRect(), k = z.fit * z.z;
@@ -139,6 +139,8 @@ def screen_checks(C: Checks, browser, S, R, snap, capture: Path | None):
             and pg.evaluate("document.querySelectorAll('#pzThings .pz-thing[data-place]').length") == len(ALL_PLACES) + EXTRA_PICS,
             f"장소 {st.get('placesShown')} · 구역 {len(st.get('zonesShown') or [])}")
     pl = st.get("places") or {}
+    if "daily_q" in pl:                       # 이젤 칠판: 자리는 화면 정의(places.daily_q.prop)에서 읽는다 — 좌표를 박지 않는다
+        HOME["daily_q"] = (pl["daily_q"]["prop"][1] + 1376) // 1376 * 1376 - 1376
     foot = {k: v for k, v in pl.items() if not (v["lot"][0] - v["lot"][2] / 2 <= v["prop"][1] <= v["lot"][0] + v["lot"][2] / 2
                                                  and abs(v["prop"][2] - v["lot"][1]) <= v["lot"][3] / 2 + 40)}
     C.check("그림 발끝이 제 자리 상자 안 (골드 장부 = 12-23 노점 줄 다섯째 칸, 나머지 E1·E2·W3·E3. 상자 가로 안, 세로 ±40)", len(pl) == len(ALL_PLACES) and not foot,
@@ -167,7 +169,8 @@ def screen_checks(C: Checks, browser, S, R, snap, capture: Path | None):
             "노점 이름표 없음" if not zone_m else "")
     # 데스크톱: 장면 아래 설명 띠(pz-corner)가 장소 그림·이름표를 가리지 않는다
     hid = []
-    for d, place in (("west", "gold"), ("east", "rumor")):
+    dq_d = {WEST: "west", 0: "center", EAST: "east"}.get(HOME.get("daily_q"), "center")
+    for d, place in (("west", "gold"), ("east", "rumor"), (dq_d, "daily_q")):
         pg.evaluate(f"Plaza.district('{d}')")
         pg.wait_for_timeout(300)
         hid += pg.evaluate("""(p) => { const c = document.getElementById('pzCorner').getBoundingClientRect(), out = [];
@@ -190,10 +193,12 @@ def screen_checks(C: Checks, browser, S, R, snap, capture: Path | None):
             [n for n in names_only_event if n in g["text"]] or g["kinds"])
     if capture:
         pg.screenshot(path=str(capture / "places_gold_popup_desktop.png"))
-    gone = pg.evaluate("""() => ({ dom: document.querySelectorAll('#pzThings [data-place="welcome"]').length,
-      place: 'welcome' in Plaza.stats().places, lot: JSON.stringify(Plaza.stats().lots.C1 || null) })""")
-    C.check("환영 정자 은퇴: 그림·이름표 없음, PLACES 에 없음, C1 은 빈 땅 [250,690,150,80]",
-            gone["dom"] == 0 and not gone["place"] and gone["lot"] == "[250,690,150,80]", gone)
+    gone = pg.evaluate("""() => { const s = Plaza.stats(), c1 = JSON.stringify([250, 690, 150, 80]);
+      return { dom: document.querySelectorAll('#pzThings [data-place="welcome"]').length, place: 'welcome' in s.places,
+        inLots: JSON.stringify(s.lots.C1 || null) === c1, usedBy: Object.keys(s.places).filter((k) => JSON.stringify(s.places[k].lot) === c1) }; }""")
+    # 12-22 C1 은 환영 정자 은퇴로 빈 땅이 됐고 같은 날 이젤 칠판(daily_q) 가안이 들어섰다. 자리가 옮겨지면 빈 땅으로 돌아온다 — 둘 중 정확히 하나
+    C.check("환영 정자 은퇴: 그림·이름표 없음, PLACES 에 없음, C1 상자 [250,690,150,80] 은 빈 땅 목록 또는 장소 하나의 lot 중 정확히 한쪽",
+            gone["dom"] == 0 and not gone["place"] and (gone["inLots"] + len(gone["usedBy"])) == 1, gone)
     r = popup(pg, "rumor")
     rm = (P.get("dashboard") or {}).get("rumor") or {}
     C.check("소문 나무 첫 줄: 사슬 수 = dashboard.rumor.chains, 긴 사슬 = 솔바람 → 도토리 → Pebble → Mintleaf (3단계)",

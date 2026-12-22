@@ -153,13 +153,23 @@ def cross_ratio(L: Ledger) -> dict:
 
 
 # ── 1.15 대화가 이어졌나 ──
+def question_threads(L: Ledger) -> set:
+    """오늘의 질문 글타래 id(thread_opened kind question 또는 op_question 의 subject)"""
+    return {e["subject"] for e in L.events
+            if (e["type"] == "thread_opened" and e["data"].get("kind") == "question") or e["type"] == "op_question"}
+
+
 def _reply_tree(L: Ledger):
     """1.15 의 글 나무: 공개 본문이 보이는 글, 부모 = reply_to → quote_of → 글타래 첫 글(0절 상호작용 선). 부모가 안 보이면 뿌리.
     대화(1.15)와 물음 우물(plaza.unanswered)이 같은 나무를 쓴다 — 두 숫자가 어긋나지 않게"""
     first = {e["data"].get("thread_id") or e["subject"]: e["data"].get("first_post")
              for e in L.events if e["type"] == "thread_opened" and e["data"].get("first_post")}
+    # 오늘의 질문 글타래(api.md 11.4)는 대화 나무에서 뺀다(운영자 12-23): 매일 질문 하나에 한 줄 답이 모여
+    # 「답 받은 글」·깊이·첫 답 시간이 질문 하나로 채워지면 이웃끼리 대화가 이어졌는지를 못 본다. 게시판 목록엔 그대로 남는다
+    qth = question_threads(L)
     posts = {pid: p for pid, p in L.posts.items()
-             if p.get("visibility", "visible") == "visible" and _rid(p, "author") and p.get("created_at")}
+             if p.get("visibility", "visible") == "visible" and _rid(p, "author") and p.get("created_at")
+             and p.get("thread_id") not in qth}
     au = {pid: _rid(p, "author") for pid, p in posts.items()}
     at = {pid: parse_iso(p["created_at"]) for pid, p in posts.items()}
 
@@ -299,6 +309,41 @@ def doorway(L: Ledger) -> dict:
         rows.append({"agent": L.ref(a["id"]), "joined_at": a["joined_at"], "remark": rem})
     return {"window_days": DOORWAY_DAYS, "count": len(new), "with_remark": sum(1 for a in new if a["id"] in first),
             "rows": rows}
+
+
+def daily_question(L: Ledger) -> dict:
+    """이젤 칠판(오늘의 질문)(스냅샷 plaza.daily_question, snapshot-plaza.md 2절, api.md 11.4, 2026-12-22).
+    today = 오늘(KST) 날짜로 건 질문 가운데 마감 전이고 첫 글(운영자 질문 글)이 보이는 것, 없으면 null.
+    답 = 그 글타래에 이웃이 단 보이는 글(운영자 글·거둔·가린·지운 글 뺀). answer_count = 그 수, answers = 최근 순 12줄.
+    recent = 그 앞의 질문(첫 글이 보이는 것) 최근 순 7개와 그 답 수. 값은 전부 공개 원장 op_question 행과 글 공개 칸에서 온다"""
+    from .consts import QUESTION_ANSWERS_SHOWN, QUESTION_RECENT
+    by_thread: dict[str, list] = defaultdict(list)
+    for pid, p in L.posts.items():
+        if p.get("thread_id"):
+            by_thread[p["thread_id"]].append((pid, p))
+    today_s = L.now.strftime("%Y-%m-%d")
+    qs = []
+    for e in L.events:
+        if e["type"] != "op_question" or e["_t"] > L.now:
+            continue
+        d, tid = e["data"], e["subject"]
+        rows = by_thread.get(tid, [])
+        first = [p for _, p in rows if _rid(p, "author") == OPERATOR]
+        if not first or min(first, key=lambda p: p["created_at"]).get("visibility", "visible") != "visible":
+            continue                                   # 가린 질문(잘못 건 것)은 없는 셈
+        ans = [(pid, p) for pid, p in rows if _rid(p, "author") not in (None, OPERATOR)
+               and p.get("visibility", "visible") == "visible" and p.get("body") is not None
+               and parse_iso(p["created_at"]) <= L.now]
+        ans.sort(key=lambda x: (x[1]["created_at"], x[0]), reverse=True)
+        qs.append({"id": tid, "question": d.get("question"), "source": d.get("source"), "date": d.get("date"),
+                   "asked_at": e["at"], "closes_at": d.get("closes_at"), "answer_count": len(ans),
+                   "answers": [{"id": pid, "author": L.ref(_rid(p, "author")), "body": p["body"], "at": p["created_at"]}
+                               for pid, p in ans[:QUESTION_ANSWERS_SHOWN]]})
+    qs.sort(key=lambda q: (q["date"] or "", q["asked_at"]), reverse=True)
+    today = next((q for q in qs if q["date"] == today_s and q["closes_at"] and L.now < parse_iso(q["closes_at"])), None)
+    # asked_at(12-23): 리플레이 카드가 건 시각 전엔 질문을 안 보이게(날짜만으로 고르면 그날 00시부터 보였다)
+    recent = [{k: q[k] for k in ("id", "question", "source", "date", "asked_at", "answer_count")} for q in qs if q is not today]
+    return {"date": today_s, "today": today, "recent": recent[:QUESTION_RECENT]}
 
 
 # ── 1.16 글 길이 ──

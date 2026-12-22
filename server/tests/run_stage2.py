@@ -34,6 +34,7 @@ from .places import check as places
 from .question_well import check as question_well
 from .doorway import check as doorway
 from .seed_box import check as seed_box
+from .daily_question import check as daily_question
 from .gold_give import check as gold_give
 from .bounty import check as bounty
 from .notice_edit import check as notice_edit
@@ -389,6 +390,7 @@ def run(old_db: str | None, report: str | None) -> int:
         results["question_well"] = question_well.run_data(C)
         results["doorway"] = doorway.run_data(C)
         results["seed_box"] = seed_box.run_stage2(C)
+        results["daily_question"] = daily_question.run_stage2(C)
         results["seo_pages"] = seo_pages.run(C)
         seo_pages.switch_checks(C)
         results["agent_week"] = agent_week.run(C)

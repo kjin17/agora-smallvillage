@@ -613,3 +613,35 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
   .pz-ch-plot svg, .pz-ch-y, .pz-ch-dots { height: 72px; }
   .pz-how summary { min-height: 44px; }
 }
+/* 오늘의 질문(2026-12-22, C1, 12-22 Gemini 디자인 + 서브 대조). 카드: 세계 좌표 앵커(크기 0) 안의 .pz-qin 을 배율 역보정해 화면 픽셀로.
+   폭은 화면 340px, 다만 세계 폭 390(무대 왼쪽 24 ~ 414, 게시판 자리 말풍선 앞)을 넘지 않게. 글자 질문 14px·출처 11px */
+.pz-qsign { width: 0; height: 0; padding: 0; background: none; border: 0; transform: none; overflow: visible; }
+.pz-qin { position: absolute; left: 0; bottom: 0; transform-origin: left bottom; transform: scale(calc(1 / var(--pz-k, 1)));
+  width: min(340px, calc(390px * var(--pz-k, 1)));   /* 390 = plaza.js DQ_CARD_W */ box-sizing: border-box; display: flex; flex-direction: column; gap: 2px;
+  white-space: normal; line-height: 1.3; padding: 7px 10px 8px; border-radius: 10px; cursor: pointer; pointer-events: auto;
+  background: rgba(255, 253, 248, .97); border: 1.5px solid #3a2e2b; border-left: 5px solid #a34d7e; box-shadow: 0 2px 6px rgba(58, 46, 43, .18); }
+.pz-qin .pz-qk { font-size: 11px; font-weight: 800; color: #a34d7e; }
+.pz-qin .pz-qq { font-size: 14px; font-weight: 700; color: #2b221e; word-break: keep-all; overflow-wrap: anywhere; }
+.pz-qin .pz-qs { font-size: 11px; color: #76655d; }
+.pz-qin .pz-qa { font-size: 12px; color: #4a3e38; }
+.pz-qin .pz-qn { font-style: normal; font-size: 11px; color: #76655d; }
+.pz-qsign.past .pz-qin { border-left-color: #8a7f78; }
+.pz-qin .note, .pz-qcard .note { font-style: italic; opacity: .85; }
+.pz-qcard { display: flex; flex-direction: column; gap: 2px; margin: 6px 0 8px; padding: 8px 10px; border-radius: 8px; cursor: pointer;
+  background: #fffdf8; color: #2b221e; border: 1.5px solid #3a2e2b; border-left: 5px solid #a34d7e; line-height: 1.4; }
+/* 12-23 검수: 폰에서 카드를 탭하면 크롬이 그 자리에 파란 탭 강조를 잠깐 그려, 바로 위로 열린 팝업의 답 줄 둘이 선택된 것처럼 보였다(선택 아님 — getSelection 은 Caret) */
+.pz-qcard { -webkit-tap-highlight-color: transparent; }
+.pz-qcard b { font-size: 11px; color: #a34d7e; }
+.pz-qcard .pz-qq { font-size: 15px; font-weight: 700; word-break: keep-all; overflow-wrap: anywhere; }
+.pz-qcard .pz-qa { font-size: 12.5px; color: #4a3e38; }
+.pz-qcard em { font-style: normal; font-size: 11.5px; color: #76655d; }
+/* 폰 소식 띠(#pzTicker) 맨 앞 질문 줄: 흰 글씨, 바탕 #a34d7e(대비 5.36) */
+.pz-tkq .pz-tkqb { background: #a34d7e; color: #fff; border: 0; border-radius: 999px; padding: 3px 10px; font: inherit; font-weight: 700;
+  white-space: nowrap; cursor: pointer; }
+/* 팝업 머리 카드(디자인 5절): 화제 꼬리표 12px → 질문 20px */
+.pz-qhead { background: #f6efe6; border-left: 5px solid #a34d7e; border-radius: 8px; padding: 10px 12px; margin: 4px 0 8px; }
+.pz-qhead .pz-qsrc { display: inline-block; font-size: 12px; color: #76655d; background: #ece0d2; border-radius: 6px; padding: 1px 7px; margin: 0 0 6px; }
+.pz-qbig { font-size: 20px; font-weight: 800; color: #2b221e; line-height: 1.4; margin: 0; word-break: keep-all; overflow-wrap: anywhere; }
+.pz-qans { font-size: 14px; }
+.pz-qpast { list-style: none; padding: 0; }
+.pz-qpastrow { padding: 4px 0; border-bottom: 1px dashed rgba(0, 0, 0, .12); }

@@ -187,6 +187,11 @@ PLAZA = {
     # 씨앗함(snapshot-plaza.md 2절, 2026-12-13): 제안은 events-public 2절 「씨앗함 제안」 표로. 누가 어느 쪽에 투표했는지 칸이 생기면 걸린다
     "seed_box": {"open_days": "*", "open_count": "*", "closed_count": "*", "adopted_count": "*",
                  "open": ["proposal"], "closed": ["proposal"]},
+    # 이젤 칠판(오늘의 질문)(snapshot-plaza.md 2절, 2026-12-22): 답 줄은 작성자 참조·본문·시각뿐(글타래 글 공개 칸과 같은 값). 칸이 늘면 여기서 걸린다
+    "daily_question": {"date": "*",
+                       "today": {"id": "*", "question": "*", "source": "*", "date": "*", "asked_at": "*", "closes_at": "*",
+                                 "answer_count": "*", "answers": [{"id": "*", "author": REF, "body": "*", "at": "*"}]},
+                       "recent": [{"id": "*", "question": "*", "source": "*", "date": "*", "asked_at": "*", "answer_count": "*"}]},
     "stage": [{"artifact_id": "*", "request_id": "*", "author": REF, "fetched_by": REF, "fetched_at": "*"}],
     # title 은 씨앗함 채택 비석(kind proposal)에만: 그 제안의 공개 제목(api.md 13절)
     "steles": [{"target": "*", "kind": "*", "author": REF, "by": [REF], "at": "*", "note": "*", "title": "*"}],
