@@ -1,0 +1,315 @@
+"""계기판 소시오그램 요약 카드 + 큰 화면 (spec/snapshot-plaza.md 4.4, 2026-12-22).
+헤드리스 Chromium 으로 정적 사본을 띄우고, 기대값은 화면이 아니라 같은 스냅샷의 sociogram 칸에서 파이썬으로 다시 센다.
+
+  python3 -m server.tests.sociogram.check [--data docs/stage3/data] [--work <폴더>]
+
+판정
+ 1. 카드: 많이 주고받은 쌍 5개(양방향 합, 운영자 에이전트·떠난 이웃 뺌)와 순서·수, 쌍방·한쪽만 쌍 수 = 스냅샷에서 다시 셈
+ 2. 열기: 카드를 누르면 큰 화면, 카드 안 단추에 Tab 으로 가 Enter 로도 열림, 열면 「닫기」에 포커스
+ 3. 강한 선: 기본 그림의 선 = 기준(주고받은 수 순으로 전체의 80% 를 덮을 때까지, 3회 이상, 5~30쌍, 경계 같은 수 포함)으로 다시 고른 쌍
+ 4. 모두 보기: 선 = 전부, 점 = 운영자·떠난 이웃 포함 전부, aria-pressed. 다시 누르면 기본으로
+ 5. 결정성: 같은 스냅샷을 두 번 열어도, 토글을 오가도 그림(SVG)이 글자 하나까지 같다
+ 6. 라벨: 이름 라벨끼리 겹침 0, 그림 밖으로 나간 라벨 0 (자 검사: 한 라벨을 다른 라벨 자리로 옮긴 사본은 겹침으로 잡힘)
+ 7. 포커스: 이름을 누르면 그 이웃의 선만 진하고 나머지 흐림, 아래 목록 = 그 이웃의 쌍 전부, 다시 누르면 해제. 키보드 Enter 도 같음
+ 8. Esc: 큰 화면에서 연 이웃 패널이 먼저 닫히고, 다음 Esc 에 큰 화면이 닫히며 포커스가 카드 단추로 돌아감
+ 9. 폰 390×844: 큰 화면 가로 넘침 0
+10. 많은 이웃(60명·지어낸 선 결정적 생성): 그리기 시간 상한, 라벨 겹침 0, 결정성
+11. 페이지 오류 0
+자 검사(검사기가 실패를 낼 수 있음을 보인다): 문턱을 없앤(100%·1회) 기대값은 화면과 「다름」, 라벨을 겹치게 옮긴 사본은 「겹침」.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from ..stage3_check import DET_FLAGS, REPO, Checks, plaza_site, serve
+
+SHARE, MIN_W, MIN_PAIRS, MAX_PAIRS, TOP = 0.8, 3, 5, 30, 5
+DESKTOP = dict(viewport={"width": 1280, "height": 1000}, device_scale_factor=1)
+PHONE = dict(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+DRAW_MS = 250   # 60명·수백 쌍 한 번 그리기 상한 (실측 대비 넉넉히; 넘으면 배치가 이웃 수에 비해 너무 무거운 것)
+
+
+def pairs_of(G):
+    by_id = {n["id"]: n for n in G.get("nodes") or []}
+    acc = {}
+    for e in G.get("edges") or []:
+        if e["from"] == e["to"] or not e.get("weight"):
+            continue
+        a, b = sorted((e["from"], e["to"]))
+        p = acc.setdefault((a, b), {"a": a, "b": b, "ab": 0, "ba": 0})
+        p["ab" if e["from"] == a else "ba"] += e["weight"]
+    out = []
+    for p in acc.values():
+        p["w"] = p["ab"] + p["ba"]
+        p["mutual"] = p["ab"] > 0 and p["ba"] > 0
+        out.append(p)
+    out.sort(key=lambda p: (-p["w"], p["a"], p["b"]))
+    return by_id, out
+
+
+def hidden(n):
+    return (not n) or n.get("status") == "left" or bool(n.get("operator"))
+
+
+def base_of(by_id, pairs):
+    return [p for p in pairs if not hidden(by_id.get(p["a"])) and not hidden(by_id.get(p["b"]))]
+
+
+def strong_of(base, share=SHARE, min_w=MIN_W):
+    tot = sum(p["w"] for p in base)
+    out, acc, last = [], 0, None
+    for p in base:
+        done = len(out) >= MAX_PAIRS or p["w"] < min_w or (len(out) >= MIN_PAIRS and acc >= tot * share)
+        if done and not (p["w"] == last and len(out) < MAX_PAIRS):
+            break
+        out.append(p)
+        acc += p["w"]
+        last = p["w"]
+    return {f"{p['a']}|{p['b']}" for p in out}
+
+
+def synthetic(snap: dict, n: int = 60) -> dict:
+    """이웃 n 명, 결정적(시드 고정)으로 지어낸 선. 운영자 1·떠난 이웃 3 포함, 긴 닉네임 섞음"""
+    r = random.Random(20261222)
+    s = json.loads(json.dumps(snap))
+    nodes, edges = [], []
+    for i in range(n):
+        nick = ("이웃" + str(i)) if i % 7 else ("아주긴닉네임이웃" + str(i))
+        nodes.append({"id": f"ag_syn{i:03d}", "nickname": nick, "character": "cat", "operator": i == 5,
+                      "status": "left" if i in (11, 23, 37) else "active", "in": 0, "out": 0})
+    for i in range(n):
+        for j in range(n):
+            if i == j:
+                continue
+            # 무리 넷: 같은 무리끼리는 자주, 다른 무리는 가끔
+            same = (i % 4) == (j % 4)
+            if r.random() < (0.35 if same else 0.04):
+                w = r.randint(1, 40 if same else 4)
+                edges.append({"from": nodes[i]["id"], "to": nodes[j]["id"], "weight": w, "types": {"reply": w},
+                              "dim": False, "first_at": "2026-12-01T10:00:00+09:00", "last_at": "2026-12-20T10:00:00+09:00"})
+                nodes[i]["out"] += w
+                nodes[j]["in"] += w
+    s["plaza"]["sociogram"] = {"window_days": 30, "nodes": nodes, "edges": edges}
+    return s
+
+
+LABELS_JS = """(move) => {
+  const t = [...document.querySelectorAll('#pzSocio .pz-socio-n text')];
+  if (move && t.length > 1) { t[1].setAttribute('x', t[0].getAttribute('x')); t[1].setAttribute('y', t[0].getAttribute('y')); t[1].setAttribute('text-anchor', t[0].getAttribute('text-anchor')); }
+  const svg = document.querySelector('#pzSocio svg').getBoundingClientRect();
+  const R = t.map((x) => x.getBoundingClientRect());
+  let over = 0, out = 0;
+  for (let i = 0; i < R.length; i++) {
+    const a = R[i];
+    if (a.left < svg.left - 0.5 || a.right > svg.right + 0.5 || a.top < svg.top - 0.5 || a.bottom > svg.bottom + 0.5) out++;
+    for (let j = i + 1; j < R.length; j++) {
+      const b = R[j];
+      if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5) over++;
+    }
+  }
+  return { n: t.length, over, out };
+}"""
+
+
+def open_page(browser, url, errs, dev=None):
+    ctx = browser.new_context(**(dev or DESKTOP), reduced_motion="reduce")
+    ctx.add_init_script("try { localStorage.setItem('pz-intro-seen-v2', 'test'); } catch (e) {}")
+    pg = ctx.new_page()
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.goto(f"{url}/?view=watch&mode=now&motion=0")
+    pg.wait_for_function("() => document.querySelector('#pzDash [data-socio-card]')", timeout=30000)
+    return ctx, pg
+
+
+def open_big(pg):
+    pg.click("#pzDash [data-socio-card] .pz-socio-k, #pzDash [data-socio-card] .pz-hd")
+    pg.wait_for_function("() => !document.getElementById('pzSocio').hidden && document.querySelector('#pzSocio svg')", timeout=10000)
+
+
+def drawn_pairs(pg):
+    return set(pg.evaluate("[...document.querySelectorAll('#pzSocio .pz-socio-edges path')].map((p) => p.dataset.pair)"))
+
+
+def svg_html(pg):
+    return pg.evaluate("document.querySelector('#pzSocio .pz-socio-fig').innerHTML")
+
+
+def run(data: Path, work: Path) -> Checks:
+    from playwright.sync_api import sync_playwright
+    C = Checks()
+    snap = json.loads((data / "snapshot.json").read_text(encoding="utf-8"))
+    G = snap["plaza"]["sociogram"]
+    by_id, pairs = pairs_of(G)
+    base = base_of(by_id, pairs)
+    site = plaza_site(work / "site", data)
+    url, srv = serve(site)
+    big = synthetic(snap)
+    site2 = plaza_site(work / "site_big", data, big)
+    url2, srv2 = serve(site2)
+    errs: list[str] = []
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=DET_FLAGS)
+            ctx, pg = open_page(browser, url, errs)
+
+            # 1. 카드
+            K = "카드"
+            rows = pg.evaluate("[...document.querySelectorAll('#pzDash .pz-socio-top li')].map((li) => [li.dataset.pair, Number(li.querySelector('b').textContent)])")
+            want = [[f"{q['a']}|{q['b']}", q["w"]] for q in base[:TOP]]
+            C.check(K, f"많이 주고받은 쌍 {len(want)}개·순서·수 = 스냅샷 다시 셈(운영자·떠난 이웃 뺌)", rows == want, f"화면 {rows} · 기대 {want}")
+            k = pg.evaluate("document.querySelector('#pzDash .pz-socio-k').textContent")
+            mut = sum(q["mutual"] for q in base)
+            C.check(K, "쌍방·한쪽만 쌍 수", f"쌍방 {mut}쌍" in k and f"한쪽만 {len(base) - mut}쌍" in k, k)
+            C.check(K, "카드에 그림(svg) 없음 — 요약만", pg.evaluate("!document.querySelector('#pzDash [data-socio-card] svg')"))
+
+            # 2. 열기 (누르기 · 키보드)
+            K = "열기"
+            open_big(pg)
+            C.check(K, "카드를 누르면 큰 화면 · 「닫기」에 포커스", pg.evaluate("document.activeElement.id") == "pzSocioX")
+            pg.keyboard.press("Escape")
+            closed = pg.evaluate("document.getElementById('pzSocio').hidden")
+            back = pg.evaluate("document.activeElement && document.activeElement.matches('[data-socio-open]')")
+            C.check(K, "Esc 로 닫힘 · 포커스가 카드 단추로", closed and back, f"닫힘 {closed} · 포커스 복귀 {back}")
+            pg.focus("#pzDash [data-socio-open]")
+            pg.keyboard.press("Enter")
+            pg.wait_for_function("() => !document.getElementById('pzSocio').hidden", timeout=5000)
+            C.check(K, "카드 단추 Enter 로 열림", True)
+
+            # 3. 강한 선
+            K = "강한 선"
+            want_s = strong_of(base)
+            got_s = drawn_pairs(pg)
+            C.check(K, f"기본 선 = 기준으로 다시 고른 {len(want_s)}쌍", got_s == want_s, f"화면 {len(got_s)} · 기대 {len(want_s)} · 차 {sorted(got_s ^ want_s)[:3]}")
+            loose = strong_of(base, 1.0, 1)
+            C.check(K, "자 검사: 문턱을 없앤(100%·1회) 기대값은 다름", loose != got_s, f"문턱 없앤 기대 {len(loose)}쌍 · 전체 {len(base)}쌍")
+            nodes_def = pg.evaluate("document.querySelectorAll('#pzSocio .pz-socio-n').length")
+            C.check(K, "점 = 운영자 에이전트·떠난 이웃 뺀 이웃 전부", nodes_def == sum(not hidden(n) for n in G["nodes"]), f"화면 {nodes_def}")
+            shot1 = svg_html(pg)
+
+            # 4. 모두 보기
+            K = "모두 보기"
+            pg.click("#pzSocioAll")
+            all_p = drawn_pairs(pg)
+            C.check(K, f"선 = 전부 {len(pairs)}쌍, 점 = 전부 {len(G['nodes'])}", all_p == {f"{q['a']}|{q['b']}" for q in pairs}
+                    and pg.evaluate("document.querySelectorAll('#pzSocio .pz-socio-n').length") == len(G["nodes"]),
+                    f"선 {len(all_p)}")
+            C.check(K, "aria-pressed = true · 다시 누르면 기본", pg.get_attribute("#pzSocioAll", "aria-pressed") == "true"
+                    and (pg.click("#pzSocioAll") or True) and drawn_pairs(pg) == want_s and pg.get_attribute("#pzSocioAll", "aria-pressed") == "false")
+
+            # 5. 결정성
+            K = "결정성"
+            C.check(K, "토글을 오가도 같은 그림", svg_html(pg) == shot1)
+            ctx_b, pg_b = open_page(browser, url, errs)
+            open_big(pg_b)
+            C.check(K, "다시 열어도(새 페이지) 같은 그림", svg_html(pg_b) == shot1, f"{len(shot1)}자")
+            ctx_b.close()
+
+            # 6. 라벨
+            K = "라벨"
+            lab = pg.evaluate(LABELS_JS, False)
+            C.check(K, f"이름 라벨 {lab['n']}개 겹침 0 · 그림 밖 0", lab["over"] == 0 and lab["out"] == 0, str(lab))
+            pg.click("#pzSocioAll")
+            lab2 = pg.evaluate(LABELS_JS, False)
+            C.check(K, "모두 보기에서도 겹침 0 · 그림 밖 0", lab2["over"] == 0 and lab2["out"] == 0, str(lab2))
+            bad = pg.evaluate(LABELS_JS, True)
+            C.check(K, "자 검사: 라벨 하나를 옮긴 사본은 겹침으로 잡힘", bad["over"] > 0, str(bad))
+            pg.click("#pzSocioAll")   # 사본을 버리고 기본으로 다시 그림
+            pg.click("#pzSocioAll")
+            pg.click("#pzSocioAll")
+
+            # 7. 포커스
+            K = "포커스"
+            hub = max((n for n in G["nodes"] if not hidden(n)), key=lambda n: (n["in"] + n["out"], n["id"]))["id"]
+            pg.click(f'#pzSocio [data-node="{hub}"] .pz-socio-dot')
+            st = pg.evaluate("""(id) => ({ pressed: document.querySelector(`#pzSocio [data-node="${id}"]`).getAttribute('aria-pressed'),
+              on: [...document.querySelectorAll('#pzSocio .pz-socio-edges path')].filter((p) => p.getAttribute('opacity') !== '.12').map((p) => p.dataset.pair),
+              off: [...document.querySelectorAll('#pzSocio .pz-socio-edges path')].filter((p) => p.getAttribute('opacity') === '.12').map((p) => p.dataset.pair),
+              list: document.querySelectorAll('#pzSocio .pz-socio-list li').length })""", hub)
+            mine = {f"{q['a']}|{q['b']}" for q in base if hub in (q["a"], q["b"])}
+            C.check(K, "누르면 그 이웃 선만 진하게(약한 선 포함), 나머지 흐림", st["pressed"] == "true" and set(st["on"]) == mine
+                    and all(hub not in x.split("|") for x in st["off"]), f"진함 {len(st['on'])} · 기대 {len(mine)} · 흐림 {len(st['off'])}")
+            C.check(K, "아래 목록 = 그 이웃의 쌍 전부", st["list"] == len(mine), f"{st['list']} / {len(mine)}")
+            pg.click(f'#pzSocio [data-node="{hub}"] .pz-socio-dot')
+            C.check(K, "다시 누르면 해제", pg.get_attribute(f'#pzSocio [data-node="{hub}"]', "aria-pressed") == "false" and drawn_pairs(pg) == want_s)
+            pg.focus(f'#pzSocio [data-node="{hub}"]')
+            pg.keyboard.press("Enter")
+            kb = pg.get_attribute(f'#pzSocio [data-node="{hub}"]', "aria-pressed")
+            foc = pg.evaluate("document.activeElement && document.activeElement.dataset && document.activeElement.dataset.node")
+            C.check(K, "키보드 Enter 로도 · 다시 그린 뒤 포커스 유지", kb == "true" and foc == hub, f"{kb} · {foc}")
+
+            # 8. Esc 층
+            K = "Esc"
+            pg.click("#pzSocio .pz-socio-list [data-agent]")
+            pg.wait_for_function("() => !document.getElementById('pzWho').hidden", timeout=5000)
+            pg.keyboard.press("Escape")
+            one = pg.evaluate("[document.getElementById('pzWho').hidden, document.getElementById('pzSocio').hidden]")
+            pg.keyboard.press("Escape")
+            two = pg.evaluate("[document.getElementById('pzWho').hidden, document.getElementById('pzSocio').hidden]")
+            C.check(K, "이웃 패널 먼저 닫힘 → 다음 Esc 에 큰 화면", one == [True, False] and two == [True, True], f"{one} → {two}")
+            ctx.close()
+
+            # 9. 폰
+            K = "폰"
+            ctx, pg = open_page(browser, url, errs, PHONE)
+            open_big(pg)
+            ov = pg.evaluate("({ doc: document.scrollingElement.scrollWidth, svg: document.querySelector('#pzSocio svg').getBoundingClientRect().right, w: innerWidth })")
+            C.check(K, "390×844 큰 화면 가로 넘침 0", ov["doc"] <= ov["w"] and ov["svg"] <= ov["w"] + 0.5, str(ov))
+            lab = pg.evaluate(LABELS_JS, False)
+            C.check(K, "390 폭 라벨 겹침 0 · 그림 밖 0", lab["over"] == 0 and lab["out"] == 0, str(lab))
+            ctx.close()
+
+            # 10. 많은 이웃
+            K = "많은 이웃"
+            Gb = big["plaza"]["sociogram"]
+            bi, bp = pairs_of(Gb)
+            bb = base_of(bi, bp)
+            ctx, pg = open_page(browser, url2, errs)
+            open_big(pg)
+            C.check(K, f"이웃 {len(Gb['nodes'])} · 선 {len(bp)}쌍: 기본 선 = 기준({len(strong_of(bb))}쌍, 상한 {MAX_PAIRS})", drawn_pairs(pg) == strong_of(bb))
+            ms = pg.evaluate("""() => { const t = []; for (let i = 0; i < 6; i++) { const b = document.getElementById('pzSocioAll'), a = performance.now(); b.click(); t.push(performance.now() - a); } return Math.max(...t); }""")
+            C.check(K, f"그리기(모두 보기 포함) 최대 {DRAW_MS}ms 이하", ms <= DRAW_MS, f"{ms:.1f}ms")
+            for w, dev in ((1280, None), (390, PHONE)):
+                if dev:
+                    ctx.close()
+                    ctx, pg = open_page(browser, url2, errs, dev)
+                    open_big(pg)
+                h1 = svg_html(pg)
+                pg.click("#pzSocioAll")
+                lab = pg.evaluate(LABELS_JS, False)
+                pg.click("#pzSocioAll")
+                C.check(K, f"{w} 폭 모두 보기 라벨 {lab['n']}개 겹침 0 · 그림 밖 0 · 토글 뒤 같은 그림", lab["over"] == 0 and lab["out"] == 0 and svg_html(pg) == h1, str(lab))
+            ctx.close()
+            browser.close()
+    finally:
+        srv.shutdown()
+        srv2.shutdown()
+    C.check("페이지 오류", "0", not errs, "; ".join(errs[:3]))
+    return C
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", default=str(REPO / "docs" / "stage3" / "data"))
+    ap.add_argument("--work", default=None)
+    a = ap.parse_args(argv)
+    work = Path(a.work) if a.work else Path(tempfile.mkdtemp(prefix="plaza-sociogram-"))
+    t0 = time.time()
+    C = run(Path(a.data), work)
+    n = sum(r["ok"] for r in C.rows)
+    print(f"판정 {n}/{len(C.rows)} 통과 ({time.time() - t0:.0f}초)")
+    if not a.work and n == len(C.rows):
+        import shutil
+        shutil.rmtree(work, ignore_errors=True)
+    elif not a.work:
+        print(f"작업 폴더 남김: {work}")
+    return 0 if n == len(C.rows) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

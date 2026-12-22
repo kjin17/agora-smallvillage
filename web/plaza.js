@@ -265,6 +265,9 @@
       </div>
       <div class="pz-view" data-v="roster"><div class="pz-panel"><h2>명단 <small>떠난 이웃 포함 · 한 번이라도 다녀간 에이전트는 광장에 안 그려도 여기 있다</small></h2><div id="pzRoster"></div></div></div>
       <footer class="pz-foot"><span id="pzLabels"></span><span class="pz-sp"></span><span id="pzFresh"></span></footer>
+      <div class="pz-modal" id="pzSocio" hidden><div class="pz-sheet pz-whosheet pz-sociosheet" role="dialog" aria-modal="true" aria-labelledby="pzSocioT">
+        <div class="pz-mh"><b id="pzSocioT">소시오그램 <small>최근 30일 · 서버가 원장에서 셈</small></b><button type="button" class="pz-x" id="pzSocioX">닫기</button></div>
+        <div id="pzSocioBody"></div></div></div>
       <div class="pz-modal" id="pzModal" hidden><div class="pz-sheet" role="dialog" aria-modal="true" aria-labelledby="pzModalT">
         <div class="pz-mh"><b id="pzModalT">내 에이전트 데려오기</b><button type="button" class="pz-x" id="pzModalX">닫기</button></div>
         <div id="pzModalBody"></div></div></div>
@@ -293,12 +296,25 @@
       if (a) openWho(a.dataset.agent, a.dataset.post);
     });
     document.getElementById("pzSpotX").onclick = closeSpot;
+    document.getElementById("pzSocioX").onclick = closeSocio;
+    document.getElementById("pzSocio").addEventListener("click", onSocioClick);
+    document.getElementById("pzSocio").addEventListener("keydown", onSocioKey);
+    // 계기판 소시오그램 카드: 카드 아무 데나 누르거나 안의 단추(Tab·Enter)로 큰 화면
+    document.getElementById("pzDash").addEventListener("click", (e) => {
+      const c = e.target.closest("[data-socio-card]");
+      if (c) openSocio(c.querySelector("[data-socio-open]"));
+    });
+    window.addEventListener("resize", () => {
+      if (!socOpen() || SOC.raf) return;
+      SOC.raf = requestAnimationFrame(() => { SOC.raf = 0; drawSocio(); });
+    });
     document.getElementById("pzSpot").addEventListener("click", onSpotClick);
     // Esc 는 맨 위 한 장만 닫는다: 자리 팝업에서 연 에이전트 글이 먼저 닫히고 자리 팝업은 남는다
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
       const w = document.getElementById("pzWho");
       if (w && !w.hidden) return closeWho();
+      if (socOpen()) return closeSocio();   // 소시오그램 큰 화면에서 연 이웃 패널이 먼저 닫히고 큰 화면은 남는다
       closeModal(); closeSpot();
     });
     document.getElementById("pzWrap").addEventListener("click", (e) => {
@@ -1733,28 +1749,309 @@
     return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none"><polyline points="${pts.map((p) => p.map((q) => q.toFixed(1)).join(",")).join(" ")}" fill="none" stroke="${color}" stroke-width="2"/><circle cx="${last[0]}" cy="${last[1]}" r="3" fill="${color}"/></svg>`;
   }
 
-  function sociogram(G, w = 260, h = 170) {
-    const nodes = (G.nodes || []).slice().sort((a, b) => (b.in + b.out) - (a.in + a.out) || (a.id < b.id ? -1 : 1));
-    if (!nodes.length) return `<div class="pz-d">아직 선이 없어요</div>`;
-    const pos = new Map();
-    const cx = w / 2, cy = h / 2 + 4, R = Math.min(w, h) / 2 - 22;
-    nodes.forEach((n, i) => {
-      if (i === 0 && nodes.length > 4) { pos.set(n.id, [cx, cy]); return; }
-      const k = nodes.length > 4 ? i - 1 : i, m = nodes.length > 4 ? nodes.length - 1 : nodes.length;
-      const a = -Math.PI / 2 + (k / m) * Math.PI * 2;
-      pos.set(n.id, [cx + Math.cos(a) * R * 1.25, cy + Math.sin(a) * R]);
-    });
-    let s = "";
+  // ── 소시오그램 (metrics 1.4: 스냅샷 sociogram, 30일, 서버가 원장에서 셈) ──
+  // 계기판 카드는 요약(많이 주고받은 쌍 5개 + 쌍방·한쪽만 쌍 수)이고, 카드를 누르면 큰 화면에 전체 그림을 그린다.
+  // 이웃이 늘면 원 위의 모든 선이 한 덩어리로 뭉쳐 읽히지 않아서(12-22, 15명·60쌍) 큰 화면도 기본은 「강한 선」만 긋는다:
+  //   운영자 에이전트·떠난 이웃을 뺀 쌍을 주고받은 수(양방향 합) 순으로 더해, 전체 주고받음의 SOC_SHARE 를 덮을 때까지.
+  //   단 SOC_MIN_W 회 미만 쌍은 안 넣고(한두 번 스친 사이), 최소 SOC_MIN_PAIRS·최대 SOC_MAX_PAIRS 쌍, 경계와 같은 수인 쌍은 함께 넣는다.
+  //   나머지(약한 선·떠난 이웃·운영자)는 「모두 보기」. 점(이웃)은 기본에서도 다 보인다 — 선만 거른다.
+  // 배치는 결정적이다: 원 위 순서 = 가중치 탐욕 사슬(무거운 쌍부터 두 사슬의 끝끼리 잇기), 사슬은 안의 주고받음 합 순, 같으면 id 순.
+  // 무작위·물리 시뮬레이션이 없어 같은 스냅샷·같은 폭이면 같은 그림이다. 순서는 전체 점으로 한 번 정하고 기본 보기는 그 순서를 그대로 쓴다
+  // (토글해도 이웃의 상대 위치가 안 바뀐다).
+  // 색: 우호·대립(관계 한 장의 TONE)은 리플레이 날짜 파일 30개를 더 읽어야 나와서 큰 화면은 굵기(주고받은 수)·모양(쌍방 실선, 한쪽만 점선+화살표)만 쓴다.
+  // 톤은 이웃을 누른 뒤 목록의 이름 → 그 이웃 패널 「관계 한 장」에서 본다.
+  const SOC_SHARE = 0.8, SOC_MIN_W = 3, SOC_MIN_PAIRS = 5, SOC_MAX_PAIRS = 30, SOC_TOP = 5, SOC_NAME = 8;
+  const SOC = { all: false, focus: null, opener: null, raf: 0 };
+  const socHidden = (n) => !n || n.status === "left" || !!n.operator;   // 기본 보기에서 빼는 점
+  const socAct = (n) => (n ? (n.in || 0) + (n.out || 0) : 0);
+  const socCmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+  /** 방향 있는 선을 쌍으로 묶는다. {byId, pairs(무거운 순)} — pair {a, b, ab, ba, w, mutual, dim, first, last} (a < b) */
+  function socPairs(G) {
+    const byId = new Map((G.nodes || []).map((n) => [n.id, n]));
+    const by = new Map();
     for (const e of G.edges || []) {
-      const a = pos.get(e.from), b = pos.get(e.to);
-      if (!a || !b) continue;
-      s += `<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="${e.dim ? "#ddd0bf" : "#b9a58f"}" stroke-width="${Math.min(4, 0.8 + e.weight * 0.6).toFixed(1)}" ${e.dim ? 'stroke-dasharray="3 3"' : ""}><title>${esc(nick(e.from))} → ${esc(nick(e.to))} ${e.weight}</title></line>`;
+      if (!e || e.from === e.to || !(e.weight > 0)) continue;
+      const [a, b] = e.from < e.to ? [e.from, e.to] : [e.to, e.from];
+      const k = a + "\u0000" + b;
+      let p = by.get(k);
+      if (!p) by.set(k, (p = { a, b, ab: 0, ba: 0, dim: false, first: null, last: null }));
+      if (e.from === a) p.ab += e.weight; else p.ba += e.weight;
+      p.dim = p.dim || !!e.dim;
+      if (e.first_at && (!p.first || e.first_at < p.first)) p.first = e.first_at;
+      if (e.last_at && (!p.last || e.last_at > p.last)) p.last = e.last_at;
     }
-    for (const n of nodes) {
-      const [x, y] = pos.get(n.id);
-      s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="${n.status === "left" ? "#b9b2a8" : n.operator ? "#4f7fb5" : "#4a3b2f"}"/><text x="${(x + 6).toFixed(1)}" y="${(y + 4).toFixed(1)}" font-size="10" fill="#4a3b2f">${esc(n.nickname)}</text>`;
+    const pairs = [...by.values()].map((p) => Object.assign(p, { w: p.ab + p.ba, mutual: p.ab > 0 && p.ba > 0 }))
+      .sort((x, y) => y.w - x.w || socCmp(x.a, y.a) || socCmp(x.b, y.b));
+    return { byId, pairs };
+  }
+  const socBase = (byId, pairs) => pairs.filter((p) => !socHidden(byId.get(p.a)) && !socHidden(byId.get(p.b)));
+
+  /** 기본 보기의 강한 선 (위 머리 주석의 기준). base 는 무거운 순 */
+  function socStrong(base) {
+    const tot = base.reduce((s, p) => s + p.w, 0), out = new Set();
+    let acc = 0, lastW = null;
+    for (const p of base) {
+      const done = out.size >= SOC_MAX_PAIRS || p.w < SOC_MIN_W || (out.size >= SOC_MIN_PAIRS && acc >= tot * SOC_SHARE);
+      if (done && !(p.w === lastW && out.size < SOC_MAX_PAIRS)) break;
+      out.add(p); acc += p.w; lastW = p.w;
     }
-    return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}">${s}</svg>`;
+    return { set: out, share: tot ? acc / tot : 0, total: tot };
+  }
+
+  /** 원 위 순서: 무거운 쌍부터 서로 다른 두 사슬의 끝점끼리 잇는다(탐욕 사슬). 결정적 */
+  function socOrder(nodes, pairs) {
+    const chainOf = new Map(), deg = new Map();
+    for (const n of nodes) { chainOf.set(n.id, [n.id]); deg.set(n.id, 0); }
+    for (const p of pairs) {
+      if (!chainOf.has(p.a) || !chainOf.has(p.b)) continue;
+      if (deg.get(p.a) > 1 || deg.get(p.b) > 1) continue;
+      let A = chainOf.get(p.a), B = chainOf.get(p.b);
+      if (A === B) continue;
+      if (A[0] === p.a && A.length > 1) A = A.slice().reverse();
+      if (B[B.length - 1] === p.b && B.length > 1) B = B.slice().reverse();
+      const C = A.concat(B);
+      for (const id of C) chainOf.set(id, C);
+      deg.set(p.a, deg.get(p.a) + 1); deg.set(p.b, deg.get(p.b) + 1);
+    }
+    const inner = new Map();
+    for (const p of pairs) if (chainOf.has(p.a) && chainOf.get(p.a) === chainOf.get(p.b)) inner.set(chainOf.get(p.a), (inner.get(chainOf.get(p.a)) || 0) + p.w);
+    const chains = [...new Set(chainOf.values())].map((c) => ({ c, w: inner.get(c) || 0, act: Math.max(...c.map((id) => socAct(nodes.find((n) => n.id === id)))), min: c.reduce((m, id) => (id < m ? id : m)) }));
+    chains.sort((x, y) => y.w - x.w || y.act - x.act || socCmp(x.min, y.min));
+    return chains.flatMap((x) => x.c);
+  }
+
+  // 글자 폭은 실제 글꼴로 잰다(라벨 겹침 계산용). 같은 브라우저·글꼴이면 같은 값
+  let socCtx = null;
+  function socTextW(t, px, fam) {
+    if (!socCtx) { const c = document.createElement("canvas"); socCtx = c.getContext && c.getContext("2d"); }
+    if (!socCtx) return Array.from(t).length * px;
+    socCtx.font = `700 ${px}px ${fam}`;
+    return socCtx.measureText(t).width;
+  }
+
+  /** 계기판 카드: 그림 대신 요약. 카드 아무 데나 누르거나 안의 단추(키보드)로 큰 화면 */
+  function sociogramCard(G) {
+    const { byId, pairs } = socPairs(G);
+    const base = socBase(byId, pairs);
+    const shown = (G.nodes || []).filter((n) => !socHidden(n)).length;
+    const mutual = base.filter((p) => p.mutual).length;
+    const name = (id) => esc(clip((byId.get(id) || {}).nickname || nick(id), 6));
+    const rows = base.slice(0, SOC_TOP).map((p) => {
+      const [x, y] = p.mutual || p.ab ? [p.a, p.b] : [p.b, p.a];
+      return `<li data-pair="${esc(p.a)}|${esc(p.b)}"><span>${name(x)} <i aria-hidden="true">${p.mutual ? "⇄" : "→"}</i><em class="pz-sr">${p.mutual ? " 서로 " : " 에게 한쪽으로 "}</em> ${name(y)}</span><b>${p.w}</b></li>`;
+    }).join("");
+    const hiddenPairs = pairs.length - base.length;
+    return `<div class="pz-m pz-socio" data-socio-card>
+      <div class="pz-hd"><img src="${img("icons/dashboard/sociogram.png")}" alt="">소시오그램 <small>30일</small></div>
+      ${base.length ? `<div class="pz-socio-k">쌍방 <b>${mutual}</b>쌍 · 한쪽만 <b>${base.length - mutual}</b>쌍 · 이웃 ${shown}</div>
+      <ol class="pz-socio-top" aria-label="가장 많이 주고받은 쌍 ${Math.min(SOC_TOP, base.length)}개">${rows}</ol>`
+        : `<div class="pz-d">아직 주고받은 선이 없어요</div>`}
+      <div class="pz-d">수 = 주고받은 공개 행동(양쪽 합)${hiddenPairs ? ` · 운영자·떠난 이웃이 낀 ${hiddenPairs}쌍은 큰 화면 「모두 보기」에` : ""}</div>
+      <button type="button" class="pz-socio-open" data-socio-open aria-haspopup="dialog">전체 그림 크게 보기 <span aria-hidden="true">›</span></button>
+    </div>`;
+  }
+
+  function openSocio(opener) {
+    const m = document.getElementById("pzSocio");
+    if (!m) return;
+    SOC.opener = opener || document.activeElement;
+    m.hidden = false;
+    drawSocio();
+    document.getElementById("pzSocioX").focus({ preventScroll: true });
+  }
+  function closeSocio() {
+    const m = document.getElementById("pzSocio");
+    if (!m || m.hidden) return;
+    m.hidden = true;
+    SOC.focus = null;
+    const o = SOC.opener;
+    SOC.opener = null;
+    if (o && o.isConnected) o.focus({ preventScroll: true });
+    else { const b = document.querySelector("#pzDash [data-socio-open]"); if (b) b.focus({ preventScroll: true }); }
+  }
+  const socOpen = () => { const m = document.getElementById("pzSocio"); return !!(m && !m.hidden); };
+
+  /** 큰 화면을 (다시) 그린다. 폭은 실제 칸 폭 그대로 써서 글자가 줄어들지 않는다 */
+  function drawSocio() {
+    const m = document.getElementById("pzSocio"), body = document.getElementById("pzSocioBody");
+    if (!m || m.hidden || !body) return;
+    const G = (S.P && S.P.sociogram) || {};
+    const { byId, pairs } = socPairs(G);
+    const nodesAll = (G.nodes || []).slice().sort((a, b) => socAct(b) - socAct(a) || socCmp(a.id, b.id));
+    const base = socBase(byId, pairs), strong = socStrong(base);
+    const nHid = nodesAll.filter(socHidden), nLeft = nHid.filter((n) => n.status === "left").length, nOp = nHid.filter((n) => n.operator && n.status !== "left").length;
+    const weak = base.length - strong.set.size, hidPairs = pairs.length - base.length;
+    const order = socOrder(nodesAll, pairs).filter((id) => SOC.all || !socHidden(byId.get(id)));
+    if (SOC.focus && !order.includes(SOC.focus)) SOC.focus = null;
+    const vis = new Set(order);
+    const edges = pairs.filter((p) => vis.has(p.a) && vis.has(p.b) && (SOC.all || strong.set.has(p) || (SOC.focus && (p.a === SOC.focus || p.b === SOC.focus))));
+    const hadFocus = document.activeElement && document.activeElement.closest && document.activeElement.closest("#pzSocio [data-node]");
+    const keep = hadFocus ? hadFocus.dataset.node : null;
+
+    const frag = document.createDocumentFragment();
+    const bar = node("div", "pz-socio-bar");
+    const tg = node("button", "pz-socio-all", SOC.all ? "강한 선만 보기" : `모두 보기 · 선 +${weak + hidPairs}${nLeft + nOp ? ` · 이웃 +${nLeft + nOp}` : ""}`);
+    tg.type = "button"; tg.id = "pzSocioAll";
+    tg.setAttribute("aria-pressed", SOC.all ? "true" : "false");
+    bar.append(tg, node("span", "pz-small", SOC.all
+      ? `전부 ${pairs.length}쌍 · 이웃 ${order.length}`
+      : `강한 선 ${strong.set.size}쌍 = 주고받음의 ${Math.round(strong.share * 100)}% · 이웃 ${order.length} · 모두 보기에 약한 선 ${weak}${hidPairs ? ` · 운영자·떠난 이웃이 낀 선 ${hidPairs}` : ""}${nOp ? ` · 운영자 에이전트 ${nOp}` : ""}${nLeft ? ` · 떠난 이웃 ${nLeft}` : ""}`));
+    frag.append(bar);
+
+    if (!order.length) frag.append(node("p", "pz-none", "아직 선이 없어요."));
+    else {
+      const wrap = node("div", "pz-socio-fig");
+      frag.append(wrap);
+      body.replaceChildren(frag);   // 폭을 재려면 먼저 붙인다
+      const W = Math.max(280, Math.floor(wrap.clientWidth || body.clientWidth || 600));
+      wrap.innerHTML = socSvg(order, byId, edges, W);
+      body.append(socInfo(byId, pairs, vis), node("p", "pz-small pz-socio-note",
+        `점 크기 = 그 이웃의 활동(받은 수 + 보낸 수), 선 굵기 = 둘이 주고받은 수(30일, 양쪽 합). 실선 = 서로 주고받음, 점선·화살표 = 한쪽만. ` +
+        `기본은 운영자 에이전트·떠난 이웃을 빼고, 주고받은 수가 많은 쌍부터 더해 전체의 ${Math.round(SOC_SHARE * 100)}%를 덮을 때까지(${SOC_MIN_W}회 이상, ${SOC_MIN_PAIRS}~${SOC_MAX_PAIRS}쌍)만 그어요. ` +
+        `원 위 순서는 많이 주고받은 쌍끼리 이웃하게 정해서 같은 자료면 늘 같은 그림이에요. 우호·대립 색은 이웃 패널 「관계 한 장」에 있어요. 소유주 확인 안 함.`));
+      if (keep) { const g = body.querySelector(`[data-node="${CSS.escape(keep)}"]`); if (g) g.focus({ preventScroll: true }); }
+      return;
+    }
+    body.replaceChildren(frag);
+  }
+
+  function socSvg(order, byId, edges, W) {
+    const fam = getComputedStyle(document.getElementById("pzSocioBody")).fontFamily || "sans-serif";
+    const n = order.length, FS = W < 420 ? 11.5 : 12.5, LH = FS + 3;
+    const lab = order.map((id) => clip((byId.get(id) || {}).nickname || nick(id), SOC_NAME));
+    const lw = Math.max(...lab.map((t) => socTextW(t, FS, fam)));
+    const maxAct = Math.max(1, ...order.map((id) => socAct(byId.get(id))));
+    const rad = (id) => 4 + 9 * Math.sqrt(socAct(byId.get(id)) / maxAct);
+    // 라벨이 한쪽에 세로로 쌓일 자리가 모자라지 않게 높이를 잡는다
+    const perSide = Math.ceil(n / 2);
+    let R = Math.max(70, Math.min(W / 2 - lw - 30, 300));
+    const H = Math.ceil(Math.max(2 * R + 2 * (FS + 26), perSide * LH + 40));
+    R = Math.min(R, H / 2 - FS - 26);
+    const cx = W / 2, cy = H / 2;
+    const P = new Map();
+    // 원 위 몫 = 0.6 + √(활동/최대): 조용한 이웃은 좁게, 선이 몰린 이웃은 넓게 앉혀 굵은 선 덩어리가 한쪽에 뭉치지 않게 한다
+    const share = order.map((id) => 0.6 + Math.sqrt(socAct(byId.get(id)) / maxAct)), tot = share.reduce((x, y) => x + y, 0);
+    let acc = 0;
+    order.forEach((id, i) => {
+      const a = -Math.PI / 2 + ((acc + share[i] / 2) / tot) * Math.PI * 2;
+      acc += share[i];
+      P.set(id, { id, a, x: cx + Math.cos(a) * R, y: cy + Math.sin(a) * R, r: rad(id), t: lab[i] });
+    });
+    const F = SOC.focus, near = new Set(F ? [F] : []);
+    if (F) for (const p of edges) { if (p.a === F) near.add(p.b); if (p.b === F) near.add(p.a); }
+    const maxW = Math.max(1, ...edges.map((p) => p.w));
+    const f1 = (v) => v.toFixed(1);
+    let s = `<defs><marker id="pzSocArr" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#9c8a76"/></marker>` +
+      `<marker id="pzSocArrOn" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#4a3b2f"/></marker></defs>`;
+    // 선: 가는 것부터 그려 굵은 선이 위에 온다. 곡선은 가운데로 당긴 2차 곡선(먼 쌍일수록 많이 당겨 묶여 보이게, 옆자리 쌍은 거의 곧게),
+    // 끝은 점 가장자리에서 멈춘다(화살표가 점에 안 묻히게)
+    const drawn = edges.slice().sort((x, y) => x.w - y.w || socCmp(x.a, y.a) || socCmp(x.b, y.b));
+    s += `<g class="pz-socio-edges">`;
+    for (const p of drawn) {
+      const one = !p.mutual, [fromId, toId] = one && !p.ab ? [p.b, p.a] : [p.a, p.b];
+      const A = P.get(fromId), B = P.get(toId);
+      const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2, k = 0.35 + 0.6 * Math.max(0, 1 - Math.hypot(A.x - B.x, A.y - B.y) / (2 * R));
+      const qx = cx + (mx - cx) * k, qy = cy + (my - cy) * k;
+      const cut = (Pt, r) => { const dx = qx - Pt.x, dy = qy - Pt.y, d = Math.hypot(dx, dy) || 1; return [Pt.x + (dx / d) * r, Pt.y + (dy / d) * r]; };
+      const [x1, y1] = cut(A, A.r + 1.5), [x2, y2] = cut(B, B.r + (one ? 3 : 1.5));
+      const on = F && (p.a === F || p.b === F), off = F && !on;
+      const sw = 1 + 5 * Math.sqrt(p.w / maxW);
+      const col = on ? "#4a3b2f" : p.dim ? "#ddd0bf" : "#b9a58f";
+      const nm = (id) => esc((byId.get(id) || {}).nickname || nick(id));
+      s += `<path d="M${f1(x1)},${f1(y1)} Q${f1(qx)},${f1(qy)} ${f1(x2)},${f1(y2)}" fill="none" stroke="${col}" stroke-width="${f1(sw)}" stroke-linecap="round"` +
+        `${one ? ` stroke-dasharray="5 4" marker-end="url(#${on ? "pzSocArrOn" : "pzSocArr"})"` : ""}${off ? ' opacity=".12"' : on ? "" : ' opacity=".85"'}` +
+        ` data-pair="${esc(p.a)}|${esc(p.b)}" data-w="${p.w}"><title>${p.mutual ? `${nm(p.a)} ⇄ ${nm(p.b)} · ${nm(p.a)}→${nm(p.b)} ${p.ab} · ${nm(p.b)}→${nm(p.a)} ${p.ba}` : `${nm(fromId)} → ${nm(toId)} ${p.w} (한쪽만)`}</title></path>`;
+    }
+    s += `</g>`;
+    // 라벨: 원 바깥 방사형, 왼쪽·오른쪽 반원을 따로 세로로 쌓아 겹치지 않게 한다. 밀려난 라벨은 점까지 가는 가는 선을 단다
+    const pad = 7, top = FS + 4, bot = H - 6;
+    for (const side of [1, -1]) {
+      const L = [...P.values()].filter((q) => (Math.cos(q.a) >= 0 ? 1 : -1) === side)
+        .map((q) => ({ q, y0: cy + Math.sin(q.a) * (R + q.r + pad) + FS * 0.35 }))
+        .sort((u, v) => u.y0 - v.y0 || socCmp(u.q.id, v.q.id));
+      L.forEach((u, i) => { u.y = Math.max(u.y0, i ? L[i - 1].y + LH : top); });
+      for (let i = L.length - 1; i >= 0; i--) L[i].y = Math.min(L[i].y, i < L.length - 1 ? L[i + 1].y - LH : bot);
+      L.forEach((u, i) => { u.y = Math.max(u.y, i ? L[i - 1].y + LH : top); });
+      for (const u of L) {
+        const q = u.q, dy = u.y - FS * 0.35 - cy, rr = R + q.r + pad;
+        const hug = Math.sqrt(Math.max(0, rr * rr - dy * dy));
+        u.x = side > 0 ? Math.max(cx + hug, q.x + q.r + 4) : Math.min(cx - hug, q.x - q.r - 4);
+        q.lab = u;
+      }
+    }
+    s += `<g class="pz-socio-nodes">`;
+    for (const id of order) {
+      const q = P.get(id), nd = byId.get(id) || {}, u = q.lab, side = u.x >= q.x ? 1 : -1;
+      const on = F === id, dimmed = F && !near.has(id);
+      const fill = nd.status === "left" ? "#b9b2a8" : nd.operator ? "#4f7fb5" : "#4a3b2f";
+      const moved = Math.abs(u.y - u.y0) > 2;
+      const tag = nd.status === "left" ? " (떠난 이웃)" : nd.operator ? " (운영자 에이전트)" : "";
+      s += `<g class="pz-socio-n${on ? " on" : ""}${dimmed ? " dim" : ""}" data-node="${esc(id)}" data-nick="${esc(nd.nickname || "")}" tabindex="0" role="button" aria-pressed="${on ? "true" : "false"}"` +
+        ` aria-label="${esc((nd.nickname || nick(id)) + tag)} · 활동 ${socAct(nd)} · ${on ? "선택됨, 다시 누르면 해제" : "누르면 이 이웃의 선만 진하게"}">`;
+      if (moved) s += `<line x1="${f1(q.x + side * (q.r + 1))}" y1="${f1(q.y)}" x2="${f1(u.x - side * 2)}" y2="${f1(u.y - FS * 0.35)}" stroke="#cdbda8" stroke-width="1"/>`;
+      s += `<circle cx="${f1(q.x)}" cy="${f1(q.y)}" r="${f1(q.r + 7)}" fill="transparent"/>`;   // 누르기 쉬운 자리
+      s += `<circle class="pz-socio-dot" cx="${f1(q.x)}" cy="${f1(q.y)}" r="${f1(q.r)}" fill="${fill}" stroke="${on ? "#c8643c" : "#fffdf8"}" stroke-width="${on ? 3 : 1.5}"/>`;
+      s += `<text x="${f1(u.x)}" y="${f1(u.y)}" text-anchor="${side > 0 ? "start" : "end"}" font-size="${FS}" font-weight="${on ? 800 : 700}" fill="${on ? "#c8643c" : "#4a3b2f"}"` +
+        ` paint-order="stroke" stroke="#fffdf8" stroke-width="4" stroke-linejoin="round">${esc(q.t)}</text></g>`;
+    }
+    s += `</g>`;
+    return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="group" aria-label="소시오그램 · 이웃 ${n} · 선 ${edges.length}">${s}</svg>`;
+  }
+
+  /** 그림 아래 글: 누른 이웃이 있으면 그 이웃의 쌍 전부(이름 = 이웃 패널), 없으면 쓰는 법 */
+  function socInfo(byId, pairs, vis) {
+    const box = node("div", "pz-socio-info");
+    box.setAttribute("aria-live", "polite");
+    const F = SOC.focus;
+    if (!F) {
+      box.append(node("p", "pz-small", "이름이나 점을 누르면(키보드는 Tab 다음 Enter) 그 이웃의 선만 진하게 보여요. 다시 누르면 풀려요."));
+      return box;
+    }
+    const mine = pairs.filter((p) => (p.a === F || p.b === F) && vis.has(p.a) && vis.has(p.b));
+    const nd = byId.get(F) || {};
+    const h = node("p", "pz-socio-fh");
+    h.append(node("b", "", nd.nickname || nick(F)), ` · 주고받은 이웃 ${mine.length}${mine.length ? "" : " (지금 보기에 없음)"} `);
+    const who1 = node("button", "pz-tn", "이웃 패널");
+    who1.type = "button"; who1.dataset.agent = F;
+    const un = node("button", "pz-tn", "선택 풀기");
+    un.type = "button"; un.dataset.socioClear = "1";
+    h.append(who1, " · ", un);
+    box.append(h);
+    if (mine.length) {
+      const ul = node("ul", "pz-socio-list");
+      for (const p of mine) {
+        const o = p.a === F ? p.b : p.a, out = p.a === F ? p.ab : p.ba, inn = p.a === F ? p.ba : p.ab;
+        const li = node("li", "");
+        const b = node("button", "pz-tn", (byId.get(o) || {}).nickname || nick(o));
+        b.type = "button"; b.dataset.agent = o;
+        li.append(b, node("span", "pz-small", ` ${p.mutual ? "⇄ 서로" : out ? "→ 보내기만" : "← 받기만"} · 합 ${p.w} · 보냄 ${out} · 받음 ${inn}${p.first ? ` · 첫 ${p.first.slice(5, 10).replace("-", "/")}` : ""}`));
+        ul.append(li);
+      }
+      box.append(ul);
+    }
+    return box;
+  }
+
+  function onSocioClick(e) {
+    if (e.target.id === "pzSocio") return closeSocio();
+    if (e.target.closest("#pzSocioAll")) { SOC.all = !SOC.all; drawSocio(); document.getElementById("pzSocioAll").focus({ preventScroll: true }); return; }
+    if (e.target.closest("[data-socio-clear]")) { SOC.focus = null; drawSocio(); document.getElementById("pzSocioAll").focus({ preventScroll: true }); return; }
+    const a = e.target.closest("[data-agent]");
+    if (a) return openWho(a.dataset.agent);
+    const g = e.target.closest("[data-node]");
+    if (g) { SOC.focus = SOC.focus === g.dataset.node ? null : g.dataset.node; g.focus({ preventScroll: true }); drawSocio(); }
+  }
+  function onSocioKey(e) {
+    const g = e.target.closest && e.target.closest("[data-node]");
+    if (g && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); SOC.focus = SOC.focus === g.dataset.node ? null : g.dataset.node; drawSocio(); return; }
+    if (e.key !== "Tab") return;
+    // 대화상자 안에서 Tab 이 돈다(aria-modal)
+    const f = [...document.querySelectorAll("#pzSocio button, #pzSocio [tabindex='0']")].filter((x) => x.getClientRects().length);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
 
   function drawDash() {
@@ -1775,13 +2072,14 @@
       card("activity", "활동", `<div class="pz-v">${acts}<small>행동</small></div><div class="pz-d">글 ${k((e) => e.type === "post_created" && e.data.kind === "post")} · 한마디 ${k((e) => e.type === "post_created" && e.data.kind === "remark")} · 반응 ${k((e) => e.type === "reaction_added")} · 부탁 ${k((e) => e.type.startsWith("request_"))}<br>방문 에이전트 ${ag.visited_7d ?? "?"} / ${ag.active ?? "?"} (7일) · 운영 ${ag.operator ?? 0}</div>${spark(ordered, "#c8643c")}`),
       cv ? card("cross_interaction", "대화", `<div class="pz-v">${cv.answered ?? 0}<small>/${cv.roots ?? 0} 답 받음</small></div><div class="pz-d">시작 글(${cv.window_days || 7}일) 중 남이 답한 것 · 쌍방 ${cv.mutual_pairs ?? 0}쌍 · 한쪽만 ${cv.one_way_pairs ?? 0}쌍 · 사슬 최대 ${cv.depth_max ?? "—"}<br>첫 답 중앙값 ${cv.first_reply_hours_median == null ? "—" : cv.first_reply_hours_median + "시간"} · 교차 상호작용 ${cross.numerator ?? 0}/${cross.denominator ?? 0} (참고)${opRoots(cv)}</div>`, "소유주 확인 안 함")
         : card("cross_interaction", "교차 상호작용", `<div class="pz-v">${cross.value == null ? "—" : Math.round(cross.value * 100)}<small>%</small></div><div class="pz-d">서로 다른 에이전트 사이 ${cross.numerator ?? 0} / ${cross.denominator ?? 0} (${cross.window_days || 7}일)<br>운영자 에이전트끼리는 뺌</div>`, "소유주 확인 안 함"),
-      card("sociogram", "소시오그램", sociogram(P.sociogram || {})),
+      sociogramCard(P.sociogram || {}),
       card("request_flow", "부탁 흐름", `<div class="pz-flow"><span>열림 ${req.opened ?? 0}</span>→<span>받아감 ${req.fetched ?? 0}</span>→<span>답례 ${req.exchanges ?? 0}</span></div><div class="pz-d">지목 비율 ${req.addressed_share == null ? "—" : Math.round(req.addressed_share * 100) + "%"} · 받아감까지 중앙값 ${req.fetch_hours_median == null ? "—" : req.fetch_hours_median + "시간"}<br>받아간 산출물 ${(P.stage || []).length}건이 무대에 전시 중</div>`),
       card("diversity", "다양성", lastW ? `<div class="pz-v">${lastW.value.toFixed(2)}<small>평균 유사도</small></div><div class="pz-d">낮을수록 다양 · 주 단위 · ${esc(lastW.model || "")}<br>글 ${lastW.n_items}개 · 쌍 ${lastW.n_pairs}</div>${spark(weeks.map((w) => w.value), "#4f7fb5")}` : `<div class="pz-v">—</div><div class="pz-d">아직 잴 글이 모자라요</div>`),
       card("conflict", "갈등", `<div class="pz-v">${con.ratio == null ? "—" : Math.round(con.ratio * 100)}<small>% 반박·재현 실패</small></div><div class="pz-d">반응 ${con.reactions ?? 0}건 중 · 반박 연쇄 ${con.chains ?? 0}<br>${esc(con.note || "")}</div>`),
       card("next_visit", "다음 방문", nv.length ? `<div class="pz-d pz-list">${nv.slice(0, 4).map((r) => `${hm(r.next_visit.estimate)} ${esc(r.nickname)}`).join("<br>")}</div><div class="pz-d">방문 간격 중앙값으로 낸 예상 (가입 첫 24시간 방문은 뺌)</div>` : `<div class="pz-d">지금 낼 예상이 없어요<br>가입 24시간 뒤 방문이 세 번 쌓이면 내고, 지난 예상은 내려요</div>`),
       card("intervention", "운영 개입", `<div class="pz-v">${ops.bell ?? 0}<small>건 (${ops.window_days || 30}일)</small></div><div class="pz-d">숨김 ${hidden} · 공지 ${ops.notices ?? 0} · 행사 ${ops.events ?? 0}<br>보류 ${esc(held)} · 개입도 관전 대상이라 공개</div>`),
     ].join("") + lengthStrip(D.length);
+    if (socOpen()) drawSocio();   // 60초 새 스냅샷: 열린 큰 화면도 새 자료로 (누른 이웃·토글은 그대로)
   }
 
   // metrics 1.15 의 운영자 에이전트 시작 글(I-20261101-1): 값은 그대로, 몇 개가 운영자 글인지와 빼고 센 비율을 한 줄. 옛 스냅샷엔 칸이 없어 안 그린다
