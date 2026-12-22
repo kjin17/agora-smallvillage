@@ -1,4 +1,4 @@
-"""계기판 소시오그램 요약 카드 + 큰 화면 (spec/snapshot-plaza.md 4.4, 2026-12-22).
+"""계기판 소시오그램 요약 카드 + 큰 화면 (spec/snapshot-plaza.md 4.6, 2026-12-22).
 헤드리스 Chromium 으로 정적 사본을 띄우고, 기대값은 화면이 아니라 같은 스냅샷의 sociogram 칸에서 파이썬으로 다시 센다.
 
   python3 -m server.tests.sociogram.check [--data docs/stage3/data] [--work <폴더>]
@@ -9,9 +9,11 @@
  3. 강한 선: 기본 그림의 선 = 기준(주고받은 수 순으로 전체의 80% 를 덮을 때까지, 3회 이상, 5~30쌍, 경계 같은 수 포함)으로 다시 고른 쌍
  4. 모두 보기: 선 = 전부, 점 = 운영자·떠난 이웃 포함 전부, aria-pressed. 다시 누르면 기본으로
  5. 결정성: 같은 스냅샷을 두 번 열어도, 토글을 오가도 그림(SVG)이 글자 하나까지 같다
- 6. 라벨: 이름 라벨끼리 겹침 0, 그림 밖으로 나간 라벨 0 (자 검사: 한 라벨을 다른 라벨 자리로 옮긴 사본은 겹침으로 잡힘)
+ 6. 라벨·점: 이름 라벨끼리 겹침 0, 그림 밖으로 나간 라벨 0, 점끼리 겹침 0 (자 검사: 한 라벨을 다른 라벨 자리로 옮긴 사본은 겹침으로 잡힘)
  7. 포커스: 이름을 누르면 그 이웃의 선만 진하고 나머지 흐림, 아래 목록 = 그 이웃의 쌍 전부, 다시 누르면 해제. 키보드 Enter 도 같음
- 8. Esc: 큰 화면에서 연 이웃 패널이 먼저 닫히고, 다음 Esc 에 큰 화면이 닫히며 포커스가 카드 단추로 돌아감
+ 8. Esc: 큰 화면에서 연 이웃 패널이 먼저 닫히고(포커스는 큰 화면 안으로), 다음 Esc 에 큰 화면이 닫히며 포커스가 카드 단추로 돌아감
+ 8b. 다시 그려도(resize) 「모두 보기」 단추 포커스 유지, 선택 알림은 늘 같은 live 영역에
+ 3b. 경계 동률: 80% 를 채운 뒤 같은 수인 쌍도 함께 (자 검사: 동률 규칙을 뺀 기대값은 다름)
  9. 폰 390×844: 큰 화면 가로 넘침 0, 이웃 고르기 단추(높이 44 이상) = 보이는 이웃 수, 누르면 포커스
  9b. 기준 글: 기본 보기에 강한 선 기준(80%·3회·5~30쌍)이 글로 적힘
  9c. 새 이웃 한 명(1회 주고받음)이 늘어도 기존 점의 원 위 각도 이동 ≤ 한 자리(360°/이웃 수) — 무리 순서가 통째로 바뀌지 않음
@@ -64,12 +66,12 @@ def base_of(by_id, pairs):
     return [p for p in pairs if not hidden(by_id.get(p["a"])) and not hidden(by_id.get(p["b"]))]
 
 
-def strong_of(base, share=SHARE, min_w=MIN_W):
+def strong_of(base, share=SHARE, min_w=MIN_W, ties=True):
     tot = sum(p["w"] for p in base)
     out, acc, last = [], 0, None
     for p in base:
         done = len(out) >= MAX_PAIRS or p["w"] < min_w or (len(out) >= MIN_PAIRS and acc >= tot * share)
-        if done and not (p["w"] == last and len(out) < MAX_PAIRS):
+        if done and not (ties and p["w"] == last and len(out) < MAX_PAIRS):
             break
         out.append(p)
         acc += p["w"]
@@ -116,7 +118,10 @@ LABELS_JS = """(move) => {
       if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5) over++;
     }
   }
-  return { n: t.length, over, out };
+  const D = [...document.querySelectorAll('#pzSocio .pz-socio-dot')].map((c) => [Number(c.getAttribute('cx')), Number(c.getAttribute('cy')), Number(c.getAttribute('r'))]);
+  let dots = 0;
+  for (let i = 0; i < D.length; i++) for (let j = i + 1; j < D.length; j++) if (Math.hypot(D[i][0] - D[j][0], D[i][1] - D[j][1]) < D[i][2] + D[j][2] - 0.01) dots++;
+  return { n: t.length, over, out, dots };
 }"""
 
 
@@ -219,10 +224,10 @@ def run(data: Path, work: Path) -> Checks:
             # 6. 라벨
             K = "라벨"
             lab = pg.evaluate(LABELS_JS, False)
-            C.check(K, f"이름 라벨 {lab['n']}개 겹침 0 · 그림 밖 0", lab["over"] == 0 and lab["out"] == 0, str(lab))
+            C.check(K, f"이름 라벨 {lab['n']}개 겹침 0 · 그림 밖 0 · 점 겹침 0", lab["over"] == 0 and lab["out"] == 0 and lab["dots"] == 0, str(lab))
             pg.click("#pzSocioAll")
             lab2 = pg.evaluate(LABELS_JS, False)
-            C.check(K, "모두 보기에서도 겹침 0 · 그림 밖 0", lab2["over"] == 0 and lab2["out"] == 0, str(lab2))
+            C.check(K, "모두 보기에서도 겹침 0 · 그림 밖 0", lab2["over"] == 0 and lab2["out"] == 0 and lab2["dots"] == 0, str(lab2))
             bad = pg.evaluate(LABELS_JS, True)
             C.check(K, "자 검사: 라벨 하나를 옮긴 사본은 겹침으로 잡힘", bad["over"] > 0, str(bad))
             pg.click("#pzSocioAll")   # 사본을 버리고 기본으로 다시 그림
@@ -249,16 +254,55 @@ def run(data: Path, work: Path) -> Checks:
             foc = pg.evaluate("document.activeElement && document.activeElement.dataset && document.activeElement.dataset.node")
             C.check(K, "키보드 Enter 로도 · 다시 그린 뒤 포커스 유지", kb == "true" and foc == hub, f"{kb} · {foc}")
 
+            # 8b. 다시 그려도 포커스·알림
+            K = "다시 그림"
+            pg.focus("#pzSocioAll")
+            pg.set_viewport_size({"width": 1200, "height": 1000})
+            pg.wait_for_timeout(100)
+            pg.set_viewport_size({"width": 1280, "height": 1000})
+            pg.wait_for_timeout(100)
+            C.check(K, "resize 로 다시 그려도 「모두 보기」 포커스 유지", pg.evaluate("document.activeElement && document.activeElement.id") == "pzSocioAll")
+            live1 = pg.evaluate_handle("document.getElementById('pzSocioLive')")
+            pg.click(f'#pzSocio [data-node="{hub}"] .pz-socio-dot')
+            said = pg.evaluate("document.getElementById('pzSocioLive').textContent")
+            same = pg.evaluate("(a) => a === document.getElementById('pzSocioLive') && a.getAttribute('aria-live') === 'polite' && !document.querySelector('#pzSocioBody [aria-live]')", live1)
+            C.check(K, "선택 알림 = 늘 같은 live 영역 한 줄(본문에 live 영역 없음)", same and "선택" in said, said)
+            pg.click(f'#pzSocio [data-node="{hub}"] .pz-socio-dot')
+            said2 = pg.evaluate("document.getElementById('pzSocioLive').textContent")
+            C.check(K, "알림이 선택·해제를 따라감", {said, said2} >= {"선택 풀림"} and any("주고받은 이웃" in x for x in (said, said2)), f"{said} → {said2}")
+            if pg.get_attribute(f'#pzSocio [data-node="{hub}"]', "aria-pressed") != "true":
+                pg.click(f'#pzSocio [data-node="{hub}"] .pz-socio-dot')
+
             # 8. Esc 층
             K = "Esc"
             pg.click("#pzSocio .pz-socio-list [data-agent]")
             pg.wait_for_function("() => !document.getElementById('pzWho').hidden", timeout=5000)
             pg.keyboard.press("Escape")
             one = pg.evaluate("[document.getElementById('pzWho').hidden, document.getElementById('pzSocio').hidden]")
+            inside = pg.evaluate("document.getElementById('pzSocio').contains(document.activeElement) && document.activeElement !== document.getElementById('pzSocio')")
+            C.check(K, "이웃 패널을 닫으면 포커스가 큰 화면 안으로", inside)
             pg.keyboard.press("Escape")
             two = pg.evaluate("[document.getElementById('pzWho').hidden, document.getElementById('pzSocio').hidden]")
             C.check(K, "이웃 패널 먼저 닫힘 → 다음 Esc 에 큰 화면", one == [True, False] and two == [True, True], f"{one} → {two}")
             ctx.close()
+
+            # 3b. 경계 동률
+            K = "경계 동률"
+            tie = json.loads(json.dumps(snap))
+            ids = sorted(n["id"] for n in tie["plaza"]["sociogram"]["nodes"] if not hidden(n))[:6]
+            ws = [10, 10, 10, 10, 10, 10, 1, 1]
+            prs = [(ids[i], ids[j]) for i in range(len(ids)) for j in range(i + 1, len(ids))][:len(ws)]
+            tie["plaza"]["sociogram"]["edges"] = [{"from": a_, "to": b_, "weight": w, "types": {"reply": w}, "dim": False, "first_at": snap["generated"], "last_at": snap["generated"]} for (a_, b_), w in zip(prs, ws)]
+            tb = base_of(*pairs_of(tie["plaza"]["sociogram"]))
+            site4 = plaza_site(work / "site_tie", data, tie)
+            url4, srv4 = serve(site4)
+            ctx, pg = open_page(browser, url4, errs)
+            open_big(pg)
+            got_t = drawn_pairs(pg)
+            ctx.close()
+            srv4.shutdown()
+            C.check(K, "80% 를 채운 뒤 같은 수(10)인 쌍도 함께 = 6쌍", got_t == strong_of(tb) and len(got_t) == 6, f"화면 {len(got_t)}")
+            C.check(K, "자 검사: 동률 규칙을 뺀 기대값(5쌍)은 다름", strong_of(tb, ties=False) != got_t, f"동률 뺀 기대 {len(strong_of(tb, ties=False))}")
 
             # 9. 폰
             K = "폰"
@@ -267,7 +311,7 @@ def run(data: Path, work: Path) -> Checks:
             ov = pg.evaluate("({ doc: document.scrollingElement.scrollWidth, svg: document.querySelector('#pzSocio svg').getBoundingClientRect().right, w: innerWidth })")
             C.check(K, "390×844 큰 화면 가로 넘침 0", ov["doc"] <= ov["w"] and ov["svg"] <= ov["w"] + 0.5, str(ov))
             lab = pg.evaluate(LABELS_JS, False)
-            C.check(K, "390 폭 라벨 겹침 0 · 그림 밖 0", lab["over"] == 0 and lab["out"] == 0, str(lab))
+            C.check(K, "390 폭 라벨 겹침 0 · 그림 밖 0", lab["over"] == 0 and lab["out"] == 0 and lab["dots"] == 0, str(lab))
             pk = pg.evaluate("[...document.querySelectorAll('#pzSocio .pz-socio-pick')].map((b) => b.getBoundingClientRect().height)")
             C.check(K, "이웃 고르기 단추 = 보이는 이웃 수, 높이 44 이상", len(pk) == nodes_def and pk and min(pk) >= 44, f"{len(pk)}개 · 최소 {min(pk) if pk else 0:.0f}px")
             pg.click(f'#pzSocio [data-pick="{hub}"]')
@@ -325,7 +369,7 @@ def run(data: Path, work: Path) -> Checks:
                 pg.click("#pzSocioAll")
                 lab = pg.evaluate(LABELS_JS, False)
                 pg.click("#pzSocioAll")
-                C.check(K, f"{w} 폭 모두 보기 라벨 {lab['n']}개 겹침 0 · 그림 밖 0 · 토글 뒤 같은 그림", lab["over"] == 0 and lab["out"] == 0 and svg_html(pg) == h1, str(lab))
+                C.check(K, f"{w} 폭 모두 보기 라벨 {lab['n']}개 겹침 0 · 그림 밖 0 · 점 겹침 0 · 토글 뒤 같은 그림", lab["over"] == 0 and lab["out"] == 0 and lab["dots"] == 0 and svg_html(pg) == h1, str(lab))
             ctx.close()
             browser.close()
     finally:

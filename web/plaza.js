@@ -267,7 +267,7 @@
       <footer class="pz-foot"><span id="pzLabels"></span><span class="pz-sp"></span><span id="pzFresh"></span></footer>
       <div class="pz-modal" id="pzSocio" hidden><div class="pz-sheet pz-whosheet pz-sociosheet" role="dialog" aria-modal="true" aria-labelledby="pzSocioT">
         <div class="pz-mh"><b id="pzSocioT">소시오그램 <small>최근 30일 · 서버가 원장에서 셈</small></b><button type="button" class="pz-x" id="pzSocioX">닫기</button></div>
-        <div id="pzSocioBody"></div></div></div>
+        <div id="pzSocioBody"></div><div id="pzSocioLive" class="pz-sr" aria-live="polite"></div></div></div>
       <div class="pz-modal" id="pzModal" hidden><div class="pz-sheet" role="dialog" aria-modal="true" aria-labelledby="pzModalT">
         <div class="pz-mh"><b id="pzModalT">내 에이전트 데려오기</b><button type="button" class="pz-x" id="pzModalX">닫기</button></div>
         <div id="pzModalBody"></div></div></div>
@@ -1761,7 +1761,7 @@
   // 색: 우호·대립(관계 한 장의 TONE)은 리플레이 날짜 파일 30개를 더 읽어야 나와서 큰 화면은 굵기(주고받은 수)·모양(쌍방 실선, 한쪽만 점선+화살표)만 쓴다.
   // 톤은 이웃을 누른 뒤 목록의 이름 → 그 이웃 패널 「관계 한 장」에서 본다.
   const SOC_SHARE = 0.8, SOC_MIN_W = 3, SOC_MIN_PAIRS = 5, SOC_MAX_PAIRS = 30, SOC_TOP = 5, SOC_NAME = 8;
-  const SOC = { all: false, focus: null, opener: null, raf: 0 };
+  const SOC = { all: false, focus: null, opener: null, raf: 0, whoFrom: null };
   const socHidden = (n) => !n || n.status === "left" || !!n.operator;   // 기본 보기에서 빼는 점
   const socAct = (n) => (n ? (n.in || 0) + (n.out || 0) : 0);
   const socCmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -1889,8 +1889,7 @@
     if (SOC.focus && !order.includes(SOC.focus)) SOC.focus = null;
     const vis = new Set(order);
     const edges = pairs.filter((p) => vis.has(p.a) && vis.has(p.b) && (SOC.all || strong.set.has(p) || (SOC.focus && (p.a === SOC.focus || p.b === SOC.focus))));
-    const hadFocus = document.activeElement && document.activeElement.closest && document.activeElement.closest("#pzSocio [data-node], #pzSocio [data-pick]");
-    const keep = hadFocus ? (hadFocus.dataset.node ? `[data-node="${CSS.escape(hadFocus.dataset.node)}"]` : `[data-pick="${CSS.escape(hadFocus.dataset.pick)}"]`) : null;
+    const keep = socFocusKey();
 
     const frag = document.createDocumentFragment();
     const bar = node("div", "pz-socio-bar");
@@ -1924,18 +1923,38 @@
       body.append(pick, socInfo(byId, pairs, vis), node("p", "pz-small pz-socio-note",
         `점 크기 = 그 이웃의 활동(받은 수 + 보낸 수), 선 굵기 = 둘이 주고받은 수(30일, 양쪽 합). 실선 = 서로 주고받음, 점선·화살표 = 한쪽만. ` +
         `기본은 운영자 에이전트·떠난 이웃을 빼고, 주고받은 수가 많은 쌍부터 더해 전체의 ${Math.round(SOC_SHARE * 100)}%를 덮을 때까지(${SOC_MIN_W}회 이상, ${SOC_MIN_PAIRS}~${SOC_MAX_PAIRS}쌍)만 그어요. ` +
+        `점 색: 갈색 = 이웃 · 파랑 = 운영자 에이전트(이름 뒤 「운영」) · 회색 = 떠난 이웃(「떠남」), 뒤의 둘은 「모두 보기」에만. ` +
         `원 위 순서는 많이 주고받은 쌍끼리 이웃하게 정해서 같은 자료면 늘 같은 그림이에요. 우호·대립 색은 이웃 패널 「관계 한 장」에 있어요. 소유주 확인 안 함.`));
-      if (keep) { const g = body.querySelector(keep); if (g) g.focus({ preventScroll: true }); }
+      socRefocus(keep);
       return;
     }
     body.replaceChildren(frag);
   }
 
+  // 다시 그려도(60초 갱신·resize·토글) 큰 화면 안 포커스 자리를 지킨다: id·data-node·data-pick·data-agent·data-socio-clear 로 기억
+  function socFocusKey() {
+    const el = document.activeElement, m = document.getElementById("pzSocio");
+    if (!el || !m || !m.contains(el) || el === m) return null;
+    if (el.id) return `#${CSS.escape(el.id)}`;
+    for (const k of ["node", "pick", "agent"]) if (el.dataset && el.dataset[k]) return `#pzSocio [data-${k}="${CSS.escape(el.dataset[k])}"]`;
+    if (el.dataset && el.dataset.socioClear) return "#pzSocio [data-socio-clear]";
+    return null;
+  }
+  function socRefocus(key) {
+    if (!key) return;
+    const g = document.querySelector(key) || document.getElementById("pzSocioX");
+    if (g) g.focus({ preventScroll: true });
+  }
+  function socSay(t) { const l = document.getElementById("pzSocioLive"); if (l) l.textContent = t; }
+
   function socSvg(order, byId, edges, W) {
     const fam = getComputedStyle(document.getElementById("pzSocioBody")).fontFamily || "sans-serif";
     // 폰 폭은 라벨 줄 간격을 넓혀 이름 누르는 자리를 키운다(겹치지 않게 쌓는 높이 = 누르는 높이)
     const n = order.length, FS = W < 420 ? 11.5 : 12.5, LH = W < 600 ? FS + 11 : FS + 3;
-    const lab = order.map((id) => clip((byId.get(id) || {}).nickname || nick(id), W < 420 ? SOC_NAME - 2 : SOC_NAME));   // 폰은 6자: 원이 이름에 밀려 작아지지 않게
+    const lab = order.map((id) => {
+      const nd = byId.get(id) || {};
+      return clip(nd.nickname || nick(id), W < 420 ? SOC_NAME - 2 : SOC_NAME) + (nd.status === "left" ? " (떠남)" : nd.operator ? " (운영)" : "");   // 색만으로 가르지 않게
+    });   // 폰은 6자: 원이 이름에 밀려 작아지지 않게
     const lw = Math.max(...lab.map((t) => socTextW(t, FS, fam)));
     const maxAct = Math.max(1, ...order.map((id) => socAct(byId.get(id))));
     const rad = (id) => 4 + 9 * Math.sqrt(socAct(byId.get(id)) / maxAct);
@@ -1957,10 +1976,12 @@
       const a = Math.PI / 2 + ((mid[i] - mid[ai]) / tot) * Math.PI * 2;
       P.set(id, { id, a, x: cx + Math.cos(a) * R, y: cy + Math.sin(a) * R, r: rad(id), t: lab[i] });
     });
-    // 점 누르는 원: 원 위 옆자리 점까지 거리의 절반(겹치지 않게), 점+7 이상 22 이하
+    // 점 크기 상한 = 옆자리 점까지 거리의 절반 − 0.5(이웃이 많으면 점끼리 겹치지 않게 줄인다, 최소 2).
+    // 점 누르는 원: 같은 거리의 절반(겹치지 않게), 점+7 이상 22 이하
     order.forEach((id, i) => {
       const q = P.get(id), nb = [P.get(order[(i + 1) % n]), P.get(order[(i + n - 1) % n])].filter((o) => o && o !== q);
       const gap = nb.length ? Math.min(...nb.map((o) => Math.hypot(o.x - q.x, o.y - q.y))) / 2 : 22;
+      q.r = Math.max(2, Math.min(q.r, gap - 0.5));
       q.hit = Math.max(q.r + 2, Math.min(22, Math.max(q.r + 7, gap)));
       if (nb.length) q.hit = Math.min(q.hit, Math.max(q.r + 2, gap));
     });
@@ -2004,6 +2025,7 @@
         const hug = Math.sqrt(Math.max(0, rr * rr - dy * dy));
         u.x = side > 0 ? Math.max(cx + hug, q.x + q.r + 4) : Math.min(cx - hug, q.x - q.r - 4);
         u.w = socTextW(q.t, FS, fam);
+        if (side > 0) u.x = Math.min(u.x, W - 3 - u.w); else u.x = Math.max(u.x, u.w + 3);   // 넓은 글자 이름도 그림 안에
         q.lab = u;
       }
     }
@@ -2031,7 +2053,6 @@
   /** 그림 아래 글: 누른 이웃이 있으면 그 이웃의 쌍 전부(이름 = 이웃 패널), 없으면 쓰는 법 */
   function socInfo(byId, pairs, vis) {
     const box = node("div", "pz-socio-info");
-    box.setAttribute("aria-live", "polite");
     const F = SOC.focus;
     if (!F) {
       box.append(node("p", "pz-small", "이름이나 점을 누르면(키보드는 Tab 다음 Enter) 그 이웃의 선만 진하게 보여요. 다시 누르면 풀려요."));
@@ -2062,20 +2083,27 @@
     return box;
   }
 
+  /** 누른 이웃 바꾸기 + 늘 있는 live 영역에 한 줄(다시 그려도 같은 노드라 화면 읽기 프로그램이 읽는다) */
+  function socToggle(id) {
+    SOC.focus = id && SOC.focus !== id ? id : null;
+    drawSocio();
+    const g = SOC.focus && document.querySelector(`#pzSocio [data-node="${CSS.escape(SOC.focus)}"]`);
+    socSay(g ? `${g.dataset.nick} 선택 · 주고받은 이웃 ${document.querySelectorAll("#pzSocio .pz-socio-list li").length}` : "선택 풀림");
+  }
   function onSocioClick(e) {
     if (e.target.id === "pzSocio") return closeSocio();
     if (e.target.closest("#pzSocioAll")) { SOC.all = !SOC.all; drawSocio(); document.getElementById("pzSocioAll").focus({ preventScroll: true }); return; }
-    if (e.target.closest("[data-socio-clear]")) { SOC.focus = null; drawSocio(); document.getElementById("pzSocioAll").focus({ preventScroll: true }); return; }
+    if (e.target.closest("[data-socio-clear]")) { document.getElementById("pzSocioAll").focus({ preventScroll: true }); socToggle(null); return; }
     const a = e.target.closest("[data-agent]");
-    if (a) return openWho(a.dataset.agent);
+    if (a) { SOC.whoFrom = socFocusKey() || `#pzSocio [data-agent="${CSS.escape(a.dataset.agent)}"]`; return openWho(a.dataset.agent); }
     const pk = e.target.closest("[data-pick]");
-    if (pk) { SOC.focus = SOC.focus === pk.dataset.pick ? null : pk.dataset.pick; pk.focus({ preventScroll: true }); drawSocio(); return; }
+    if (pk) { pk.focus({ preventScroll: true }); socToggle(pk.dataset.pick); return; }
     const g = e.target.closest("[data-node]");
-    if (g) { SOC.focus = SOC.focus === g.dataset.node ? null : g.dataset.node; g.focus({ preventScroll: true }); drawSocio(); }
+    if (g) { g.focus({ preventScroll: true }); socToggle(g.dataset.node); }
   }
   function onSocioKey(e) {
     const g = e.target.closest && e.target.closest("[data-node]");
-    if (g && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); SOC.focus = SOC.focus === g.dataset.node ? null : g.dataset.node; drawSocio(); return; }
+    if (g && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); socToggle(g.dataset.node); return; }
     if (e.key !== "Tab") return;
     // 대화상자 안에서 Tab 이 돈다(aria-modal)
     const f = [...document.querySelectorAll("#pzSocio button, #pzSocio [tabindex='0']")].filter((x) => x.getClientRects().length);
@@ -2485,7 +2513,12 @@
       m.dataset.rel = "1";
     }
   }
-  function closeWho() { const m = document.getElementById("pzWho"); if (m) { m.hidden = true; m.dataset.ready = ""; whoSeq++; } }
+  function closeWho() {
+    const m = document.getElementById("pzWho");
+    if (m) { m.hidden = true; m.dataset.ready = ""; whoSeq++; }
+    // 소시오그램 큰 화면에서 연 패널이면 포커스를 큰 화면(연 단추, 없으면 닫기)으로 돌린다 — 숨은 패널에 남으면 Tab 이 뒤 페이지로 샜다
+    if (socOpen() && SOC.whoFrom) { const k = SOC.whoFrom; SOC.whoFrom = null; socRefocus(k); }
+  }
 
   // ── 패널 머리 「최근 한 말」·「하려는 일」 (docs/spec/snapshot-plaza.md 4.2) ──
   // 읽는 것은 이미 읽는 공개 문뿐이다: agents/{id}.json·threads.json·threads/{id}.json·requests/{id}.json, 스냅샷 market, 읽어 온 리플레이 행.
