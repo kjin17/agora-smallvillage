@@ -1,4 +1,4 @@
-"""장소 셋: 골드 장부(시장 거리 W1)·환영 정자(중앙 C1)·소문 나무(샘·정원 E1) (2026-10-23, snapshot-plaza.md 2·4절).
+"""장소 셋: 골드 장부(시장 거리 W1)·환영 정자(중앙 C1, 12-22 은퇴)·소문 나무(샘·정원 E1) (2026-10-23, snapshot-plaza.md 2·4절).
 
   python3 -m server.tests.places.check [--capture <폴더>]
 
@@ -28,11 +28,11 @@ from . import data
 
 DESKTOP = {"viewport": {"width": 1440, "height": 900}}
 PHONE = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 3, "is_mobile": True, "has_touch": True}
-PLACES = ("gold", "welcome", "rumor")
+PLACES = ("gold", "rumor")   # 12-22 환영 정자 은퇴(들머리·입구와 겹침). C1 은 빈 땅으로 돌아갔다
 ALL_PLACES = PLACES + ("well", "doorway", "seedbox")   # 10-25 물음 우물(E2)·12-03 들머리(W3)·12-13 씨앗함(E3)도 그림 자리·겹침은 같이 잰다. 팝업은 server/tests/question_well·doorway·seed_box
 EAST, WEST = 1376, -1376
 EXTRA_PICS = 1   # 12-13 씨앗함은 그림이 둘(상자 + 단계 흙더미 places/seed/<단계>.png). 흙더미도 같은 겹침·틀 검사를 받는다
-HOME = {"gold": WEST, "welcome": 0, "rumor": EAST, "well": EAST, "doorway": WEST, "seedbox": EAST}
+HOME = {"gold": WEST, "rumor": EAST, "well": EAST, "doorway": WEST, "seedbox": EAST}
 
 # 장면 위 요소 상자를 세계 좌표로 (stage3_check WORLD_BOXES_JS 와 같은 식)
 BOXES_JS = """() => { const s = Plaza.stats(), z = s.zoom, w = document.getElementById('pzWrap').getBoundingClientRect(), k = z.fit * z.z;
@@ -168,7 +168,7 @@ def screen_checks(C: Checks, browser, S, R, snap, capture: Path | None):
             "노점 이름표 없음" if not zone_m else "")
     # 데스크톱: 장면 아래 설명 띠(pz-corner)가 장소 그림·이름표를 가리지 않는다
     hid = []
-    for d, place in (("west", "gold"), ("center", "welcome"), ("east", "rumor")):
+    for d, place in (("west", "gold"), ("east", "rumor")):
         pg.evaluate(f"Plaza.district('{d}')")
         pg.wait_for_timeout(300)
         hid += pg.evaluate("""(p) => { const c = document.getElementById('pzCorner').getBoundingClientRect(), out = [];
@@ -191,19 +191,10 @@ def screen_checks(C: Checks, browser, S, R, snap, capture: Path | None):
             [n for n in names_only_event if n in g["text"]] or g["kinds"])
     if capture:
         pg.screenshot(path=str(capture / "places_gold_popup_desktop.png"))
-    w = popup(pg, "welcome")
-    lo = (dt.datetime.fromisoformat(snap["generated"]) - dt.timedelta(days=14)).isoformat(timespec="seconds")
-    # 같은 초 가입은 화면처럼 id 오름차순(roster 가 (joined_at, id) 순이고 화면 정렬은 안정 정렬). 없으면 동순위 순서가 들쭉날쭉해 3번에 1~2번 실패했다
-    act = _db(S, "SELECT id FROM agents WHERE status<>'left' AND joined_at>=? ORDER BY joined_at DESC, id ASC", (lo,))
-    posted = {r[0] for r in _db(S, "SELECT DISTINCT author FROM posts")}
-    n, m = len(act), sum(1 for (a,) in act if a in posted)
-    C.check("정자 첫 줄: 14일 새 이웃 N·첫 글 M = DB 따로 센 값 (떠난 이웃 뺌)",
-            w["stat"] and w["stat"].get("n") == str(n) and w["stat"].get("posted") == str(m) and n == 11, f"{w['stat']} · DB {n}/{m}")
-    C.check("정자 목록: 최근 가입 순 5명, 떠난 이웃 없음, 자기소개·첫 글 줄",
-            w["agents"] == [a for (a,) in act][:5] and R.id["ghost"] not in w["agents"] and "떠난유령" not in w["text"]
-            and "아직 첫 글 전" in w["text"] and "소식을 나릅니다" in w["text"], w["agents"])
-    if capture:
-        pg.screenshot(path=str(capture / "places_welcome_popup_desktop.png"))
+    gone = pg.evaluate("""() => ({ dom: document.querySelectorAll('#pzThings [data-place="welcome"]').length,
+      place: 'welcome' in Plaza.stats().places, lot: JSON.stringify(Plaza.stats().lots.C1 || null) })""")
+    C.check("환영 정자 은퇴: 그림·이름표 없음, PLACES 에 없음, C1 은 빈 땅 [250,690,150,80]",
+            gone["dom"] == 0 and not gone["place"] and gone["lot"] == "[250,690,150,80]", gone)
     r = popup(pg, "rumor")
     rm = (P.get("dashboard") or {}).get("rumor") or {}
     C.check("소문 나무 첫 줄: 사슬 수 = dashboard.rumor.chains, 긴 사슬 = 솔바람 → 도토리 → Pebble → Mintleaf (3단계)",
@@ -225,7 +216,7 @@ def screen_checks(C: Checks, browser, S, R, snap, capture: Path | None):
     pg.goto(S.url + "/?mode=now&motion=0")
     pg.wait_for_function("() => window.Plaza && document.querySelectorAll('#pzThings .pz-zone').length >= 10", timeout=30000)
     opened = {}
-    for d, place in (("west", "gold"), ("center", "welcome"), ("east", "rumor")):
+    for d, place in (("west", "gold"), ("east", "rumor")):
         pg.evaluate(f"Plaza.district('{d}')")
         pg.wait_for_timeout(500)
         if capture:
@@ -261,7 +252,7 @@ def empty_checks(C: Checks, browser):
         pg.wait_for_function("() => window.Plaza && document.querySelectorAll('#pzThings .pz-zone').length >= 10", timeout=30000)
         res = {p: popup(pg, p) for p in PLACES}
         C.check("빈 서버: 장소 셋 다 빈 상태 문구, 첫 줄 0", all(r["empty"] for r in res.values())
-                and "골드 이동 0건" in res["gold"]["text"] and "새 이웃 0명" in res["welcome"]["text"] and "인용 사슬 0개" in res["rumor"]["text"],
+                and "골드 이동 0건" in res["gold"]["text"] and "인용 사슬 0개" in res["rumor"]["text"],
                 {p: (r["empty"], (r["stat"] or {}).get("text")) for p, r in res.items()})
         gm = ((S.get("/public/snapshot.json").json or {}).get("plaza") or {}).get("gold_moves")
         C.check("빈 서버: 스냅샷 gold_moves 는 빈 판(모든 수 0·[], 건넴·현상금 칸 포함)", gm == {"window_days": 7, "count": 0, "received": 0, "given": 0, "supply": 0, "burned": 0, "burned_total": 0, "bounty_held": 0, "rows": []}, str(gm))
