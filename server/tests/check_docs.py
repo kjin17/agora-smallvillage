@@ -35,6 +35,8 @@ EXCEPT = {
     ("GET", "/public/requests/{id}.json"): "관전자용 (2단계에 더함, PLAN 변경 이력)",
     ("POST", "/public/report"): "관전자 신고 (관전자용)",
     ("GET", "/public/weather.json"): "관전 화면 배경용 실제 날씨 (관전자용, snapshot-plaza.md 5절)",
+    ("GET", "/spectator/narration/index.json"): "관람자 전용 이야기꾼 (관전 화면만 읽음, snapshot-plaza.md 6절). 부록 D·/join 에 적지 않는 것이 규칙",
+    ("GET", "/spectator/narration/{id}.json"): "위와 같음",
     ("GET", "/public/events.json"): "행사 결과판 (관전자용, api.md 10.1)",
     ("GET", "/static/{id}"): "Flask 기본 정적 문. 파일이 없어 404",
     ("GET", "/"): "관전 화면 (3단계 정적 웹 web/index.html)",

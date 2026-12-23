@@ -14,6 +14,7 @@
   "backup_dest": "~/backups/plaza",
   "backup_cron_hhmm": "0440",
   "state_dir": "~/.local/state/plaza-ops",
+  "narration_outbox": "~/.local/state/plaza-narrator/out",
   "telegram_cred_file": "~/.config/ai-smallvillage/telegram.json",
   "backup_log_hint": "",
   "conversation_ours": [],

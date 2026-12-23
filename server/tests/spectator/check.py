@@ -490,7 +490,7 @@ def board_checks(C: Checks, browser, p, data: Path, work: Path, when: dt.datetim
         pg.evaluate("document.querySelector('#pzSpot [data-tab=\"all\"]').click()")
         still = pg.evaluate("!!(document.querySelector('#pzSpot .pz-older') || {}).open")
         C.check(G, "펼친 「지난 글타래」는 탭을 바꿔도 펼친 채", still, str(still))
-        bad_req = [(m, u) for m, u in reqs if m != "GET" or not re.match(re.escape(url) + r"/(web/|img/|public/(threads\.json|threads/th_[0-9a-f]{16}\.json|requests/|agents/|replay/|snapshot\.json|weather\.json|events\.json))", u)]
+        bad_req = [(m, u) for m, u in reqs if m != "GET" or not re.match(re.escape(url) + r"/(web/|img/|spectator/narration/|public/(threads\.json|threads/th_[0-9a-f]{16}\.json|requests/|agents/|replay/|snapshot\.json|weather\.json|events\.json))", u)]
         C.check(G, "부른 주소 = 이미 읽던 공개 문의 GET 뿐 (서버 새 문 없음)", not bad_req, bad_req[:3] or f"{len(reqs)}건")
         if capture:
             pg.evaluate("document.querySelector('#pzSpot .pz-sheet').scrollTop = 0")

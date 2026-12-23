@@ -657,3 +657,41 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-qans { font-size: 14px; }
 .pz-qpast { list-style: none; padding: 0; }
 .pz-qpastrow { padding: 4px 0; border-bottom: 1px dashed rgba(0, 0, 0, .12); }
+
+/* 관람자 전용 이야기꾼(12-23, spec/snapshot-plaza.md 6절): 이웃(.pz-agent)과 다른 요소·다른 색. 말풍선은 크림 바탕·갈색 테두리,
+   글자는 화면 픽셀 고정(--pz-k 역보정, 질문 카드와 같은 방식). 폰은 무대 안 말풍선 대신 무대 아래 띠 */
+.pz-narr { position: absolute; transform: translate(-50%, -100%); text-align: center; pointer-events: auto; cursor: help; }
+.pz-narr img.pz-nbody { display: block; margin: 0 auto; filter: drop-shadow(0 4px 3px rgba(80, 50, 20, .22)) sepia(.15); }
+.pz-narr.flip img.pz-nbody { transform: scaleX(-1); }
+.pz-narr.walking img.pz-nbody { animation: pznwalk .5s ease-in-out infinite; }
+@keyframes pznwalk { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3px; } }
+@media (prefers-reduced-motion: reduce) { .pz-narr.walking img.pz-nbody { animation: none; } }
+.pz-ntag { display: inline-block; margin-top: 2px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 800; white-space: nowrap;
+  color: #6b4a1e; background: #fbf1d8; border: 1.5px solid #8a6a3a; }
+.pz-nbubble { position: absolute; left: 50%; bottom: 100%; transform-origin: 50% 100%;
+  transform: translate(-50%, -6px) scale(calc(1 / var(--pz-k, 1))); width: max-content; max-width: 250px; box-sizing: border-box;
+  padding: 6px 11px 7px; background: #fff6df; border: 2px solid #8a6a3a; border-radius: 12px; text-align: left; z-index: 6;
+  font-size: 13.5px; line-height: 1.45; color: #3b2a14; white-space: normal; word-break: keep-all; overflow-wrap: anywhere;
+  box-shadow: 0 2px 6px rgba(80, 50, 20, .18); visibility: hidden; opacity: 0; transition: opacity .35s; }
+.pz-nbubble.on { visibility: visible; opacity: 1; }
+.pz-nbubble::after { content: ""; position: absolute; left: 50%; top: 100%; transform: translateX(-50%); border: 7px solid transparent; border-top-color: #8a6a3a; }
+/* 머리 위에 자리가 없으면 옆으로(좁게): 몸 가운데 높이(-low 는 조금 아래), 몸 폭 = 높이 × 247/328 */
+.pz-narr:not([data-side="top"]) .pz-nbubble { bottom: auto; top: calc(var(--pz-nh, 90px) * .45); max-width: 190px; }
+.pz-narr[data-side$="-low"] .pz-nbubble { top: calc(var(--pz-nh, 90px) * .8); }
+.pz-narr[data-side^="right"] .pz-nbubble { left: calc(50% + var(--pz-nh, 90px) * .377 + 12px); transform-origin: 0 50%; transform: translate(0, -50%) scale(calc(1 / var(--pz-k, 1))); }
+.pz-narr[data-side^="left"] .pz-nbubble { left: auto; right: calc(50% + var(--pz-nh, 90px) * .377 + 12px); transform-origin: 100% 50%; transform: translate(0, -50%) scale(calc(1 / var(--pz-k, 1))); }
+.pz-narr[data-side^="right"] .pz-nbubble::after { left: auto; right: 100%; top: 50%; transform: translateY(-50%); border-color: transparent #8a6a3a transparent transparent; }
+.pz-narr[data-side^="left"] .pz-nbubble::after { left: 100%; top: 50%; transform: translateY(-50%); border-color: transparent transparent transparent #8a6a3a; }
+.pz-narr[data-side$="-low"] .pz-nbubble::after { top: 26%; }
+.pz-narr.bystrip .pz-ntag { color: #fff6df; background: #8a6a3a; }   /* 말은 무대 아래 띠에서 */
+.pz-nbubble .pz-nk { display: block; font-size: 11px; font-weight: 800; color: #8a6a3a; margin-bottom: 1px; }
+.pz-nbubble .pz-nt { display: block; font-weight: 600; }
+.pz-narrstrip { display: flex; align-items: center; gap: 10px; margin: 8px 10px; padding: 8px 12px; border-radius: 12px;
+  background: #fff6df; border: 2px solid #8a6a3a; color: #3b2a14; }
+.pz-narrstrip[hidden] { display: none; }
+.pz-narrstrip.echo { opacity: .55; }   /* PC: 같은 마디가 무대 말풍선에 떠 있는 동안 */
+.pz-narrstrip img { width: 40px; height: auto; flex: none; }
+.pz-narrstrip b { font-size: 12.5px; color: #6b4a1e; margin-right: 6px; }
+.pz-narrstrip small { font-size: 11px; color: #7a5c2e; }
+.pz-narrstrip .pz-nday { font-style: normal; font-size: 11.5px; font-weight: 700; color: #6b4a1e; margin-right: 6px; }
+.pz-narrstrip .pz-nst { display: block; margin-top: 2px; font-size: 14px; font-weight: 600; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }

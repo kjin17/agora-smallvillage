@@ -292,6 +292,8 @@
               <div class="pz-corner" id="pzCorner"></div>
               <div class="pz-scenepop" id="pzScenePop" hidden></div>
             </div>
+            <div class="pz-narrstrip" id="pzNarrStrip" role="note" aria-label="이야기꾼: 관람자에게만 보이는 해설" hidden><img src="${img(`chars/out/${NARR_CHAR}.png`)}" alt="">
+              <div><b>📜 이야기꾼</b><i class="pz-nday"></i><small>관람자에게만 보이는 해설 · 이웃이 한 말이 아니에요</small><span class="pz-nst"></span></div></div>
             <div class="pz-elsewhere" id="pzElsewhere" hidden></div>
             <div class="pz-rbar" id="pzRbarPlaza"></div>
           </div>
@@ -425,6 +427,7 @@
     document.body.classList.toggle("pz-phone", phone);
     if (S.P) fitDqCard();   // 무대 폭이 바뀌면 질문 카드 폭·줄을 다시 맞춘다(12-23 4차)
     if (phone !== S.phone) { S.phone = phone; if (S.P) { drawElsewhere(); if (S.mode === "now") stageNow(false); } }   // 벤치 칸 수가 폰·데스크톱에서 다르다(리플레이는 다음 틱에 다시 앉힘)
+    if (S.P && NR.cur && !S.motion) drawNarr(true);   // 연출 끔이면 새 폭에서 이야기꾼 자리를 다시 고른다(켬이면 다음 확인 때 스스로 비킨다)
     const roomy = !phone && roomBelow() >= ROOMY_PX;
     if (roomy !== S.roomy) { S.roomy = roomy; document.body.classList.toggle("pz-roomy", roomy); if (S.P) drawElsewhere(); }
   }
@@ -989,7 +992,9 @@
     if (tag && f.zone === "bench") tag.title = name;
     // 리플레이 벤치(쉬기·졸기): 툴팁에 「마지막 기록 N시간 전」(리플레이 시각 기준, 시간 단위 내림)
     if (S.mode === "replay" && (f.rest || f.dim) && f.idleHours != null) f.el.title = `${name} · 마지막 기록 ${f.idleHours}시간 전`;
+    else if (f.stroll) f.el.title = f.stroll.kind === "mate" ? `${name} · 산책 중 · ${nick(f.stroll.with)} 곁으로` : `${name} · 산책 중 · ${(ZONES[f.stroll.zone] || PLACES[f.stroll.zone] || {}).name || ""} 쪽`;
     else f.el.removeAttribute("title");
+    f.el.classList.toggle("stroll", !!f.stroll);
     f.painted = h;
   }
 
@@ -1181,6 +1186,115 @@
     el.hidden = false;
   }
 
+  // ── 산책 (12-23, docs/design/motion-and-map.md 2.5): 이웃이 들르지 않는 동안에도 그림이 알아서 움직인다 ──
+  // 재료는 공개 자료뿐: 짝 = 스냅샷 sociogram 선 무게(리플레이면 그 시각 전에 생긴 선만), 즐겨 찾던 곳 = 앞 7일 리플레이 행의 구역 수.
+  // 시간 칸(리플레이 20분, 「지금」 시계 2분)마다 이름·칸 번호 씨앗으로 제자리·즐겨 찾던 구역·짝 곁 중 하나를 고른다 — 같은 자료·같은 시각이면 같은 자리.
+  // 연출 켬일 때만, 밤(23~07 KST)엔 안 함. 벤치(쉬기·잠)가 늘 이긴다: 벤치 이웃은 산책하지 않고 벤치로 가지도, 벤치 짝 곁으로 가지도 않는다.
+  // 원장 구역(f.zone)·구역별 목록은 그대로, 그림 자리(target·home)만 옮긴다. 말풍선을 더하거나 빼지 않는다
+  const STROLL_QUIET_MS = 20 * 60e3, STROLL_SLOT = { replay: 20 * 60e3, now: 2 * 60e3 }, STROLL_DAYS = 7, STROLL_TIE_MIN = 3;
+  const STROLL_STAY = 0.4, STROLL_TIE = 0.3;   // 칸마다: 40% 제자리, 30% 짝 곁(짝이 있으면), 나머지 즐겨 찾던 다른 구역
+  const STROLL_ZONES = new Set(["board", "fountain", "cafe", "market", "stage", "stele", "spring", "bell"]);   // 벤치·입구는 목적지 아님
+  // 구역이 아닌 장소 앞 자리(그 장소에 닿는 행을 쓴 이웃만): 소문 나무 = 인용한 글(post_created quote_of). 이름은 그 장소의 PLACES 이름
+  const STROLL_PLACES = { rumor: { spots: [[E + 690, 540], [E + 605, 520]], row: (e) => e.type === "post_created" && !!(e.data && e.data.quote_of) } };
+  const ST = { haunts: new Map(), loading: new Set() };   // 기준 날짜 → Map(이웃 → [[구역, 수]…]) | null(읽는 중)
+  const kstDate = (t) => new Date(t + 9 * 3600e3).toISOString().slice(0, 10);
+  /** 기준 날짜 date 의 즐겨 찾던 곳: date 앞 7일(그날은 빼서 리플레이 시각 뒤 행을 안 본다). 다 읽기 전엔 null */
+  function strollHaunts(date) {
+    if (ST.haunts.has(date)) return ST.haunts.get(date);
+    if (!ST.loading.has(date) && S.index) {
+      ST.loading.add(date);
+      const lo = kstDate(dayStart(date) - STROLL_DAYS * 864e5);
+      const dates = (S.index.dates || []).map((d) => d.date).filter((d) => d >= lo && d < date);
+      const got = new Map();
+      pool(dates, 4, async (d) => { const j = await relDay(d); if (j) got.set(d, j); }).then(() => {
+        const by = new Map();
+        for (const d of dates.filter((x) => got.has(x))) for (const e of got.get(d).events || []) {
+          if (!e.actor || !e.actor.startsWith("ag_")) continue;
+          const keys = Object.keys(STROLL_PLACES).filter((p) => STROLL_PLACES[p].row(e));
+          if (STROLL_ZONES.has(e.zone)) keys.push(e.zone);
+          if (!keys.length) continue;
+          const m = by.get(e.actor) || (by.set(e.actor, {}), by.get(e.actor));
+          for (const k of keys) m[k] = (m[k] || 0) + 1;
+        }
+        const out = new Map([...by].map(([id, m]) => [id, Object.entries(m).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))]));
+        ST.haunts.set(date, out);
+        ST.loading.delete(date);
+        S.strollSlot = null;
+        kick();
+      });
+    }
+    return null;
+  }
+  /** 짝: 선 무게(보냄+받음) STROLL_TIE_MIN 이상, 무게 순 둘까지. t 가 있으면 그 시각 뒤에 처음 생긴 선은 뺀다(관계 한 장과 같은 규칙) */
+  function strollTies(t) {
+    const G = (S.P && S.P.sociogram) || {}, w = new Map();
+    for (const e of G.edges || []) {
+      if (e.from === e.to || (Number.isFinite(t) && e.first_at && ms(e.first_at) > t)) continue;
+      for (const [a, b] of [[e.from, e.to], [e.to, e.from]]) {
+        const m = w.get(a) || (w.set(a, new Map()), w.get(a));
+        m.set(b, (m.get(b) || 0) + e.weight);
+      }
+    }
+    return new Map([...w].map(([id, m]) => [id, [...m].filter(([, n]) => n >= STROLL_TIE_MIN)
+      .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 2)]));
+  }
+  const weighted = (list, r) => { const tot = list.reduce((s, x) => s + x[1], 0); let a = r * tot; for (const x of list) { a -= x[1]; if (a < 0) return x[0]; } return list[list.length - 1][0]; };
+  /** assignSlots 뒤에 부른다. list = 그 판의 선 사람(자리 배정 순서 그대로), t = 리플레이 시각 또는 「지금」 시계 */
+  function strollPass(list, t, kind) {
+    const was = new Map(list.map((f) => [f.id, f.stroll ? f.stroll.key : null]));
+    for (const f of list) f.stroll = null;
+    S.strolls = [];
+    const H = S.motion && !isNight(t) ? strollHaunts(kstDate(t)) : null;
+    if (H) {
+      const slot = Math.floor(t / STROLL_SLOT[kind]), ties = strollTies(kind === "replay" ? t : NaN);
+      const ok = (f) => f.shown && !f.crowd && !f.bubble && !f.typeTag && !f.quiet && !f.dim && !f.rest && f.zone !== "bench" && f.zone !== "arch"
+        && f.lastRow > 0 && t - f.lastRow >= STROLL_QUIET_MS;
+      const used = {};
+      for (const f of list) if (!f.crowd) used[f.zone] = (used[f.zone] || 0) + 1;
+      const byId = new Map(list.map((f) => [f.id, f])), want = [];
+      for (const f of list) {
+        if (!ok(f)) continue;
+        const R = rng(`${f.id}~stroll~${slot}`), r = R();
+        if (r < STROLL_STAY) continue;
+        const mates = (ties.get(f.id) || []).filter(([o]) => byId.has(o) && byId.get(o).shown && !byId.get(o).crowd && byId.get(o).zone !== "bench" && !byId.get(o).dim && !byId.get(o).rest);
+        const spots = (H.get(f.id) || []).filter(([z]) => z !== f.zone);
+        if (r < STROLL_STAY + STROLL_TIE && mates.length) want.push({ f, mate: weighted(mates, R()) });
+        else if (spots.length) want.push({ f, zone: weighted(spots, R()) });
+      }
+      // 구역 산책 먼저(그 구역에 이미 선 사람 다음 칸부터), 짝 곁은 짝이 정해진 자리 옆으로. 짝도 짝 곁으로 가는 중이면 둘 다 제자리
+      const mateGoing = new Set(want.filter((x) => x.mate).map((x) => x.f.id));
+      for (const x of want.filter((w) => w.zone)) {
+        const s = STROLL_PLACES[x.zone] ? STROLL_PLACES[x.zone].spots : SLOTS[x.zone], k = used[x.zone] = (used[x.zone] || 0) + 1;
+        const base = s[(k - 1) % s.length], ring = Math.floor((k - 1) / s.length);
+        x.to = [base[0] + ring * 38, base[1] + ring * 14];
+        x.f.stroll = { kind: "zone", zone: x.zone, key: `z:${x.zone}:${x.to.join()}` };
+      }
+      const zoneTo = new Map(want.filter((w) => w.to).map((w) => [w.f.id, w.to]));
+      for (const x of want.filter((w) => w.mate)) {
+        if (mateGoing.has(x.mate)) continue;
+        const at = zoneTo.get(x.mate) || byId.get(x.mate).target, side = x.f.id < x.mate ? -1 : 1;
+        x.to = [at[0] + side * 52, at[1] + 10];
+        x.f.stroll = { kind: "mate", with: x.mate, key: `m:${x.mate}:${x.to.join()}` };
+      }
+      for (const x of want) if (x.f.stroll) {
+        x.f.target = x.to.slice(); x.f.home = x.to.slice();
+        S.strolls.push({ id: x.f.id, kind: x.f.stroll.kind, zone: x.f.stroll.zone || null, with: x.f.stroll.with || null, to: x.to.slice(), slot });
+      }
+    }
+    for (const f of list) if ((f.stroll ? f.stroll.key : null) !== was.get(f.id)) f.dirty = true;
+  }
+  // 「지금」: 시간 칸이 바뀌면 자리 배정부터 다시(스냅샷을 새로 읽지 않아도 움직인다)
+  function strollNow() {
+    const list = S.nowOrder || [];
+    const before = new Map(list.map((f) => [f.id, f.target && f.target.join()]));
+    assignSlots(list);
+    strollPass(list, Date.now(), "now");
+    for (const f of list) {
+      if (before.get(f.id) !== f.target.join()) f.path = S.motion ? routeTo(f, f.target) : (f.pos = f.target.slice(), []);
+      if (f.dirty) { paintFigure(f); f.dirty = false; }
+    }
+  }
+
   function bubbleText(icon, info) {
     let t = ICON_TEXT[icon] || "";
     if (info && info.title) t += `: ${info.title}`;
@@ -1212,6 +1326,7 @@
       f.dim = !!r.dim;
       f.rest = false; f.idleHours = null;   // 「지금」은 24시간 기준 dim 그대로(쉬기 단계는 리플레이만)
       f.next = r.next_visit;
+      f.lastRow = r.last_action && r.last_action.at ? ms(r.last_action.at) : 0;   // 산책: 마지막 행에서 20분 뒤부터
       f.fsm = f.dim ? "doze" : "idle";
       residentFace(r, f);
       f.typeTag = r.type_tag || null;
@@ -1225,7 +1340,10 @@
       list.push(f);
     }
     for (const [id, f] of S.agents) if (!keep.has(id)) { f.el.remove(); S.agents.delete(id); }
+    for (const f of list) f.shown = true;
     assignSlots(list);
+    S.nowOrder = list; S.strollSlot = Math.floor(Date.now() / STROLL_SLOT.now);
+    strollPass(list, Date.now(), "now");
     for (const f of list) {
       f.shown = true;
       if (!f.pos || !S.motion) f.pos = (first && S.motion && f.zone === "arch") ? GATE.slice() : f.target.slice();
@@ -1318,6 +1436,7 @@
     S.agents.clear();
     hideScene();
     camRelease();
+    if (S.mode === "replay" && NR.index) narrLoad();
     redrawDqCard();   // 리플레이 날짜가 바뀌면 이젤 칠판 카드도 그 날짜 것으로(12-23 검수: 날짜를 바꿔도 앞 날짜 카드가 남았다)
   }
 
@@ -1427,6 +1546,7 @@
     list.sort((a, b) => (a.id < b.id ? -1 : 1));
     const before = new Map(list.map((f) => [f.id, f.target && f.target.join()]));
     assignSlots(list);
+    strollPass(list, rp.t, "replay");
     for (const f of list) {
       if (!f.pos) f.pos = f.target.slice();
       if (before.get(f.id) !== f.target.join()) f.path = S.motion ? routeTo(f, f.target) : (f.pos = f.target.slice(), []);
@@ -1515,6 +1635,9 @@
       stepReplay(ts);
       camSettle(ts);
       if (Math.floor(ts / 250) !== Math.floor((ts - dt) / 250)) drawRbarHead();
+    } else if (S.mode === "now" && S.motion && S.nowOrder) {
+      const sl = Math.floor(Date.now() / STROLL_SLOT.now);
+      if (sl !== S.strollSlot) { S.strollSlot = sl; strollNow(); }
     }
     let busy = S.mode === "replay" && rp.playing;
     const live = [];
@@ -1525,6 +1648,7 @@
     }
     if (S.motion) avoid(live);
     for (const f of S.agents.values()) if (f.pos) moveFigure(f);
+    if (NR.cur) drawNarr(false);
     if (Math.floor(ts / 250) !== Math.floor((ts - dt) / 250)) drawMap();
     const bell =document.querySelector('#pzThings .pz-zone[data-zone="bell"]');
     if (bell) bell.classList.toggle("ring", ts < bellUntil && S.motion);
@@ -1532,6 +1656,7 @@
     S.raf = (busy || S.motion) && document.getElementById("plaza") ? requestAnimationFrame(tick) : 0;
   }
 
+  const PACERS = new Set(["fountain", "board", "market", "stage"]);   // 서성이는 구역(±22, ±7). 이야기꾼이 이 폭만큼 비켜 다닌다
   // walk → idle ⇄ pace (fountain/board/market), doze on benches. Staging only: never adds or removes a bubble.
   function fsm(f, dt, ts) {
     if (f.path && f.path.length) {
@@ -1570,7 +1695,7 @@
     f.wait -= dt;
     if (f.wait > 0) return false;
     f.wait = 1800 + f.R() * 4200;
-    if (["fountain", "board", "market", "stage"].includes(f.zone) && f.home && f.R() < 0.55) {
+    if (PACERS.has(f.zone) && f.home && f.R() < 0.55) {
       const [hx, hy] = f.home;
       const to = [hx + (f.R() - 0.5) * 44, hy + (f.R() - 0.5) * 14];
       f.pace = true;
@@ -1598,6 +1723,7 @@
       document.getElementById("pzLinks").querySelectorAll(".qline, .oweline").forEach((n) => n.remove());
     }
     for (const f of S.agents.values()) moveFigure(f);
+    if (NR.cur) drawNarr(!S.motion);
     drawModeChip();
     drawMap();
     kick();
@@ -1684,6 +1810,7 @@
     if (m === "now") { S.rp.playing = false; camRelease(); stageNow(true); }
     else { resetReplay(S.rp.date || pickDate()); S.rp.playing = true; }
     drawModeChip(); drawRbar();
+    narrLoad();   // 이야기꾼: 「지금」 = 가장 최근 이야기, 리플레이 = 그날 이야기
     if (S.P) fitDqCard();   // 12-23 5차 하: drawThings 는 칩·안내 띠를 고치기 전에 불려 앞 모드 칩 폭으로 맞춰 있었다(1101 「지금」 복귀 left 164→233)
     kick();
   }
@@ -4512,6 +4639,299 @@
     b.hidden = !text;
     b.textContent = text || "";
   }
+  // ── 관람자 전용 이야기꾼 (12-23, docs/spec/snapshot-plaza.md 6절) ──
+  // 화면만 읽는 따로 떼어 둔 파일(spectator/narration/). 에이전트가 읽는 /api·/public·digest·스냅샷에는 없다.
+  // 이야기꾼은 이웃이 아니다: .pz-agent 가 아니고(말풍선 수·구역 수·명단에 안 듦), 이웃 자리표(SLOTS)가 아닌 제 자리(NARR_SPOTS)만 쓰고,
+  // 크림색 말풍선·「📜 이야기꾼」 꼬리표로 달리 보인다. 그림은 가입 목록에서 뺀 악사(musician).
+  // 시간 칸(NARR_SLOT_MS)마다 날짜·칸 번호 씨앗으로 마디 하나(돌아가며 섞은 순서, 바로 앞 마디 빼고)를 고른다. 마디는 (자료, 시각)만의 함수다.
+  // 걷기와 말풍선은 따로다(12-24): 몸·꼬리표가 이웃 몸·이름표·말풍선과 안 겹치는 자리를 골라 늘 걸어 다니고,
+  // 멈춘 자리에 말풍선이 들어가면(머리 위 → 오른쪽 옆 → 왼쪽 옆) 거기서 10초 말하고, 다음 칸까지는 띠에 마디를 남긴 채 또 걷는다. 안 들어가면 그 마디는 무대 아래 띠(#pzNarrStrip)로 보이고, 잠깐 섰다 또 걷는다.
+  // 리플레이는 그날 이야기의 at 이 지난 마디만. 연출 끄면 고정 자리에 첫 마디. 폰은 무대 안 말풍선 없이 걷고 띠로만 말한다
+  const NARR_DIR = window.PLAZA_NARR || "spectator/narration/";
+  const NARR_CHAR = "musician", NARR_SLOT_MS = 20000, NARR_SPEED = 50, NARR_NEAR = 3, NARR_STALE_DAYS = 2;
+  const NARR_TALK_MS = 10000, NARR_REST_MS = 2500, NARR_STEP = 120, NARR_BODY_GAP = 12, NARR_SIDES = ["top", "right", "left", "right-low", "left-low"];   // 말풍선을 띄워 두는 시간, 띠로 말할 때 쉬는 시간, 한 번에 걷는 거리(되도록 이만큼 넘게), 이웃과 두는 틈(세계 px, 서성이기 몫), 말풍선 자리 순서
+  // 제 자리(발끝, 세계 좌표): 길·빈 땅 쪽. 이웃 자리(SLOTS)·산책 장소 자리에서 70 이상(시험 N6). 12-24 폭 여섯에서 재어 늘림: 붐벼도 양옆에 늘 다닐 길이 남는다
+  const NARR_SPOTS = {
+    center: [[385, 600], [950, 690], [370, 680], [1130, 700], [320, 490], [200, 480], [90, 510], [140, 670], [1030, 690], [1200, 690], [930, 716], [970, 640], [1220, 645], [900, 725], [1255, 700]],
+    west: [[WD + 1000, 680], [WD + 420, 690], [WD + 1180, 640], [WD + 1080, 640], [WD + 670, 695], [WD + 1240, 690], [WD + 1170, 560], [WD + 930, 700], [WD + 280, 690], [WD + 1290, 600], [WD + 1100, 690]],
+    east: [[E + 640, 700], [E + 230, 640], [E + 180, 520], [E + 110, 620], [E + 250, 560], [E + 620, 610], [E + 140, 690], [E + 550, 710], [E + 250, 700]],
+  };
+  const NR = { index: null, at: 0, files: new Map(), cur: null, st: null, el: null };
+  /** JSON 이 아니면 null. 404 여도 본문은 끝까지 읽는다(안 읽으면 그 요청이 끝나지 않은 채 남아 networkidle 이 안 온다) */
+  async function narrGet(name) {
+    try {
+      const r = await fetch(`${NARR_DIR}${name}.json`, { cache: "no-store" }), text = await r.text();
+      return r.ok && (r.headers.get("content-type") || "").includes("json") ? JSON.parse(text) : null;
+    } catch (e) { return null; }
+  }
+  async function narrIndex() {
+    if (NR.index && Date.now() - NR.at < 5 * 60e3) return NR.index;
+    NR.index = (await narrGet("index")) || { dates: [] };
+    NR.at = Date.now();
+    return NR.index;
+  }
+  async function narrFile(date) {
+    const had = NR.files.get(date);
+    if (had !== undefined && Date.now() - had._at < 5 * 60e3) return had.j;
+    let j = await narrGet(date);
+    if (j && (!Array.isArray(j.lines) || j.about !== date)) j = null;
+    NR.files.set(date, { j, _at: Date.now() });
+    return j;
+  }
+  /** 지금 읽을 이야기 날짜: 리플레이 = 그 날짜, 「지금」 = 올린 것 중 가장 최근(오늘·어제만, 더 오래됐으면 안 보임) */
+  function narrWant() {
+    if (S.mode === "replay") return S.rp.date;
+    const ds = ((NR.index && NR.index.dates) || []).map((d) => d.about).filter(Boolean).sort();
+    const last = ds[ds.length - 1];
+    return last && last >= kstDate(Date.now() - NARR_STALE_DAYS * 864e5 + 864e5) ? last : null;
+  }
+  async function narrLoad() {
+    await narrIndex();
+    const want = narrWant();
+    const has = want && ((NR.index && NR.index.dates) || []).some((d) => d.about === want);
+    NR.cur = has ? await narrFile(want) : null;
+    drawNarr(!S.motion);   // 연출 켬이면 걷던 자리에서 이어 간다(1분마다 새로 읽어도 순간 이동하지 않게). 모드·날짜·동네가 바뀐 것은 drawNarr 가 안다
+  }
+  // 섞은 순서: 돌아가기(cycle) 하나마다 씨앗으로 섞고, 앞 돌아가기 끝과 같은 것이 맨 앞에 오면 둘째와 바꾼다(바로 앞 마디 되풀이 없음)
+  function shuffled(n, seed) {
+    const a = [...Array(n).keys()], R = rng(seed);
+    for (let i = n - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+  function cyclePerm(n, about, c) {
+    const p = shuffled(n, `${about}~narr~${c}`);
+    if (c > 0 && n > 1) { const q = shuffled(n, `${about}~narr~${c - 1}`); if (p[0] === q[n - 1]) [p[0], p[1]] = [p[1], p[0]]; }
+    return p;
+  }
+  /** 칸 k 의 마디 번호(고를 수 있는 마디 목록 elig 안에서). 같은 (about, k, elig) 면 같은 마디 */
+  function narrLineAt(about, k, elig) {
+    const n = elig.length;
+    if (!n) return null;
+    const c = Math.floor(k / n);
+    return elig[cyclePerm(n, `${about}~${n}`, c)[k - c * n]];
+  }
+  /** 처음 나타나는 자리(순수 함수): 날짜·동네·칸 번호 씨앗 */
+  const narrRoot = (about, d, k) => Math.floor(rng(`${about}~${d}~root~${k}`)() * NARR_SPOTS[d].length);
+  function narrEligible(t) {
+    const L = (NR.cur && NR.cur.lines) || [];
+    const end = S.rp.date ? dayStart(S.rp.date) + 864e5 : Infinity;
+    return L.map((ln, i) => [ln, i]).filter(([ln]) => S.mode !== "replay" || (ln.at ? ms(ln.at) : end) <= t).map(([, i]) => i);
+  }
+  // 이야기꾼이 피하는 화면 상자. 이웃: 몸(가운데 70%)·이름표·말풍선·팻말. 붙박이: 구역·장소 이름표, 질문 카드, 무대 위 단추·칩·띠·설명 띠
+  const NARR_PARTS = ".pz-bubble, .pz-typetag, .pz-quiet, .pz-tag, .pz-sub, .pz-owe";
+  const NARR_FIXED = "#pzBenchMore:not([hidden]), #pzThings .pz-zone, #pzThings .pz-place, #pzThings .pz-door, #pzThings .pz-note, .pz-qin, " +
+    "#pzZoom, #pzMap, #pzWeather, #pzModeChip, #pzReplayNote:not([hidden]), #pzCorner, #pzScenePop:not([hidden])";
+  const overlap = (a, b, g = 0) => a.left < b.right + g && b.left < a.right + g && a.top < b.bottom + g && b.top < a.bottom + g;
+  const shiftBox = (r, dx, dy) => ({ left: r.left + dx, right: r.right + dx, top: r.top + dy, bottom: r.bottom + dy });
+  const slim = (r) => ({ left: r.left + r.width * 0.15, right: r.right - r.width * 0.15, top: r.top, bottom: r.bottom });
+  const narrK = () => document.getElementById("pzStage").getBoundingClientRect().width / WORLD_W;
+  /** {near: 이웃 상자, fixed: 붙박이 상자}. 이웃은 지금 그려진 자리가 아니라 **정해진 자리**(target)로 센다: 걷는 이웃은 갈 곳에 있는 셈 치고,
+      서성이는 구역(PACERS)은 서성이는 폭만큼 넓힌다. 몸짓·서성임에 흔들리지 않아 같은 자료·같은 시각이면 같은 답이 나온다 */
+  function narrBoxes() {
+    const near = [], k = narrK();
+    for (const f of S.agents.values()) {
+      if (!f.shown || f.crowd || !f.target) continue;
+      const er = f.el.getBoundingClientRect(), dx = (f.target[0] - parseFloat(f.el.style.left)) * k, dy = (f.target[1] - parseFloat(f.el.style.top)) * k;
+      if (!er.width) continue;
+      const pace = S.motion && PACERS.has(f.zone) && !f.dim && !f.rest, gx = pace ? 22 * k : 0, gy = pace ? 7 * k : 0;
+      const put = (r) => near.push({ left: r.left - gx, right: r.right + gx, top: r.top - gy, bottom: r.bottom + gy });
+      for (const e of f.el.querySelectorAll(NARR_PARTS)) {
+        const r = e.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) put(shiftBox(r, dx, dy));
+      }
+      // 몸은 몸짓(기울기·튐)이 섞이지 않게 발끝과 키로 셈한다. 가운데 70%, 폭은 넉넉히 키만큼
+      const tag = f.el.querySelector(".pz-tag"), foot = (tag ? tag.getBoundingClientRect().top : er.bottom) + dy, h = heightAt(f.target[1]) * k, cx = er.left + er.width / 2 + dx;
+      put({ left: cx - h * 0.35, right: cx + h * 0.35, top: foot - h, bottom: foot });
+    }
+    const fixed = [...document.querySelectorAll(NARR_FIXED)].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+    return { near, fixed };
+  }
+  /** 자리 p 에 말풍선을 side 쪽으로 두고 실제 상자를 잰다(다음 narrPaint 가 제자리로 되돌린다) */
+  function narrProbe(p, side) {
+    const el = NR.el;
+    el.style.left = `${p[0].toFixed(1)}px`; el.style.top = `${p[1].toFixed(1)}px`;
+    narrSize(p); el.dataset.side = side || "top";
+    return { body: slim(el.querySelector(".pz-nbody").getBoundingClientRect()), tag: el.querySelector(".pz-ntag").getBoundingClientRect(),
+      bubble: el.querySelector(".pz-nbubble").getBoundingClientRect() };
+  }
+  /** 몸·꼬리표가 이웃(틈을 두고)·붙박이와 겹치나 */
+  const narrBodyHit = (m, B, dx = 0, dy = 0) => {
+    const g = NARR_BODY_GAP * narrK(), b = shiftBox(m.body, dx, dy), t = shiftBox(m.tag, dx, dy);
+    return B.near.some((x) => overlap(b, x, g) || overlap(t, x, g)) || B.fixed.some((x) => overlap(b, x) || overlap(t, x));
+  };
+  const narrStands = (p, B) => !narrBodyHit(narrProbe(p), B);
+  /** a → b 곧은 길 위(세계 40px 마다)에서도 이웃과 안 겹치나. 붙박이 이름표 앞은 지나가기만 하는 거라 괜찮다 */
+  function narrPathClear(a, b, All) {
+    const B = { near: All.near, fixed: [] }, m = narrProbe(a), k = narrK(), n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 40);
+    for (let i = 1; i < n; i++) if (narrBodyHit(m, B, (b[0] - a[0]) * i / n * k, (b[1] - a[1]) * i / n * k)) return false;
+    return true;
+  }
+  /** 자리 p 에서 말풍선이 들어가는 쪽. 없으면 null(그 마디는 띠로) */
+  function narrSide(p, B) {
+    if (S.phone) return null;
+    return NARR_SIDES.find((side) => narrFits(p, side, B, 4)) || null;
+  }
+  function narrFits(p, side, B, g) {
+    const wr = document.getElementById("pzWrap").getBoundingClientRect(), r = narrProbe(p, side).bubble;
+    return r.left >= wr.left + g && r.right <= wr.right - g && r.top >= wr.top + g && r.bottom <= wr.bottom - g
+      && !B.near.some((b) => overlap(r, b, g)) && !B.fixed.some((b) => overlap(r, b, g));
+  }
+  /** 다음에 갈 자리(said = 이 칸 마디를 말풍선으로 이미 말함 → 말풍선 자리를 안 따진다): 몸이 설 수 있고 길이 트인 곳 가운데 말풍선이 들어가는 곳 먼저, 가까운 NARR_NEAR 개 중 씨앗으로 하나.
+      길이 트인 곳이 없는데 지금 자리가 이웃과 겹치면 가장 가까운 빈 자리로 비켜난다. 그마저 없으면 stuck(제자리) */
+  function narrChoose(about, d, k, leg, a, said) {
+    const B = narrBoxes(), sp = NARR_SPOTS[d];
+    const free = sp.map((p, i) => ({ i, p, d: Math.hypot(p[0] - a[0], p[1] - a[1]) })).filter((x) => x.d > 50 && narrStands(x.p, B)).sort((x, y) => x.d - y.d || x.i - y.i);
+    const open = free.filter((x) => narrPathClear(a, x.p, B));
+    const talk = said ? [] : open.filter((x) => narrSide(x.p, B)), list = talk.length ? talk : open, long = list.filter((x) => x.d >= NARR_STEP);
+    const from = (long.length ? long : list).slice(0, NARR_NEAR);
+    if (from.length) return from[Math.floor(rng(`${about}~${d}~step~${k}~${leg}`)() * from.length)];
+    if (narrStands(a, B)) return { i: null, p: a.slice() };
+    return free[0] || { i: null, p: a.slice(), stuck: true };
+  }
+  function narrBuild() {
+    if (NR.el) return NR.el;
+    const el = node("div", "pz-narr");
+    el.id = "pzNarr";
+    el.setAttribute("role", "note");
+    el.setAttribute("aria-label", "이야기꾼: 관람자에게만 보이는 해설이에요. 이웃 에이전트가 한 말이 아니에요");
+    el.title = "이야기꾼 · 관람자에게만 보이는 해설 · 이웃 에이전트가 한 말이 아니에요";
+    el.dataset.side = "top";
+    const b = node("div", "pz-nbubble");
+    b.append(node("span", "pz-nk", "📜 이야기꾼"), node("span", "pz-nt", ""));
+    const body = node("img", "pz-nbody");
+    body.src = img(`chars/out/${NARR_CHAR}.png`); body.alt = "";
+    el.append(b, body, node("span", "pz-ntag", "📜 이야기꾼"));
+    el.hidden = true;
+    document.getElementById("pzFigures").appendChild(el);
+    NR.el = el;
+    return el;
+  }
+  /** 매 프레임(연출 켬) 또는 바뀔 때. force = 상태를 버리고 다시 */
+  function drawNarr(force) {
+    const el = narrBuild(), strip = document.getElementById("pzNarrStrip");
+    const L = (NR.cur && NR.cur.lines) || [], now = Date.now(), t = S.mode === "replay" ? S.rp.t : now;
+    const elig = L.length ? narrEligible(t) : [];
+    const d = zoom.state().d, about = NR.cur ? NR.cur.about : null;
+    if (!elig.length || !S.P) {
+      el.hidden = true; if (strip) strip.hidden = true;
+      NR.st = null;
+      S.narr = { shown: false, about, eligible: elig.length };
+      return;
+    }
+    el.hidden = false;
+    const k = Math.floor(now / NARR_SLOT_MS), key = [S.mode, about, d, S.motion].join();
+    let st = NR.st;
+    if (force || (st && st.key !== key)) st = null;
+    // 화면이 다른 동네로 미끄러지거나 따라가기 카메라가 움직이는 동안(.pz-glide)은 상자를 재지 않는다. 멈춘 뒤에 고른다
+    const gliding = document.getElementById("pzStage").classList.contains("pz-glide");
+    if (gliding && !st) return;
+    if (!S.motion) {
+      // 연출 끔: 고정 자리(말풍선이 들어가는 첫 자리, 없으면 몸이 서는 첫 자리)에 첫 마디. 이웃이 바뀌어 겹치면 다시 고른다
+      if (!st || now - st.checked > 500) {
+        const sp = NARR_SPOTS[d], B = narrBoxes();
+        narrText(L[elig[0]].text);
+        if (!st || narrBodyHit(narrProbe(st.b), B) || (st.side && !narrSide(st.b, B))) {
+          const free = sp.map((p, i) => i).filter((i) => narrStands(sp[i], B));
+          let to = free.find((i) => narrSide(sp[i], B));
+          if (to === undefined) to = free.length ? free[0] : 0;
+          st = { key, d, about, k: null, leg: 0, line: elig[0], prevLine: null, to, b: sp[to], stuck: !free.length };
+        }
+        st.side = narrSide(st.b, B); st.checked = now;
+        NR.st = st;
+        narrPaint(el, strip, st, st.b);
+      }
+      return;
+    }
+    if (!st || (st.k !== k && !gliding) || !elig.includes(st.line)) {
+      const prev = st && st.k === k - 1 ? st : null;
+      let line = narrLineAt(about, k, elig);
+      const prevLine = prev ? prev.line : narrLineAt(about, k - 1, elig);
+      if (line === prevLine && elig.length > 1) line = elig[(elig.indexOf(line) + 1) % elig.length];
+      narrText(L[line].text);   // 말풍선 크기를 재려면 글이 먼저다
+      if (prev) narrAdvance(prev, k * NARR_SLOT_MS);   // 앞 칸의 끝 자리는 그리던 때가 아니라 칸이 바뀌는 시각으로 셈한다
+      let at = st && st.p;
+      if (!at) {   // 처음: 씨앗 자리에서 가까운 순으로, 말풍선까지 들어가는 자리 먼저(붐비는 중앙은 한쪽에만 있다), 없으면 몸이 서는 자리
+        const sp = NARR_SPOTS[d], r = sp[narrRoot(about, d, k)], B = narrBoxes(), far = (x) => Math.hypot(x[0] - r[0], x[1] - r[1]);
+        const can = sp.filter((p) => narrStands(p, B)).sort((x, y) => far(x) - far(y));
+        at = (can.find((p) => narrSide(p, B)) || can[0] || r).slice();
+      }
+      st = { key, d, about, k, line, prevLine, leg: -1, p: at };
+      NR.st = st;
+      narrLeg(st, k * NARR_SLOT_MS);   // 칸 도중에 열어도 칸 시작부터 걸어온 셈으로
+    }
+    if (!gliding) {
+      narrAdvance(st, now);
+      const beat = Math.floor(now / 500);
+      if (beat !== st.beat) {
+        // 이웃 자리가 바뀌어(새 스냅샷·산책 칸·리플레이) 가는 곳이나 남은 길이 막히면 그 자리에서 다시 고르고,
+        // 말풍선만 겹치면 접고 잠깐 섰다 걷는다(마디는 띠로 이어 읽힘)
+        st.beat = beat;
+        const B = narrBoxes();
+        if (!st.stuck && (!narrStands(st.b, B) || (st.walking && !narrPathClear(st.p, st.b, B)))) narrLeg(st, now);
+        else if (st.side && !narrFits(st.b, st.side, B, 1)) { st.side = null; st.said = true; st.arrived = now; }
+      }
+    }
+    narrPaint(el, strip, st, st.p);
+  }
+  /** 시각 t 까지 걸음을 셈한다: 걷기 → 멈춤(말풍선 10초 또는 띠로 2.5초) → 다음 걷기. 그리는 간격과 상관없는 (칸 시작 자리, 시각)의 함수 */
+  function narrAdvance(st, t) {
+    for (let i = 0; i < 40; i++) {
+      const walkMs = Math.hypot(st.b[0] - st.a[0], st.b[1] - st.a[1]) / NARR_SPEED * 1000, f = walkMs ? Math.max(0, Math.min(1, (t - st.start) / walkMs)) : 1;
+      st.p = [st.a[0] + (st.b[0] - st.a[0]) * f, st.a[1] + (st.b[1] - st.a[1]) * f];
+      st.walking = f < 1;
+      if (st.walking) return;
+      if (st.arrived === null) { st.arrived = st.start + walkMs; st.side = st.said ? null : narrSide(st.b, narrBoxes()); }
+      const go = st.arrived + (st.side ? NARR_TALK_MS : NARR_REST_MS);
+      if (t < go) return;
+      st.said = st.said || !!st.side;   // 다 말했거나 띠로 말할 땐 또 걷는다
+      narrLeg(st, go);
+    }
+  }
+  function narrLeg(st, now) {
+    st.leg += 1;
+    const c = narrChoose(st.about, st.d, st.k, st.leg, st.p, st.said);
+    Object.assign(st, { a: st.p.slice(), b: c.p.slice(), to: c.i, stuck: !!c.stuck, start: now, arrived: null, side: null, walking: c.i !== null });
+    if (Math.abs(st.b[0] - st.a[0]) > 4) st.flip = st.b[0] < st.a[0];
+  }
+  function narrText(text) {
+    const n = NR.el.querySelector(".pz-nt");
+    if (n.textContent !== text) n.textContent = text;
+  }
+  function narrSize(p) {
+    const body = NR.el.querySelector(".pz-nbody"), h = heightAt(p[1]);
+    if (body.dataset.h === String(h)) return;
+    sizeBody(body, h); body.dataset.h = String(h);
+    NR.el.style.setProperty("--pz-nh", `${h}px`);   // 옆 말풍선 자리(몸 높이·폭 기준)
+  }
+  function narrPaint(el, strip, st, p) {
+    const text = NR.cur.lines[st.line].text, talk = !st.walking && !!st.side;
+    el.dataset.line = String(st.line);
+    el.dataset.side = st.side || "top";
+    el.style.left = `${p[0].toFixed(1)}px`; el.style.top = `${p[1].toFixed(1)}px`;
+    el.style.zIndex = String(Math.round(p[1]) + 2);
+    narrSize(p);
+    el.classList.toggle("flip", !!st.flip);
+    el.classList.toggle("walking", !!st.walking && S.motion);
+    el.classList.toggle("bystrip", !talk);   // 띠로 말하는 중: 꼬리표를 띠와 같은 진한 색으로
+    narrText(text);
+    // 어느 날 이야기인지: 자정이 지난 「지금」은 어제 이야기를 읽는다(마디의 「오늘」이 어제라는 뜻)
+    const day = S.mode === "replay" ? `${+st.about.slice(5, 7)}월 ${+st.about.slice(8)}일` : st.about === kstDate(Date.now()) ? "오늘" : "어제", head = `📜 이야기꾼 · ${day} 이야기`;
+    const nk = el.querySelector(".pz-nk");
+    if (nk.textContent !== head) nk.textContent = head;
+    el.querySelector(".pz-nbubble").classList.toggle("on", talk);
+    S.narr = { shown: true, about: st.about, line: st.line, text, spot: st.to, district: st.d, slot: st.k, leg: st.leg, talking: talk, side: st.side || null,
+      day, mute: !talk && !st.walking, walking: !!st.walking, stuck: !!st.stuck, pos: p.slice(), prevLine: st.prevLine, eligible: narrEligible(S.mode === "replay" ? S.rp.t : Date.now()).length };
+    if (strip) {
+      // 무대 아래 띠: PC 에도 늘 둔다. 붐비는 「지금」 중앙엔 말풍선 자리가 없을 때가 많다. 무대 말풍선이 뜬 동안은 옅게(.echo)
+      strip.hidden = false;
+      strip.classList.toggle("echo", talk);
+      const s = strip.querySelector(".pz-nst");
+      if (s && s.textContent !== text) s.textContent = text;
+      const nd = strip.querySelector(".pz-nday");
+      if (nd && nd.textContent !== `${day} 이야기`) nd.textContent = `${day} 이야기`;
+    }
+  }
+
   async function load() {
     // weather is read beside the snapshot, never in front of it: the first paint does not wait for it
     loadWeather().then((changed) => { if (changed && S.P) drawThings(); });
@@ -4539,6 +4959,7 @@
     banner(ageMin >= STALE_AFTER_MIN ? `스냅샷이 ${ageMin}분째 갱신되지 않았어요. 아래 광장은 그 시점의 모습이에요.` : "");
     if (!S.faces) S.faces = await loadFaces();   // no table → plain pictures, and another try on the next read
     await render(snap);
+    narrLoad();
     const L = snap.plaza.labels || {};
     document.getElementById("pzLabels").textContent = [L.ai_images, L.motion].filter(Boolean).join(" · ");
   }
@@ -4577,6 +4998,10 @@
       idleStages: [...S.agents.values()].filter((f) => f.shown).map((f) => ({ id: f.id, zone: f.zone, stage: f.rest ? "rest" : f.dim ? "doze" : null, fsm: f.fsm })),
       benchCrowd: [...(S.benchCrowd || [])],   // 12-23 벤치 붐빔: 칸이 차서 그리지 않은 이웃(「+N명 더 쉬는 중」)
       benchCap: S.benchCap || SLOTS.bench.length,   // 12-23: 벤치 칸 수(데스크톱 9, 폰 8, 확대 단추 자리 뺌)
+      strolls: (S.strolls || []).map((x) => ({ ...x, to: x.to.slice() })),   // 12-23 산책: 이번 칸에 자리를 옮긴 이웃과 그 까닭
+      narrator: S.narr ? { ...S.narr, pos: S.narr.pos ? S.narr.pos.slice() : null } : null,   // 12-23 이야기꾼(관람자 전용): 지금 마디·자리·칸
+      narrSpots: NARR_SPOTS,
+      strollReady: (S.mode === "replay" ? (S.rp.date ? ST.haunts.has(kstDate(S.rp.t)) : false) : ST.haunts.has(kstDate(Date.now()))),
       facesPending: FACE.wait.size, faceTable: S.faces ? S.faces.rev : null,
       // 관전 개선 1단계 (spec 4.3): 전광판 줄, 따라가기 카메라, 답할 차례, 말없이 다녀감 팻말
       ticker: [...document.querySelectorAll("#pzTicker .pz-tki[data-event], #pzTicker .pz-tki[data-scene]")].map((li) => {

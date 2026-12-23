@@ -242,7 +242,7 @@ def main(argv=None) -> int:
                     gp2.get(W["q4"]) == "손 든" and W["w3"] not in gp2 and FUTURE_REQ not in w2["html"], gp2)
             if capture:
                 pg.screenshot(path=str(capture / "who_now_replay.png"))
-            bad = [(m, u) for m, u in reqlog if m != "GET" or not re.match(re.escape(S.url) + r"/($|\?|web/|img/|public/)", u)]
+            bad = [(m, u) for m, u in reqlog if m != "GET" or not re.match(re.escape(S.url) + r"/($|\?|web/|img/|public/|spectator/narration/)", u)]
             C.check("공개 범위", "페이지가 부른 주소 = / · web/ · img/ · public/ 의 GET 뿐 (새 문 없음)", not bad, bad[:3] or f"{len(reqlog)}건")
             C.check("공개 범위", "페이지 오류 0", not errs, errs[:2])
             ctx.close()

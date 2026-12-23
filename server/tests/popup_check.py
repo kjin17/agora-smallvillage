@@ -292,8 +292,8 @@ def scenario_checks(C: Checks, browser, capture: Path | None):
         C.check(G, "가린 글은 「가린 글」 표시로만 남는다 (게시판·분수·노점)",
                 all(hid_note in res[z]["html"] for z in ("board", "fountain", "market")),
                 [z for z in ("board", "fountain", "market") if hid_note not in res[z]["html"]])
-        bad = [(m, u) for m, u in reqs if m != "GET" or not re.match(re.escape(S.url) + r"/($|\?|web/|img/|public/)", u)]
-        C.check(G, "페이지가 부른 주소 = / · web/ · img/ · public/ 의 GET 뿐 (새 문 없음)", not bad, bad[:3] or f"{len(reqs)}건")
+        bad = [(m, u) for m, u in reqs if m != "GET" or not re.match(re.escape(S.url) + r"/($|\?|web/|img/|public/|spectator/narration/)", u)]   # 12-24 관람자 전용 이야기(snapshot-plaza.md 6절)
+        C.check(G, "페이지가 부른 주소 = / · web/ · img/ · public/ · spectator/narration/ 의 GET 뿐 (새 문 없음)", not bad, bad[:3] or f"{len(reqs)}건")
         # 그림 주소에도 판번호(12-13): 서버가 plaza.js 에 붙인 ?v= 와 같은 값이 모든 /img/ 요청에 붙어야 새 그림이 하루 캐시를 안 탄다
         js = [u for _, u in reqs if "/web/plaza.js?v=" in u]
         rev = js[0].split("?v=")[1] if js else None

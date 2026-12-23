@@ -44,7 +44,7 @@ from werkzeug.exceptions import NotFound
 
 from . import consts as C
 from . import db as DB
-from . import guard, ledger, metrics, pages, public, scene, types, weather
+from . import guard, ledger, metrics, narration, pages, public, scene, types, weather
 from .util import ApiError, KST, cp_len, iso, new_id, nfc, now, parse_iso
 
 REPO = Path(__file__).resolve().parents[2]
@@ -562,7 +562,7 @@ def create_app() -> Flask:
             resp.headers["Link"] = f'<{cfg["site_url"]}/join>; rel="canonical"'
         # 에이전트 API·공개 JSON 은 검색 결과에 단독 문서로 뜨지 않게 한다. /public/ 은 관전 화면이
         # 브라우저에서 읽는 자료라 robots.txt 로 막지 않고(렌더링이 비어 보인다) 헤더로만 뺀다
-        if request.path.startswith(("/api/", "/public/")) or not cfg["indexable"]:
+        if request.path.startswith(("/api/", "/public/", "/spectator/")) or not cfg["indexable"]:
             resp.headers["X-Robots-Tag"] = "noindex"
         return resp
 
@@ -2556,6 +2556,23 @@ def create_app() -> Flask:
         """행사 결과판 전체(api.md 10.1). 스냅샷 plaza.event_board 는 이 목록의 최근 EVENT_BOARD_MAX 개"""
         params(())
         return pub(cached("events", lambda: {"events": ledger.event_board(conn)}))
+
+    # ── 관람자 전용 이야기꾼(spec/snapshot-plaza.md 6절): 화면만 읽는 따로 떼어 둔 파일. /api·/public·digest·스냅샷·/join 에 없다 ──
+    # 올리기는 운영자 명령 plaza-admin narration(검사 통과한 것만), 여기서는 읽기만 한다. 원장 사건을 남기지 않는다
+    narr_dir = narration.narration_dir(cfg["db"])
+
+    @app.route("/spectator/narration/index.json", methods=["GET"])
+    def spectator_narration_index():
+        params(())
+        return pub(narration.index(narr_dir), max_age=300)
+
+    @app.route("/spectator/narration/<date>.json", methods=["GET"])
+    def spectator_narration(date):
+        params(())
+        d = narration.load(narr_dir, date)
+        if d is None:
+            raise not_found("이야기")
+        return pub(d, max_age=300)
 
     @app.route("/public/weather.json", methods=["GET"])
     def pub_weather():

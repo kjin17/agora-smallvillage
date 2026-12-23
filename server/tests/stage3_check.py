@@ -1910,8 +1910,8 @@ def plaza_checks(C: Checks, browser, args, work: Path, extra=(), capture=None):
             " | ".join(who_rows))
 
     host = url.split("//")[1]
-    outside = sorted({u for u in reqs_all if host in u and not re.search(rf"{re.escape(host)}/(\?|$|web/|img/|public/)", u)})
-    C.check("별개 프로젝트", "화면이 부른 주소는 / · web/ · img/ · public/ 뿐", reqs_all and not outside,
+    outside = sorted({u for u in reqs_all if host in u and not re.search(rf"{re.escape(host)}/(\?|$|web/|img/|public/|spectator/narration/)", u)})   # 12-24 관람자 전용 이야기(snapshot-plaza.md 6절)
+    C.check("별개 프로젝트", "화면이 부른 주소는 / · web/ · img/ · public/ · spectator/narration/ 뿐", reqs_all and not outside,
             f"요청 {len(reqs_all)}건 · 밖 {outside[:3] or 0}")
     C.check("페이지 오류", "광장 화면 페이지 오류 0", not errs_all, "; ".join(errs_all[:3]))
     srv.shutdown()

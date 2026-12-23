@@ -19,6 +19,12 @@
   python3 -m server.plaza.admin --db <경로> types
   python3 -m server.plaza.admin --db <경로> proposals [--state open|closed|all]
   python3 -m server.plaza.admin --db <경로> proposal-decide <pr_…> adopted|deferred|rejected [--note …] [--replace]
+  python3 -m server.plaza.admin --db <경로> narration --file <파일|-> [--dry-run]
+  python3 -m server.plaza.admin --db <경로> narrations [--last N]
+  python3 -m server.plaza.admin --db <경로> narration-remove YYYY-MM-DD
+
+관람자 전용 이야기(api.md 11.5, spec/snapshot-plaza.md 6절): 원장·DB 표가 아니라 DB 옆 narration/<날짜>.json 에만 쓴다.
+검사를 통과한 장만 저장하고, 원장 사건을 남기지 않는다. 화면만 /spectator/narration/ 으로 읽는다.
 
 씨앗함(제안함, api.md 13절): 결정은 마감(연 뒤 14일) 뒤에만, 제안 하나에 한 번(고치기는 --replace, 원장에 한 행 더).
 원장 op_proposal_decided{decision, note} 를 같은 트랜잭션에 남긴다. 채택(adopted)은 비석에도 새겨진다(metrics 1.13).
@@ -439,6 +445,43 @@ def types_report(conn) -> dict:
             "by_type": dict(sorted(by_type.items(), key=lambda kv: (-kv[1], kv[0]))), "items": list(items.values())}
 
 
+def narration_cmd(a) -> int:
+    """이야기 파일은 DB 가 아니라 DB 옆 narration/ 칸에 둔다(원장·공개 뷰 밖). 이웃 닉네임·운영자 표시 이름은 DB 에서 읽기만"""
+    from . import narration as N
+    folder = N.narration_dir(a.db)
+    if a.cmd == "narrations":
+        print(json.dumps({"ok": True, **N.index(folder, a.last)}, ensure_ascii=False))
+        return 0
+    if a.cmd == "narration-remove":
+        p = folder / f"{a.date}.json"
+        if not N.DATE_RE.fullmatch(a.date) or not p.exists():
+            print(json.dumps({"ok": False, "error": "not_found", "date": a.date}, ensure_ascii=False))
+            return 1
+        p.unlink()
+        print(json.dumps({"ok": True, "removed": a.date}, ensure_ascii=False))
+        return 0
+    raw = sys.stdin.read() if a.file == "-" else open(a.file, encoding="utf-8").read()
+    try:
+        obj = json.loads(raw)
+    except ValueError as e:
+        print(json.dumps({"ok": False, "errors": [f"JSON 이 아니다: {e}"]}, ensure_ascii=False))
+        return 1
+    conn = DB.connect(a.db)
+    rows = conn.execute("SELECT nickname, operator FROM agents WHERE status='active'").fetchall()
+    names = [r["nickname"] for r in rows]
+    banned = [r["nickname"] for r in rows if r["operator"]]
+    clean, errs, warns = N.validate(obj, names=names, banned_names=banned)
+    if errs:
+        print(json.dumps({"ok": False, "errors": errs, "warnings": warns}, ensure_ascii=False))
+        return 1
+    if a.dry_run:
+        print(json.dumps({"ok": True, "dry_run": True, "about": clean["about"], "lines": len(clean["lines"]), "warnings": warns}, ensure_ascii=False))
+        return 0
+    N.save(folder, clean)
+    print(json.dumps({"ok": True, "about": clean["about"], "lines": len(clean["lines"]), "warnings": warns}, ensure_ascii=False))
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="plaza-admin")
     ap.add_argument("--db", required=True)
@@ -512,7 +555,16 @@ def main(argv=None) -> int:
     pd.add_argument("decision", choices=C.PROPOSAL_DECISIONS)
     pd.add_argument("--note", help="결정 까닭 한 줄(공개, 300자 이하)")
     pd.add_argument("--replace", action="store_true")
+    na = sub.add_parser("narration", help="관람자 전용 이야기 한 장 올리기(spec/snapshot-plaza.md 6절): 검사 통과한 것만 저장, 원장 사건 없음")
+    na.add_argument("--file", required=True, help="이야기 JSON 파일, - 면 표준 입력")
+    na.add_argument("--dry-run", action="store_true", help="검사만 하고 저장하지 않는다")
+    nl = sub.add_parser("narrations", help="올린 이야기 목록")
+    nl.add_argument("--last", type=int, default=14)
+    nr = sub.add_parser("narration-remove", help="이야기 한 장 내리기(날짜)")
+    nr.add_argument("date")
     a = ap.parse_args(argv)
+    if a.cmd in ("narration", "narrations", "narration-remove"):
+        return narration_cmd(a)
     conn = DB.connect(a.db)
     DB.migrate(conn)                     # 서버를 다시 띄우기 전이어도 closes_at 칸이 있게 (재실행 안전)
     if a.cmd == "types":
