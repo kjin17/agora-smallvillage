@@ -1337,10 +1337,20 @@ def expect_replay(T: dict, events: list[dict], t: dt.datetime, roster: dict, fir
     return out
 
 
-def face_diff(want: dict, got: list[dict]) -> list[str]:
+def face_diff(want: dict, got: list[dict], crowd=(), bench_drawn: int | None = None) -> list[str]:
+    # 12-23 벤치 붐빔: 벤치 아홉 칸이 차면 넘는 이웃은 안 그린다(stats().benchCrowd). 그 이웃은 기대가 벤치(dim·rest)여야 하고 화면에 없어야 하며,
+    # 화면 벤치 구역에 그린 이웃(bench_drawn, stats().idleStages 의 zone bench, 말풍선 있는 이웃 포함)이 아홉 이상일 때만 생긴다. 표정 대조는 그린 이웃만
     g = {x["id"]: x for x in got}
     bad = []
+    crowd = set(crowd)
+    if crowd and (bench_drawn is None or bench_drawn < 9):
+        bad.append(f"벤치 넘침 {len(crowd)}명인데 그린 벤치 이웃 {bench_drawn}명(9 미만)")
+    for a in sorted(crowd):
+        if a in g or (want.get(a) or (None,))[0] not in ("dim", "rest"):
+            bad.append(f"{a[-4:]}: 벤치 넘침인데 기대 {(want.get(a) or (None,))[0]} · 화면에 {'있음' if a in g else '없음'}")
     for a, (rule, face, src) in want.items():
+        if a in crowd:
+            continue
         x = g.get(a)
         if not x or (x["face"] or None) != face or x["src"] != src or (x["rule"] or None) != rule:
             bad.append(f"{a[-4:]}: 기대 {rule}/{face} · 화면 {x and x['rule']}/{x and x['face']}")
@@ -1563,6 +1573,8 @@ def face_checks(C: Checks, browser, args, work: Path, data: Path, url: str, at: 
         if j["events"]:
             days[j["date"]] = j["events"]
 
+    crowd_at: dict = {}   # (날짜, 시각) → 벤치 넘침 이웃(자 검사도 같은 넘침으로 댄다)
+
     def at_times(date, times):
         ctx, pg = face_page(browser, url3, f"view=replay&motion=0&date={date}&autopause=0&speed=1", at, errs)
         pg.evaluate(f"Plaza.replay({{date: '{date}', speed: 1, autopause: false}})")
@@ -1572,8 +1584,10 @@ def face_checks(C: Checks, browser, args, work: Path, data: Path, url: str, at: 
             pg.clock.run_for(100)
             until(pg, "Plaza.stats().facesPending === 0", tries=60)
             pg.clock.run_for(100)
-            got_t = pg.evaluate("Plaza.stats().faces")
-            res.append((t, face_diff(expect_replay(T, days[date], t, roster), got_t), got_t))
+            st_t = pg.evaluate("(() => { const s = Plaza.stats(); return {faces: s.faces, crowd: s.benchCrowd || [], bench: (s.idleStages || []).filter((x) => x.zone === 'bench' && !(s.benchCrowd || []).includes(x.id)).length}; })()")
+            got_t = st_t["faces"]
+            crowd_at[(date, t)] = (st_t["crowd"], st_t["bench"])
+            res.append((t, face_diff(expect_replay(T, days[date], t, roster), got_t, *crowd_at[(date, t)]), got_t))
         ctx.close()
         return res
 
@@ -1586,7 +1600,7 @@ def face_checks(C: Checks, browser, args, work: Path, data: Path, url: str, at: 
     C.check(G, f"리플레이 지어낸 하루 {len(res)}개 시각: 행마다 규칙표대로, 모르는 반응·모르는 종류 → 기본, 떠난 이웃 → 기본, 2시간 조용 → 낮 쉬기·6시간 넘거나 밤 졸기",
             not bad3 and rules_seen == want_rules,
             f"틀림 {bad3[:3] or 0} · 거친 규칙 {len(rules_seen) - 1}/{len(want_rules) - 1}")
-    probe = sum(len(face_diff(expect_replay(T2, days[synth_date], t, roster), g)) for t, _, g in res)
+    probe = sum(len(face_diff(expect_replay(T2, days[synth_date], t, roster), g, *crowd_at.get((synth_date, t), ((), None)))) for t, _, g in res)
     C.check(G, "자 검사: 같은 리플레이 시각들에 규칙표를 바꾼 기대값을 대면 「틀림」", probe > 0, f"틀림 {probe}칸")
     t_mid = [dt.datetime.fromisoformat(a) for a in ("2026-09-21T23:55:30+09:00", "2026-09-22T00:06:30+09:00")]
     res_m = at_times(mid_date, t_mid)
@@ -1596,7 +1610,7 @@ def face_checks(C: Checks, browser, args, work: Path, data: Path, url: str, at: 
     C.check(G, "리플레이 자정 넘김: 23:40·23:50 방문 뒤 00:05 방문은 다시 인사(행 시각의 KST 날짜로 그날 첫 행), 기대값과 같음",
             not any(b for _, b, _ in res_m) and got_m == [("visited", "visited_first"), ("visited_first", "visited_first")],
             f"{got_m} · 틀림 {[b[:2] for _, b, _ in res_m if b] or 0}")
-    probe_m = len(face_diff(expect_replay(T, mid["events"], t_mid[1], roster, first_by_day=False), res_m[1][2]))
+    probe_m = len(face_diff(expect_replay(T, mid["events"], t_mid[1], roster, first_by_day=False), res_m[1][2], *crowd_at.get((mid_date, t_mid[1]), ((), None))))
     C.check(G, "자 검사: 자정 넘김을 옛 규칙(화면에서 그 이웃 첫 행)으로 센 기대값은 「틀림」", probe_m > 0, f"틀림 {probe_m}명")
     last = res[-1][2]
     left_id = day["events"][-1]["actor"]
@@ -1941,7 +1955,9 @@ HIDE_NEW_JS = "() => { const t = document.getElementById('pzTicker'); if (t) t.s
 # 그 구역의 소품·이름표·사람을 양쪽에서 가린다. 비석 아래 「소유주 확인 안 함」 쪽지(x 962→940)는 구역 표시가 없어 세계 상자로 가린다
 # 12-23 앞 판을 736415d 로 올리며 구역·세계 상자 가림을 비웠다(배치는 앞 판에 이미 들었다). 대신 앞 판과 새 판의 몸 그림(.pz-body) src 가
 # 다른 사람(= 표정 규칙이 바꾼 사람)의 몸 그림 상자만 양쪽에서 가린다(motion_checks). 말풍선·이름·자리는 그대로 잰다
-MOTION_MASK_ZONES = ()
+# 12-23 벤치 붐빔 손질(motion-and-map.md 「벤치가 붐빌 때」): 벤치 자리 아홉 칸 격자·이름표 y 538→480. 벤치 구역(소품·이름표)과
+# 새 판에서 벤치에 앉은 이웃(양쪽 판의 그 사람 상자)을 가리고, 몸 상자 대조에서도 뺀다
+MOTION_MASK_ZONES = ("bench",)
 MOTION_MASK_WORLD = []
 M1_MASK_JS = """([ids, zones, world]) => {
   const w = document.getElementById('pzWrap').getBoundingClientRect(), out = [];
@@ -1967,7 +1983,12 @@ M1_MASK_JS = """([ids, zones, world]) => {
                                                   r.left + scrollX, r.top + scrollY, r.width, r.height]; });   // 뒤 넷 = 몸 그림 상자 그대로(가림 없이 자리·크기를 따로 잰다)
   const places = new Set([...document.querySelectorAll('#pzThings .pz-place[data-place]')].filter((e) => { const r = e.getBoundingClientRect();
     return r.right > w.left && r.left < w.right && r.bottom > w.top && r.top < w.bottom; }).map((e) => e.dataset.place)).size;
-  return {boxes: out, wrap: [w.left + scrollX, w.top + scrollY, w.right + scrollX, w.bottom + scrollY], places, faces};
+  // 12-23 벤치 붐빔 손질: 벤치 자리가 옮겨져 벤치 이웃은 파이썬에서 골라 가린다. 사람마다 몸·이름표·말풍선 상자, 새 판에서 벤치 이웃 id
+  const agents = {};
+  document.querySelectorAll('#pzFigures .pz-agent').forEach((f) => { const keep = out.length; deep(f); agents[f.dataset.id] = out.splice(keep); });
+  const st = window.Plaza && Plaza.stats ? Plaza.stats() : {};
+  const bench = (st.idleStages || []).filter((x) => x.zone === 'bench').map((x) => x.id).concat(st.benchCrowd || []);
+  return {boxes: out, wrap: [w.left + scrollX, w.top + scrollY, w.right + scrollX, w.bottom + scrollY], places, faces, agents, bench};
 }"""
 
 
@@ -2004,10 +2025,18 @@ def face_changes(p_new: dict, p_bef: dict) -> tuple[list, list]:
     return [v[1:5] for i in ids for v in (fn.get(i), fb.get(i)) if v], ids
 
 
+def bench_boxes(p_new: dict, p_bef: dict) -> tuple[list, set]:
+    """새 판에서 벤치에 앉은 이웃의 상자(양쪽 판)와 id. 벤치 자리를 옮긴 손질(12-23) 때문에 가린다"""
+    ids = set(p_new.get("bench") or [])
+    return [b for i in sorted(ids) for p in (p_new, p_bef) for b in (p.get("agents") or {}).get(i, [])], ids
+
+
 def body_moves(p_new: dict, p_bef: dict, tol: float = 0.5) -> list[str]:
-    """양쪽 판에 다 보이는 사람마다 몸 그림 상자(왼쪽·위·폭·높이)가 앞 판과 같은지. 표정 가림이 몸 자리 변화를 덮지 않게 따로 잰다(12-23 재검수)"""
+    """양쪽 판에 다 보이는 사람마다 몸 그림 상자(왼쪽·위·폭·높이)가 앞 판과 같은지. 표정 가림이 몸 자리 변화를 덮지 않게 따로 잰다(12-23 재검수)
+    벤치 이웃(새 판 기준)은 자리를 옮겼으니 뺀다(12-23 벤치 붐빔)"""
     fn, fb = p_new.get("faces") or {}, p_bef.get("faces") or {}
-    return [f"{i[-6:]} {[round(x, 1) for x in fn[i][5:9]]}≠{[round(x, 1) for x in fb[i][5:9]]}" for i in sorted(set(fn) & set(fb))
+    skip = set(p_new.get("bench") or [])
+    return [f"{i[-6:]} {[round(x, 1) for x in fn[i][5:9]]}≠{[round(x, 1) for x in fb[i][5:9]]}" for i in sorted((set(fn) & set(fb)) - skip)
             if any(abs(a - b) > tol for a, b in zip(fn[i][5:9], fb[i][5:9]))]
 
 
@@ -2024,7 +2053,8 @@ def motion_checks(C: Checks, page, still, url: str, url_before: str, before_name
     still(url, "mo_off_new2.png", q=q0, pre=HIDE_NEW_JS)
     s_bef = still(url_before, "mo_off_before.png", q=q0, probe=probe, pre=HIDE_NEW_JS)
     face_boxes, changed = face_changes(s_new["probe"], s_bef["probe"])
-    boxes_noface = s_new["probe"]["boxes"] + s_bef["probe"]["boxes"]
+    bench_b, bench_ids = bench_boxes(s_new["probe"], s_bef["probe"])
+    boxes_noface = s_new["probe"]["boxes"] + s_bef["probe"]["boxes"] + bench_b
     boxes = boxes_noface + face_boxes
     ok_c, why_c = same_pixels(shots / "mo_off_new.png", shots / "mo_off_new2.png")
     ok_b, why_b, area = masked_same(shots / "mo_off_new.png", shots / "mo_off_before.png", boxes)
@@ -2036,7 +2066,8 @@ def motion_checks(C: Checks, page, still, url: str, url_before: str, before_name
     s_new_e = still(url, "mo_off_new_east.png", q=qe, probe=probe, pre=HIDE_NEW_JS)
     s_bef_e = still(url_before, "mo_off_before_east.png", q=qe, probe=probe, pre=HIDE_NEW_JS)
     face_boxes_e, changed_e = face_changes(s_new_e["probe"], s_bef_e["probe"])
-    boxes_e = s_new_e["probe"]["boxes"] + s_bef_e["probe"]["boxes"] + face_boxes_e
+    bench_be, bench_ids_e = bench_boxes(s_new_e["probe"], s_bef_e["probe"])
+    boxes_e = s_new_e["probe"]["boxes"] + s_bef_e["probe"]["boxes"] + face_boxes_e + bench_be
     ok_be, why_be, _ = masked_same(shots / "mo_off_new_east.png", shots / "mo_off_before_east.png", boxes_e)
     ok_raw_e, why_raw_e = same_pixels(shots / "mo_off_new_east.png", shots / "mo_off_before_east.png")
     places_e = s_new_e["probe"].get("places", 0)
@@ -2062,7 +2093,7 @@ def motion_checks(C: Checks, page, still, url: str, url_before: str, before_name
     C.check(G, f"연출 끔(motion=0) = 앞 판({before_name}) 그림 픽셀 같음 (점마다 차이 {M1_TOL} 이하; 장소 그림·이름표·문 팻말·동네 띠·틀 위 반투명 띠·양쪽 끝 열·답할 차례 띠 단 사람·표정이 바뀐 사람 {len(changed)}명의 몸 그림, 상자 {len(boxes)}개, 전광판 띠는 숨김, 틀의 {frac:.0%} 가림), 몸 인라인 transform·몸짓 기호·.mo 0",
             ok_b and frac < 0.35 and off["anyTf"] == 0 and off["pops"] == 0 and off["mo"] == 0,
             f"{why_b} · transform {off['anyTf']} · 기호 {off['pops']} · .mo {off['mo']}")
-    C.check(G, f"동쪽 동네(장소 {places_e}곳)도 연출 끔 = 앞 판({before_name}) 그림 픽셀 같음 (같은 가림, 표정 바뀐 사람 {len(changed_e)}명)", ok_be and places_e >= 3, why_be)
+    C.check(G, f"동쪽 동네(장소 {places_e}곳)도 연출 끔 = 앞 판({before_name}) 그림 픽셀 같음 (같은 가림, 표정 바뀐 사람 {len(changed_e)}명, 자리 옮긴 벤치 이웃 {len(bench_ids_e)}명)", ok_be and places_e >= 3, why_be)
     # 12-23 재검수: 표정 가림(몸 그림 상자 + 6px)은 몸이 몇 px 옮겨져도 덮는다(검수 변이 C: 모든 몸 left 3px → 146/146 통과).
     # 그래서 가림과 따로 사람마다 몸 상자 자리·크기를 앞 판과 댄다. 자 검사: 몸을 3px 옮긴 사본은 「다름」
     mv = body_moves(s_new["probe"], s_bef["probe"]) + body_moves(s_new_e["probe"], s_bef_e["probe"])

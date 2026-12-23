@@ -143,6 +143,8 @@ body {
 .pz-lamp { position: absolute; width: 11px; height: 14px; border-radius: 5px 5px 6px 6px; background: #d8cbb8; border: 1.5px solid var(--pz-ink);
   transform: translate(-50%, 0); }
 .pz-lamp.lit { background: #ffcf5a; box-shadow: 0 0 10px 4px rgba(255, 196, 64, .75); }
+.pz-agent.onbench .pz-tag:not(.op) { max-width: 72px; overflow: hidden; text-overflow: ellipsis; vertical-align: top; box-sizing: border-box; }   /* 12-23 벤치 칸 86 */
+.pz-benchmore { transform: translate(-50%, 0); pointer-events: auto; cursor: help; font-weight: 700; white-space: nowrap; }   /* 12-23 넘친 벤치 */
 .pz-weather { position: absolute; right: 16px; top: 14px; background: rgba(255, 253, 248, .92); border: 1px solid var(--pz-line);
   border-radius: 12px; padding: 7px 12px; font-size: 12.5px; z-index: 1001; }
 .pz-weather b { font-size: 14px; }

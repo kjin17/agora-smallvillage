@@ -27,7 +27,8 @@
 - 12-23 손질: 1280 리플레이에서 오른쪽으로 비킨 카드는 세계 800 대신 무대 위 단추 앞까지 써서 60자 3줄·80자 4줄 안(800 꼴이면 5줄 자 검사).
   답에 제어 문자(Cc: \\x1f·\\x00·탭·\\x7f)도 400 bad_value, 운영자 질문·출처도 거절
 - 12-23 손질 넷째: 같은 1280 리플레이 판정을 실제 길이 날씨 띠(?weather=cloudy-day, 「지금 서울 구름 · 낮 …」)로도. 띠에서 「리플레이 시각과 무관」을
-  title·aria-label 로 옮겨 60자 3줄·80자 4줄 안, 앞 판 띠 글자(320px)면 3줄 넘음 자 검사
+  title·화면 밖 글자(.pz-sr) 로 옮겨 60자 3줄·80자 4줄 안, 앞 판 띠 글자(320px)면 3줄 넘음 자 검사.
+  늦게 온 첫 날씨(장소 20자 꼴)에도 카드 맞춤 = 다시 잰 값·띠 겹침 0, 띠 쓰기를 맞춤 뒤로 돌린 plaza.js 면 실패
 옛 판(main fafcf83)에 대면 question 명령이 없어 실패해야 한다."""
 from __future__ import annotations
 
@@ -41,6 +42,8 @@ from pathlib import Path
 from .. import check_public
 from ..gold import _admin
 from ..harness import Checks, Server
+
+REPO = Path(__file__).resolve().parents[3]
 from ..scenario import jrid
 
 KST = dt.timezone(dt.timedelta(hours=9))
@@ -662,20 +665,23 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
             wpg.wait_for_function("(d) => Plaza.stats().date === d && Plaza.stats().expected !== null", arg=R["D2"], timeout=20000)
             wpg.evaluate("(iso) => Plaza.seek(iso)", (times[1] + dt.timedelta(seconds=1)).isoformat(timespec="seconds"))
             wpg.wait_for_timeout(400)
-            CHIP_JS = """() => { const e = document.getElementById('pzWeather'), r = e.getBoundingClientRect();
-              return {text: e.textContent, title: e.title || null, aria: e.getAttribute('aria-label'), width: Math.round(r.width)}; }"""
+            CHIP_JS = """() => { const e = document.getElementById('pzWeather'), r = e.getBoundingClientRect(), c = e.cloneNode(true), sr = e.querySelector('.pz-sr');
+              c.querySelectorAll('.pz-sr').forEach((x) => x.remove());
+              return {text: c.textContent, title: e.title || null, sr: sr ? sr.textContent : null, srHidden: sr ? sr.getBoundingClientRect().width <= 1 : null,
+                aria: e.getAttribute('aria-label'), width: Math.round(r.width)}; }"""
             chip = wpg.evaluate(CHIP_JS)
             wwide = [wpg.evaluate(SETQ_JS, ["(w) => (" + WIDE_JS + ")(w)", t, t]) for t in (Q3, Q80)]
             wrp = [wpg.evaluate(SETQ_JS, ["(w) => (" + RP_JS + ")(w)", t, [FULL_JS, UI_JS]]) for t in (Q3, Q80)]
-            C.check("리플레이 1280 실제 날씨 띠(서울 구름 · 낮): 띠 글자는 「지금 서울 구름 · 낮 · 광장 기운 …」, 「리플레이 시각과 무관」은 title·aria-label 에",
+            C.check("리플레이 1280 실제 날씨 띠(서울 구름 · 낮): 보이는 글자는 「지금 서울 구름 · 낮 · 광장 기운 …」, 「리플레이 시각과 무관」은 title 과 화면 밖 글자(.pz-sr, 폭 1px 이하)에, aria-label 없음",
                     chip["text"].startswith("지금 서울 구름 · 낮 · 광장 기운 ") and "무관" not in chip["text"]
-                    and "리플레이 시각과 무관" in (chip["title"] or "") and "리플레이 시각과 무관" in (chip["aria"] or ""), chip)
+                    and "리플레이 시각과 무관" in (chip["title"] or "") and "리플레이 시각과 무관" in (chip["sr"] or "") and chip["srHidden"]
+                    and chip["aria"] is None, chip)
             C.check("리플레이 1280 실제 날씨 띠: 카드가 오른쪽으로 비켜 질문 전문(full), 60자 3줄·80자 4줄 안, 띠·동네 단추 왼쪽 − 8 안, 겹침 0·무대 안",
                     all(r["mode"] == "full" and r["avoid"] == "right" and r["over"] <= 0.5 for r in wwide)
                     and wwide[0]["lines"] <= 3 and wwide[1]["lines"] <= 4 and all(rp_ok(r) for r in wrp),
                     {"wide": wwide, "rp": [(r["mode"], r["avoid"], r["lines"], r["note"], r["btn"], r["ui"], r["inStage"]) for r in wrp], "chip": chip})
             OLDCHIP_JS = """([wide]) => { const e = document.getElementById('pzWeather'), keep = e.innerHTML;
-              e.innerHTML = keep.replace(' · 광장 기운', ' · 리플레이 시각과 무관 · 광장 기운'); const w = Math.round(e.getBoundingClientRect().width);
+              e.innerHTML = keep.replace(/<span class="pz-sr">.*?<\/span>/, '').replace(' · 광장 기운', ' · 리플레이 시각과 무관 · 광장 기운'); const w = Math.round(e.getBoundingClientRect().width);
               Plaza.fitDqCard(); const r = (0, eval)('(' + wide + ')')(); r.chipWidth = w; e.innerHTML = keep; Plaza.fitDqCard(); return r; }"""
             wold = wpg.evaluate(SETQ_JS, ["(w) => (" + OLDCHIP_JS + ")(w)", Q3, ["() => (" + WIDE_JS + ")()"]])
             C.check("자 검사: 띠 글자를 앞 판 꼴(「리플레이 시각과 무관」을 보이는 글자에)로 되돌리면 1280 리플레이 60자 질문이 3줄을 넘거나 전문이 아님(시험 글꼴 4줄·182px, 실제 화면 5줄·172px)",
@@ -684,6 +690,55 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
             if capture:
                 wpg.screenshot(path=str(capture / "question-replay-weather-1280.png"))
             wctx.close()
+            # 12-23 검수 하1: 첫 날씨 응답이 늦게 와 띠 글자가 바뀌는 경우. 날씨는 스냅샷과 따로 읽어(load) 늦게 오면 drawThings 를 다시 부른다.
+            # 그때 띠를 카드 맞춤보다 먼저 써야 맞춤이 새 띠 폭으로 잰다. 장소 이름은 설정으로 20자까지(weather.py) 라 긴 띠도 생긴다.
+            # weather.json 응답을 붙잡아 두었다가 리플레이 1280 에 들어간 뒤 내보내고: 맞춤 = 다시 잰 값, 카드 ↔ 띠 겹침 0.
+            # 자 검사: plaza.js 를 띠 쓰기를 맞춤 뒤로 돌린 사본으로 주면 같은 판정이 「맞춤이 낡음」 또는 「겹침」
+            LATE_PLACE = "서울특별시 종로구 세종로"
+            def late_weather(js_text=None):
+                lctx = br.new_context(**DESKTOP)
+                lpg = lctx.new_page()
+                lerrs, held = [], []
+                lpg.on("pageerror", lambda e: lerrs.append(str(e)))
+                lpg.route("**/weather.json", lambda route: held.append(route))
+                if js_text is not None:
+                    lpg.route("**/web/plaza.js*", lambda route: route.fulfill(status=200, content_type="text/javascript; charset=utf-8", body=js_text))
+                lpg.goto(S.url + "/?mode=now&motion=0")
+                lpg.wait_for_function("() => window.Plaza && document.querySelectorAll('#pzThings .pz-zone').length >= 10", timeout=30000)
+                lpg.evaluate(DQ_DISTRICT_JS)
+                lpg.evaluate("(d) => Plaza.replay({date: d, speed: 1, autopause: false})", R["D2"])
+                lpg.wait_for_function("(d) => Plaza.stats().date === d && Plaza.stats().expected !== null", arg=R["D2"], timeout=20000)
+                lpg.evaluate("(iso) => Plaza.seek(iso)", (times[1] + dt.timedelta(seconds=1)).isoformat(timespec="seconds"))
+                lpg.evaluate(SETQ_JS.replace("q.textContent = keep; if (Plaza.fitDqCard) Plaza.fitDqCard(); ", ""), ["(w) => 0", Q3, 0])   # 60자 질문을 걸어 둔 채
+                lpg.wait_for_timeout(400)
+                before = lpg.evaluate(CHIP_JS)
+                n_held = len(held)
+                body = json.dumps({"place": LATE_PLACE, "weather": {"sky": "cloudy", "daylight": "day"}}, ensure_ascii=False)
+                for rt in held:
+                    rt.fulfill(status=200, content_type="application/json; charset=utf-8", body=body)
+                lpg.wait_for_function("(p) => document.getElementById('pzWeather').textContent.includes(p)", arg=LATE_PLACE, timeout=10000)
+                lpg.wait_for_timeout(300)
+                LATE_JS = """() => { const f = Plaza.stats().dqFit, c = document.querySelector('#pzThings .pz-qsign .pz-qin'), e = document.getElementById('pzWeather');
+                  const a = c.getBoundingClientRect(), w = e.getBoundingClientRect();
+                  const over = !!c.offsetParent && a.left < w.right - 0.5 && a.right > w.left + 0.5 && a.top < w.bottom - 0.5 && a.bottom > w.top + 0.5;
+                  const was = {left: f.left, width: f.width, mode: f.mode, px: f.px}; Plaza.fitDqCard(); const g = Plaza.stats().dqFit;
+                  return {was, fresh: {left: g.left, width: g.width, mode: g.mode, px: g.px}, over, chipW: Math.round(w.width)}; }"""
+                r = lpg.evaluate(LATE_JS)
+                r.update(before=before["width"], held=n_held, errs=lerrs[:2])
+                lctx.close()
+                return r
+            late = late_weather()
+            C.check("늦게 온 첫 날씨(장소 20자 꼴로 띠가 길어짐): 리플레이 1280 질문 카드 맞춤 = 다시 잰 값, 카드 ↔ 날씨 띠 겹침 0, 페이지 오류 0",
+                    late["held"] >= 1 and late["chipW"] > late["before"] + 40 and late["was"] == late["fresh"] and not late["over"] and not late["errs"], late)
+            src = (REPO / "web" / "plaza.js").read_text(encoding="utf-8")
+            a1, a2 = '    document.getElementById("pzThings").innerHTML = html;\n', "    fitDqCard();\n    if (!now) syncDqReplay();\n"
+            if src.count(a1) == 1 and src.count(a2) == 1:
+                mut = src.replace(a2, "    if (!now) syncDqReplay();\n").replace(a1, a1 + "    fitDqCard();\n")
+                lm = late_weather(mut)
+                C.check("자 검사: 띠 쓰기를 카드 맞춤 뒤로 돌린 plaza.js 면 늦게 온 날씨에서 「맞춤이 낡음」 또는 「카드 ↔ 띠 겹침」",
+                        lm["held"] >= 1 and (lm["was"] != lm["fresh"] or lm["over"]), lm)
+            else:
+                C.check("자 검사: 띠 쓰기 순서 변이에 바꿀 글자", False, [src.count(a1), src.count(a2)])
             # 자 검사: 안내 띠를 비킬 대상에서 빼고(띠를 잠깐 숨긴 채 맞춘 뒤 다시 보임 = 49920c6 꼴) 같은 판정을 대면 701·1101·1180·1280 에서 「띠·단추 겹침」
             OLD_RP_JS = """([rp]) => { const n = document.getElementById('pzReplayNote'); n.hidden = true; Plaza.fitDqCard(); n.hidden = false;
               const r = (0, eval)('(' + rp + ')')(); Plaza.fitDqCard(); return r; }"""

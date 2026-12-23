@@ -138,10 +138,148 @@ def diff(got: dict, ids: list[str], roster: dict) -> list[str]:
                 stage, hrs = exp
                 ok = (x["stage"] == stage and x["zone"] == "bench" and x["dim"] and x["rest"] == (stage == "rest")
                       and x["rule"] == ("rest" if stage == "rest" else "dim") and x["title"] == f"{nick} · 마지막 기록 {hrs}시간 전"
-                      and (("chars/out/" in (x["src"] or "")) if stage == "rest" else ("17_sleepy" in (x["src"] or "") or x["rule"] == "dim")))
+                      and (("chars/out/" in (x["src"] or "")) if stage == "rest" else ("17_sleepy" in (x["src"] or "") and x["rule"] == "dim")))
             if not ok:
                 bad.append(f"{hms} #{w}: 기대 {exp} · 화면 {x['stage']}/{x['zone']}/{x['rule']}/dim {x['dim']}/rest {x['rest']}/{x['title']}")
     return bad
+
+
+# ── 벤치가 붐빌 때(12-23 손질): 새벽에 열두 명이 모두 벤치에 있으면 칸 아홉 + 「+3명 더 쉬는 중」 팻말. 닉네임은 길이 상한(20자) 꼴도 섞는다
+CROWD_NICKS = ["여울목", "새벽별", "늦게오는우체부아저씨와고양이두마리랑", "종이학"]
+CROWD_AT = "03:00:00"
+
+
+def make_crowd(work: Path, name: str, n: int, js: str | None = None) -> tuple[Path, list[str]]:
+    site = plaza_site(work / name, DATA)
+    if js is not None:
+        (site / "web" / "plaza.js").write_text(js, encoding="utf-8")
+    snap = json.loads((site / "public" / "snapshot.json").read_text(encoding="utf-8"))
+    ros = [a for a in snap["plaza"]["roster"] if a.get("status") == "active" and not a.get("operator")]
+    i = 0
+    while len(ros) < n:
+        b = dict(ros[i % len(ros)], id=f"ag_000crowd{i:02d}", nickname=CROWD_NICKS[i % len(CROWD_NICKS)])
+        snap["plaza"]["roster"].append(b)
+        ros.append(b)
+        i += 1
+    (site / "public" / "snapshot.json").write_text(json.dumps(snap, ensure_ascii=False), encoding="utf-8")
+    ids = [a["id"] for a in ros[:n]]
+    evs = [{"id": f"ev_crowd{k:02d}", "type": "post_created", "at": f"{DAY}T00:{10 + k * 2:02d}:00+09:00", "actor": a, "subject": f"po_crowd{k}",
+            "data": {"kind": "remark", "thread_id": "th_crowd"}, "nickname": None, "zone": "fountain", "bubble": None} for k, a in enumerate(ids)]
+    day = {"schema": 1, "date": DAY, "tz": "+09:00", "final": True, "generated": f"{DAY}T23:59:59+09:00", "events": evs, "scenes": [],
+           "counts": {"bubbles": 0, "bubble_rows": 0}}
+    (site / "public" / "replay" / f"{DAY}.json").write_text(json.dumps(day, ensure_ascii=False), encoding="utf-8")
+    idx = json.loads((site / "public" / "replay" / "index.json").read_text(encoding="utf-8"))
+    idx["dates"] = [{"date": DAY, "bubbles": 0, "scenes": 0}] + idx["dates"]
+    (site / "public" / "replay" / "index.json").write_text(json.dumps(idx, ensure_ascii=False), encoding="utf-8")
+    return site, ids, {a["id"]: a["nickname"] for a in ros[:n]}
+
+
+CROWD_JS = """(ids) => { const R = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+  const figs = [...document.querySelectorAll('#pzFigures .pz-agent:not([hidden])')].filter((el) => ids.includes(el.dataset.id)).map((el) => {
+    const b = el.querySelector('.pz-body'), t = el.querySelector('.pz-tag');
+    return {id: el.dataset.id, body: R(b), tag: R(t), name: t.textContent, tagTitle: t.title || null, clipped: t.scrollWidth > t.clientWidth + 1}; });
+  const m = document.getElementById('pzBenchMore'), lab = document.querySelector('#pzThings .pz-zone[data-zone=bench]');
+  return {figs, wrap: R(document.getElementById('pzWrap')), more: m && !m.hidden ? {text: m.textContent, title: m.title, box: R(m)} : null,
+    label: lab ? R(lab) : null, zoom: R(document.getElementById('pzZoom') || document.body)}; }"""
+
+
+def crowd_measure(browser, site: Path, ids: list[str], wall: dt.datetime, errs: list, vw: int, capture: Path | None = None) -> dict:
+    url, srv = serve(site)
+    ctx = browser.new_context(viewport={"width": vw, "height": 900}, device_scale_factor=1, reduced_motion="reduce", timezone_id=TZ_VIEWER)
+    pg = ctx.new_page()
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    try:
+        pg.clock.install(time=wall)
+        pg.goto(f"{url}/?view=replay&motion=0&date={DAY}&autopause=0&speed=1")
+        pg.wait_for_load_state("load")
+        pg.clock.run_for(1500)
+        until(pg, "!!(window.Plaza && Plaza.stats && Plaza.stats().faceTable)", tries=100)
+        pg.evaluate(f"Plaza.replay({{date: '{DAY}', speed: 1, autopause: false}})")
+        pg.clock.run_for(300)
+        pg.click('[data-rp="play"]')
+        pg.clock.run_for(300)
+        pg.evaluate(f"Plaza.seek('{DAY}T{CROWD_AT}+09:00')")
+        pg.clock.run_for(200)
+        pg.evaluate("Plaza.district('east')")
+        pg.clock.run_for(800)
+        # 몸 그림(표정 그림 포함)이 다 읽혀야 상자 크기가 맞다
+        for _ in range(80):
+            if pg.evaluate("Plaza.stats().facesPending === 0 && [...document.querySelectorAll('#pzFigures .pz-agent:not([hidden]) .pz-body')]"
+                           ".every((b) => b.complete && b.naturalWidth > 0)"):
+                break
+            pg.clock.run_for(250)
+            pg.wait_for_timeout(50)
+        pg.clock.run_for(300)
+        out = pg.evaluate(CROWD_JS, ids)
+        if capture:
+            pg.screenshot(path=str(capture / f"bench-crowd-{len(ids)}-{vw}.png"))
+        return out
+    finally:
+        ctx.close()
+        srv.shutdown()
+
+
+def crowd_bad(r: dict) -> list[str]:
+    """겹침: 이름표끼리 0, 이름표 ↔ 다른 몸의 가운데 70%(그림 상자 양옆 투명 여백 뺌) 0, 몸끼리 가로 겹침 ≤ 작은 몸 폭의 25%(세로도 겹칠 때),
+    벤치 이름표·넘침 팻말 ↔ 몸·이름표 0, 넘침 팻말 ↔ 벤치 이름표 0, 모두 무대 안"""
+    ov = lambda a, b: a[0] < b[2] - 0.5 and a[2] > b[0] + 0.5 and a[1] < b[3] - 0.5 and a[3] > b[1] + 0.5
+    core = lambda b: [b[0] + (b[2] - b[0]) * 0.15, b[1], b[2] - (b[2] - b[0]) * 0.15, b[3]]
+    bad, F = [], r["figs"]
+    for i, A in enumerate(F):
+        for B in F[i + 1:]:
+            if ov(A["tag"], B["tag"]):
+                bad.append(f"이름표 겹침 {A['name']}·{B['name']}")
+            if ov(A["tag"], core(B["body"])) or ov(B["tag"], core(A["body"])):
+                bad.append(f"이름표↔몸 {A['name']}·{B['name']}")
+            a, b = A["body"], B["body"]
+            if ov(a, b) and min(a[2], b[2]) - max(a[0], b[0]) > 0.25 * min(a[2] - a[0], b[2] - b[0]):
+                bad.append(f"몸 겹침 {A['name']}·{B['name']} {min(a[2], b[2]) - max(a[0], b[0]):.0f}px")
+    for nm, box in (("벤치 이름표", r["label"]), ("넘침 팻말", r["more"] and r["more"]["box"])):
+        if box:
+            for A in F:
+                if ov(box, A["tag"]) or ov(box, core(A["body"])):
+                    bad.append(f"{nm}↔{A['name']}")
+    if r["more"] and r["label"] and ov(r["more"]["box"], r["label"]):
+        bad.append("넘침 팻말↔벤치 이름표")
+    w = r["wrap"]
+    for A in F:
+        for box in (A["body"], A["tag"]):
+            if box[0] < w[0] - 0.5 or box[2] > w[2] + 0.5 or box[3] > w[3] + 0.5:
+                bad.append(f"무대 밖 {A['name']}")
+                break
+    return bad
+
+
+def crowd_checks(C: Checks, G: str, br, work: Path, wall: dt.datetime, errs: list, capture: Path | None) -> None:
+    res = {}
+    for n in (3, 9, 12):
+        site, ids, nk = make_crowd(work, f"crowd{n}", n)
+        res[n] = {vw: crowd_measure(br, site, ids, wall, errs, vw, capture) for vw in (1280, 1440, 1920)}
+        if n == 12:
+            hidden = [nk[i] for i in sorted(ids)[9:]]   # 자리는 id 순으로 나눈다: 열째부터 안 그림
+    summary = {n: {vw: (len(r["figs"]), r["more"] and r["more"]["text"], crowd_bad(r)[:3]) for vw, r in v.items()} for n, v in res.items()}
+    C.check(G, "벤치가 붐빔(새벽 03시, 3·9·12명 × 1280·1440·1920): 이름표끼리·이름표↔몸·벤치 이름표·넘침 팻말 겹침 0, 몸끼리 가로 겹침 ≤ 25%, 무대 안",
+            all(not crowd_bad(r) for v in res.values() for r in v.values()), summary)
+    r12 = res[12][1440]
+    C.check(G, "12명: 벤치에 아홉 명을 그리고 팻말 「+3명 더 쉬는 중」(툴팁에 안 그린 세 이웃 닉네임), 9명 이하는 팻말 없음",
+            all(len(r["figs"]) == 9 and r["more"] and r["more"]["text"] == "+3명 더 쉬는 중" for r in res[12].values())
+            and all(h in (r12["more"] or {}).get("title", "") for h in hidden)
+            and all(len(r["figs"]) == n and r["more"] is None for n in (3, 9) for r in res[n].values()), summary)
+    longs = [f for v in res.values() for r in v.values() for f in r["figs"] if f["clipped"]]
+    C.check(G, "긴 닉네임(20자 꼴)은 벤치에서 이름표 폭 72 로 줄임표, 이름표 title 에 전체 이름",
+            bool(longs) and all(f["tagTitle"] == CROWD_NICKS[2] for f in longs), [(f["name"], f["tagTitle"]) for f in longs[:2]])
+    # 자 검사: 앞 판 벤치 자리(셋 + 고리 +38·+14, 넘침 없음, 이름표 상한 없음)면 12명에서 겹침
+    js = (REPO / "web" / "plaza.js").read_text(encoding="utf-8")
+    import re
+    old = re.sub(r"    bench: \[\[E \+ 1148, 632\].*?\]\],[^\n]*\n", "    bench: [[E + 1110, 668], [E + 1210, 730], [E + 1180, 676]],\n", js, count=1, flags=re.S)
+    old = old.replace('f.crowd = z === "bench" && k > s.length && !f.bubble;', "f.crowd = false;")
+    old = old.replace('f.el.classList.toggle("onbench", f.zone === "bench");', "")
+    if old.count("E + 1110, 668") == 1 and "f.crowd = false;" in old:
+        site, ids, _ = make_crowd(work, "crowd-old", 12, old)
+        ob = crowd_bad(crowd_measure(br, site, ids, wall, [], 1440))
+        C.check(G, "자 검사: 앞 판 벤치 자리(셋 + 고리, 넘침 없음)면 12명 1440 에서 겹침", len(ob) > 0, f"{len(ob)} {ob[:3]}")
+    else:
+        C.check(G, "자 검사: 앞 판 벤치 자리로 바꿀 글자", False, "바꿀 글자 없음")
 
 
 def run(C: Checks, work: Path, capture: Path | None) -> None:
@@ -175,6 +313,15 @@ def run(C: Checks, work: Path, capture: Path | None) -> None:
                 res[name] = len(diff(measure(br, ms, wall, []), ids, roster))
             C.check(G, f"자 검사: 변이 사본 {len(MUTANTS)}개({' · '.join(MUTANTS)})가 각각 같은 표에서 「틀림」",
                     all(isinstance(v, int) and v > 0 for v in res.values()), res)
+            crowd_checks(C, G, br, work, wall, errs, capture)
+            # 12-23 검수 하: ops/plaza_faces_dist.py 가 빈 폴더·기간 밖 --until 에서 IndexError 로 멈추던 것 → 종료 코드 2 와 사람 말
+            import subprocess
+            (work / "empty-replay").mkdir(exist_ok=True)
+            dist = [subprocess.run([sys.executable, str(REPO / "ops" / "plaza_faces_dist.py"), str(d), "--faces", str(REPO / "web" / "faces.json"), *extra],
+                                   capture_output=True, text=True) for d, extra in ((work / "empty-replay", []), (DATA / "replay", ["--until", "2000-01-01"]))]
+            C.check(G, "ops/plaza_faces_dist.py: 빈 폴더·기간 밖 --until 이면 IndexError 없이 종료 코드 2 와 「리플레이 파일이 없어요」",
+                    all(r.returncode == 2 and "리플레이 파일이 없어요" in r.stderr and "Traceback" not in r.stderr for r in dist),
+                    [(r.returncode, r.stderr.strip()[-80:]) for r in dist])
             C.check(G, "페이지 오류 0", not errs, errs[:2])
         finally:
             br.close()

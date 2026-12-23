@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import sys
 from collections import Counter
 from pathlib import Path
 
@@ -197,9 +198,16 @@ def main(argv=None) -> int:
     T = json.loads(Path(a.faces).read_text(encoding="utf-8"))
     files = sorted(p for p in Path(a.replay_dir).glob("20*-*-*.json"))
     dates = [p.stem for p in files]
+    # 12-23 검수 하: 빈 폴더(또는 --until 이 모든 날보다 앞)면 dates[-1]·want[0] 에서 IndexError 로 멈췄다. 사람이 읽는 말로 끝낸다
+    if not dates:
+        print(f"리플레이 파일이 없어요: {a.replay_dir} 에 YYYY-MM-DD.json 이 없음", file=sys.stderr)
+        return 2
     last = a.until or dates[-1]
     lo = (dt.date.fromisoformat(last) - dt.timedelta(days=a.days - 1)).isoformat()
     want = [d for d in dates if lo <= d <= last]
+    if not want:
+        print(f"고른 기간({lo} ~ {last})에 리플레이 파일이 없어요(폴더: {dates[0]} ~ {dates[-1]})", file=sys.stderr)
+        return 2
     days = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in files if p.stem <= last}
     rp, gest, icons, fr = Counter(), Counter(), Counter(), Counter()
     for d in want:

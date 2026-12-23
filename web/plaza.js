@@ -179,7 +179,7 @@
     stage: { name: "무대", color: "#d49a2a", at: [1195, 372] },
     market: { name: "노점", color: "#c8643c", at: [WD + 670, 364] },   // 12-23 y 378→364(노점 126px)
     cafe: { name: "카페", color: "#4f8f5a", at: [E + 840, 474] },     // 12-23 y 483→474
-    bench: { name: "벤치", color: "#a8998a", at: [E + 1185, 538] },
+    bench: { name: "벤치", color: "#a8998a", at: [E + 1185, 480] },   // 12-23 손질 y 538→480: 뒷줄(632) 머리 위
     spring: { name: "거울샘", color: "#4f9aa8", at: [E + 440, 414] },   // 12-23 y 430→414
   };
   const SLOTS = {
@@ -192,7 +192,11 @@
     stage: [[1110, 574], [1262, 566], [1060, 616]],
     market: [[WD + 430, 606], [WD + 590, 614], [WD + 750, 606], [WD + 910, 614], [WD + 510, 664], [WD + 830, 664]],
     cafe: [[E + 750, 712], [E + 925, 718], [E + 832, 620]],
-    bench: [[E + 1110, 668], [E + 1210, 730], [E + 1180, 676]],
+    // 12-23 손질: 벤치 자리 셋 + 고리(+38, +14)는 셋부터 이름표·몸이 겹치고 12명이면 한 덩이(이름표 겹침 12쌍). 뒷줄 다섯·앞줄 넷 격자로:
+    // 칸 간격 86(몸 상자 약 100·이름표 72 이하가 서로 안 덮임), 줄 간격 132(앞줄 몸 위 끝이 뒷줄 이름표 아래 끝보다 아래).
+    // 벤치에 가까운 칸부터. 아홉 명이 넘으면 넘는 이웃은 그리지 않고 「+N명 더 쉬는 중」 팻말(BENCH_MORE, 툴팁에 닉네임)
+    bench: [[E + 1148, 632], [E + 1234, 764], [E + 1062, 632], [E + 1148, 764], [E + 1234, 632], [E + 1062, 764],
+            [E + 1320, 632], [E + 976, 632], [E + 976, 764]],   // 앞줄 오른쪽 끝(1320, 764)은 확대 단추(+) 자리라 비움
     spring: [[E + 508, 640], [E + 348, 650], [E + 432, 700]],
   };
   const GATE = [WD + 160, 462];   // where newcomers walk in from: the outer road through the market street's entrance arch
@@ -684,14 +688,14 @@
     document.getElementById("pzThings").innerHTML = html;
     // 날씨 띠를 카드 맞춤보다 먼저 쓴다(12-23 손질: 맞춤이 띠 폭을 재는데 그 전엔 바뀌기 전 글자로 쟀다)
     const mood = P.weather === "cloudy" ? "흐림" : "맑음", wxEl = document.getElementById("pzWeather");
-    // 12-23 손질(1280 리플레이 질문 카드 172px·5줄): 리플레이 땐 「리플레이 시각과 무관」을 보이는 글자에서 빼고 title·aria-label 로 옮긴다.
-    // 보이는 글자에 붙이면 띠가 320px 이라 오른쪽으로 비킨 카드가 띠 왼쪽(490)에서 막혔다. 맨 앞 「지금」이 같은 뜻을 지닌다
+    // 12-23 손질(1280 리플레이 질문 카드 172px·5줄): 리플레이 땐 「리플레이 시각과 무관」을 보이는 글자에서 빼고 title(마우스)과
+    // 화면 밖 글자 .pz-sr(스크린리더) 로 옮긴다. 보이는 글자에 붙이면 띠가 320px 이라 오른쪽으로 비킨 카드가 띠 왼쪽(490)에서 막혔다.
+    // 맨 앞 「지금」이 같은 뜻을 지닌다. aria-label 은 role 없는 div 라 Chrome 밖 스크린리더가 안 읽을 수 있어 쓰지 않는다(12-23 검수 하)
     const wxNote = wx && S.mode === "replay" ? "리플레이 시각과 무관한 지금 날씨" : "";
     wxEl.innerHTML = wx
-      ? `지금 ${esc(wx.place)} <b>${esc(wx.label)}</b> · 광장 기운 ${mood}`
+      ? `지금 ${esc(wx.place)} <b>${esc(wx.label)}</b> · 광장 기운 ${mood}${wxNote ? `<span class="pz-sr"> (${wxNote})</span>` : ""}`
       : `날씨 <b>${mood}</b> · 지난 24시간 활동으로 정함`;
-    if (wxNote) { wxEl.title = wxNote; wxEl.setAttribute("aria-label", `${wxEl.textContent} (${wxNote})`); }
-    else { wxEl.removeAttribute("title"); wxEl.removeAttribute("aria-label"); }
+    if (wxNote) wxEl.title = wxNote; else wxEl.removeAttribute("title");
     fitDqCard();
     if (!now) syncDqReplay();
 
@@ -979,6 +983,10 @@
     f.el.setAttribute("aria-label", `${name} · 최근 글 보기`);
     f.el.classList.toggle("dim", !!f.dim || !!f.rest);
     f.el.classList.toggle("rest", !!f.rest);
+    // 12-23 손질: 벤치 칸 간격(86)에 맞춰 이름표 폭 상한(72, 넘치면 줄임표·전체 이름은 title). 닉네임은 20자까지라 상한 없이는 옆 칸을 덮는다
+    f.el.classList.toggle("onbench", f.zone === "bench");
+    const tag = f.el.querySelector(".pz-tag");
+    if (tag && f.zone === "bench") tag.title = name;
     // 리플레이 벤치(쉬기·졸기): 툴팁에 「마지막 기록 N시간 전」(리플레이 시각 기준, 시간 단위 내림)
     if (S.mode === "replay" && (f.rest || f.dim) && f.idleHours != null) f.el.title = `${name} · 마지막 기록 ${f.idleHours}시간 전`;
     else f.el.removeAttribute("title");
@@ -998,7 +1006,7 @@
     f.el.classList.toggle("mo", !!S.motion);
     const hNow = heightAt(y);
     if (Math.abs(hNow - (f.painted || 0)) >= 2) { const b = f.el.querySelector(".pz-body"); if (b) { sizeBody(b, hNow); f.painted = hNow; } }
-    f.el.hidden = !f.shown;
+    f.el.hidden = !f.shown || !!f.crowd;
     poseFigure(f, performance.now());
   }
 
@@ -1129,16 +1137,36 @@
   }
 
   // slots are handed out per zone in a stable order, so a refresh does not reshuffle the square
+  const BENCH_MORE = [E + 1300, 484];   // 넘친 벤치 팻말 자리(벤치 이름표와 같은 줄 오른쪽, 뒷줄 머리 위)
   function assignSlots(list) {
-    const used = {};
+    const used = {}, more = [];
     for (const f of list) {
       const z = f.zone || "fountain";
       const k = used[z] = (used[z] || 0) + 1;
       const s = SLOTS[z] || SLOTS.fountain;
+      // 벤치가 꽉 차면(말풍선 없는 이웃만) 그리지 않는다. 말풍선이 있으면 말풍선 수 = 원장 행 수 규칙대로 그린다(고리 자리)
+      f.crowd = z === "bench" && k > s.length && !f.bubble;
+      if (f.crowd) { more.push(f); f.target = s[s.length - 1].slice(); f.home = f.target.slice(); continue; }
       const base = s[(k - 1) % s.length], ring = Math.floor((k - 1) / s.length);
       f.target = [base[0] + ring * 38, base[1] + ring * 14];
       f.home = f.target.slice();
     }
+    benchMore(more);
+  }
+  function benchMore(more) {
+    const box = document.getElementById("pzFigures");
+    let el = document.getElementById("pzBenchMore");
+    S.benchCrowd = more.map((f) => f.id);   // 시험(stats().benchCrowd): 넘쳐서 안 그린 벤치 이웃
+    if (!more.length) { if (el) el.hidden = true; return; }
+    if (!el) {
+      el = node("div", "pz-note pz-benchmore"); el.id = "pzBenchMore";
+      Object.assign(el.style, { left: `${BENCH_MORE[0]}px`, top: `${BENCH_MORE[1]}px`, zIndex: "1000" });
+      box.appendChild(el);
+    }
+    const names = more.map((f) => (who(f.id) || {}).nickname || "").filter(Boolean);
+    el.textContent = `+${more.length}명 더 쉬는 중`;
+    el.title = names.join(", ");
+    el.hidden = false;
   }
 
   function bubbleText(icon, info) {
@@ -4535,6 +4563,7 @@
         ({ id: b.closest(".pz-agent").dataset.id, face: b.dataset.face || null, rule: b.dataset.rule || null, src: b.getAttribute("src") })),
       // 12-23 잠자기: 화면에 선 이웃의 구역·벤치 단계(시험 sleep_rest). 그림·흐림·툴팁은 DOM 에서 따로 잰다
       idleStages: [...S.agents.values()].filter((f) => f.shown).map((f) => ({ id: f.id, zone: f.zone, stage: f.rest ? "rest" : f.dim ? "doze" : null, fsm: f.fsm })),
+      benchCrowd: [...(S.benchCrowd || [])],   // 12-23 벤치 붐빔: 아홉 칸이 차서 그리지 않은 이웃(「+N명 더 쉬는 중」)
       facesPending: FACE.wait.size, faceTable: S.faces ? S.faces.rev : null,
       // 관전 개선 1단계 (spec 4.3): 전광판 줄, 따라가기 카메라, 답할 차례, 말없이 다녀감 팻말
       ticker: [...document.querySelectorAll("#pzTicker .pz-tki[data-event], #pzTicker .pz-tki[data-scene]")].map((li) => {
