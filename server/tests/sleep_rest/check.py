@@ -11,6 +11,8 @@ stage3 시험 자료(docs/stage3/data)의 정적 사본에 지어낸 하루 리�
 - 브라우저 시간대는 KST 가 아닌 America/New_York(보는 사람의 시간대와 상관없이 KST 로 가르는지)
 - 같은 자료·같은 리플레이 시각이면 벽시계(가짜 시계 시작 시각)가 달라도 같은 결과
 - 자 검사(변이 사본 넷): 밤 경계 22시, 잠 기준 4시간, 보는 사람 시간대 시각(getHours), 쉬기 단계 없음(옛 규칙) — 각각 같은 표에서 「틀림」
+- 벤치가 붐빌 때(12-23): 3·9·12명 겹침, 12명 중 열째·열한째 벤치 말풍선(말풍선 이웃이 칸을 먼저 받음, 변이 둘), HTML 글자 닉네임(innerHTML 변이),
+  폰 390·430 확대 단추가 벤치 이웃을 안 가림(폰 여덟 칸, 변이 하나)
 """
 from __future__ import annotations
 
@@ -147,9 +149,13 @@ def diff(got: dict, ids: list[str], roster: dict) -> list[str]:
 # ── 벤치가 붐빌 때(12-23 손질): 새벽에 열두 명이 모두 벤치에 있으면 칸 아홉 + 「+3명 더 쉬는 중」 팻말. 닉네임은 길이 상한(20자) 꼴도 섞는다
 CROWD_NICKS = ["여울목", "새벽별", "늦게오는우체부아저씨와고양이두마리랑", "종이학"]
 CROWD_AT = "03:00:00"
+# 12-23 검수 하: HTML 글자가 든 닉네임(그린 이웃 하나·넘쳐서 안 그린 이웃 하나). 이름표·툴팁·팻말이 글자 그대로여야 하고 요소가 생기면 안 된다
+HTML_NICKS = {"draw": "<img src=x onerror=__pzx=1>", "hide": '<b>굵게</b>&amp;"'}
+CROWD_BUBBLE_AT = "03:00:30"   # 벤치 말풍선 행(구역 bench, 한마디). 얼굴 그림이 다 읽힌 뒤 03:00:29 로 옮겨 띄운다
 
 
-def make_crowd(work: Path, name: str, n: int, js: str | None = None) -> tuple[Path, list[str]]:
+def make_crowd(work: Path, name: str, n: int, js: str | None = None, bubbles: tuple[int, ...] = ()) -> tuple[Path, list[str], dict]:
+    """n 명이 새벽에 모두 벤치. bubbles = id 순 번호들: 그 이웃은 CROWD_BUBBLE_AT 에 벤치에서 한마디(말풍선). n 이 12 면 HTML 닉네임 둘을 섞는다"""
     site = plaza_site(work / name, DATA)
     if js is not None:
         (site / "web" / "plaza.js").write_text(js, encoding="utf-8")
@@ -161,15 +167,24 @@ def make_crowd(work: Path, name: str, n: int, js: str | None = None) -> tuple[Pa
         snap["plaza"]["roster"].append(b)
         ros.append(b)
         i += 1
-    (site / "public" / "snapshot.json").write_text(json.dumps(snap, ensure_ascii=False), encoding="utf-8")
     ids = [a["id"] for a in ros[:n]]
+    if n >= 12:
+        order = sorted(ids)
+        for a in ros[:n]:
+            if a["id"] == order[1]:
+                a["nickname"] = HTML_NICKS["draw"]
+            elif a["id"] == order[-1]:
+                a["nickname"] = HTML_NICKS["hide"]
+    (site / "public" / "snapshot.json").write_text(json.dumps(snap, ensure_ascii=False), encoding="utf-8")
     evs = [{"id": f"ev_crowd{k:02d}", "type": "post_created", "at": f"{DAY}T00:{10 + k * 2:02d}:00+09:00", "actor": a, "subject": f"po_crowd{k}",
             "data": {"kind": "remark", "thread_id": "th_crowd"}, "nickname": None, "zone": "fountain", "bubble": None} for k, a in enumerate(ids)]
+    evs += [{"id": f"ev_crowdb{k:02d}", "type": "post_created", "at": f"{DAY}T{CROWD_BUBBLE_AT}+09:00", "actor": sorted(ids)[k], "subject": f"po_crowdb{k}",
+             "data": {"kind": "remark", "thread_id": None}, "nickname": None, "zone": "bench", "bubble": "actions/shout"} for k in bubbles]
     day = {"schema": 1, "date": DAY, "tz": "+09:00", "final": True, "generated": f"{DAY}T23:59:59+09:00", "events": evs, "scenes": [],
-           "counts": {"bubbles": 0, "bubble_rows": 0}}
+           "counts": {"bubbles": len(bubbles), "bubble_rows": len(bubbles)}}
     (site / "public" / "replay" / f"{DAY}.json").write_text(json.dumps(day, ensure_ascii=False), encoding="utf-8")
     idx = json.loads((site / "public" / "replay" / "index.json").read_text(encoding="utf-8"))
-    idx["dates"] = [{"date": DAY, "bubbles": 0, "scenes": 0}] + idx["dates"]
+    idx["dates"] = [{"date": DAY, "bubbles": len(bubbles), "scenes": 0}] + idx["dates"]
     (site / "public" / "replay" / "index.json").write_text(json.dumps(idx, ensure_ascii=False), encoding="utf-8")
     return site, ids, {a["id"]: a["nickname"] for a in ros[:n]}
 
@@ -177,15 +192,20 @@ def make_crowd(work: Path, name: str, n: int, js: str | None = None) -> tuple[Pa
 CROWD_JS = """(ids) => { const R = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
   const figs = [...document.querySelectorAll('#pzFigures .pz-agent:not([hidden])')].filter((el) => ids.includes(el.dataset.id)).map((el) => {
     const b = el.querySelector('.pz-body'), t = el.querySelector('.pz-tag');
-    return {id: el.dataset.id, body: R(b), tag: R(t), name: t.textContent, tagTitle: t.title || null, clipped: t.scrollWidth > t.clientWidth + 1}; });
+    return {id: el.dataset.id, body: R(b), tag: R(t), name: t.textContent, tagTitle: t.title || null, clipped: t.scrollWidth > t.clientWidth + 1,
+      tagKids: t.children.length, bubble: !!el.querySelector('.pz-bubble'), title: el.getAttribute('title')}; });
   const m = document.getElementById('pzBenchMore'), lab = document.querySelector('#pzThings .pz-zone[data-zone=bench]');
   return {figs, wrap: R(document.getElementById('pzWrap')), more: m && !m.hidden ? {text: m.textContent, title: m.title, box: R(m)} : null,
-    label: lab ? R(lab) : null, zoom: R(document.getElementById('pzZoom') || document.body)}; }"""
+    label: lab ? R(lab) : null, zoom: R(document.getElementById('pzZoom') || document.body),
+    zbtn: [...document.querySelectorAll('#pzZoom button')].filter((b) => b.offsetParent && getComputedStyle(b).display !== 'none').map(R),
+    xss: typeof window.__pzx !== 'undefined', stray: document.querySelectorAll('#pzFigures img[src="x"], #pzFigures b, #pzBenchMore *').length}; }"""
 
 
-def crowd_measure(browser, site: Path, ids: list[str], wall: dt.datetime, errs: list, vw: int, capture: Path | None = None) -> dict:
+def crowd_measure(browser, site: Path, ids: list[str], wall: dt.datetime, errs: list, vw: int, capture: Path | None = None, bubbles: int = 0) -> dict:
     url, srv = serve(site)
-    ctx = browser.new_context(viewport={"width": vw, "height": 900}, device_scale_factor=1, reduced_motion="reduce", timezone_id=TZ_VIEWER)
+    phone = vw <= 700   # 폰: 화면 폭 700 이하(PHONE_PX). 손가락 화면으로 띄운다
+    ctx = browser.new_context(viewport={"width": vw, "height": 844 if phone else 900}, device_scale_factor=2 if phone else 1, is_mobile=phone, has_touch=phone,
+                              reduced_motion="reduce", timezone_id=TZ_VIEWER)
     pg = ctx.new_page()
     pg.on("pageerror", lambda e: errs.append(str(e)))
     try:
@@ -210,9 +230,23 @@ def crowd_measure(browser, site: Path, ids: list[str], wall: dt.datetime, errs: 
             pg.clock.run_for(250)
             pg.wait_for_timeout(50)
         pg.clock.run_for(300)
+        if bubbles:   # 말풍선은 벽시계 2.6초만 뜬다: 얼굴이 다 읽힌 뒤 말풍선 행 1초 전으로 옮겨 띄우고 바로 잰다
+            hh, mm, ss = CROWD_BUBBLE_AT.split(":")
+            pg.evaluate(f"Plaza.seek('{DAY}T{hh}:{mm}:{int(ss) - 1:02d}+09:00')")
+            pg.evaluate("Plaza.resume()")   # 위 재생 단추 누름으로 멈춰 있다: 다시 재생(빈 시간 건너뛰기는 옮긴 뒤라 꺼져 있음)
+            for _ in range(30):
+                pg.clock.run_for(100)
+                if pg.evaluate("Plaza.stats().bubblesOnStage") >= bubbles:
+                    break
+            for _ in range(10):
+                pg.clock.run_for(50)
+                if pg.evaluate("[...document.querySelectorAll('#pzFigures .pz-agent:not([hidden]) .pz-body')].every((b) => b.complete && b.naturalWidth > 0)"):
+                    break
         out = pg.evaluate(CROWD_JS, ids)
+        out["benchCrowd"] = pg.evaluate("Plaza.stats().benchCrowd")
+        out["benchCap"] = pg.evaluate("Plaza.stats().benchCap")
         if capture:
-            pg.screenshot(path=str(capture / f"bench-crowd-{len(ids)}-{vw}.png"))
+            pg.screenshot(path=str(capture / f"bench-crowd-{len(ids)}{'-b' if bubbles else ''}-{vw}.png"))
         return out
     finally:
         ctx.close()
@@ -267,12 +301,35 @@ def crowd_checks(C: Checks, G: str, br, work: Path, wall: dt.datetime, errs: lis
             and all(len(r["figs"]) == n and r["more"] is None for n in (3, 9) for r in res[n].values()), summary)
     longs = [f for v in res.values() for r in v.values() for f in r["figs"] if f["clipped"]]
     C.check(G, "긴 닉네임(20자 꼴)은 벤치에서 이름표 폭 72 로 줄임표, 이름표 title 에 전체 이름",
-            bool(longs) and all(f["tagTitle"] == CROWD_NICKS[2] for f in longs), [(f["name"], f["tagTitle"]) for f in longs[:2]])
+            bool(longs) and all(f["tagTitle"] in (CROWD_NICKS[2], HTML_NICKS["draw"]) and f["tagTitle"] == f["name"] for f in longs),
+            [(f["name"], f["tagTitle"]) for f in longs[:2]])
+    # 12-23 검수 하: HTML 글자 닉네임. 이름표·이름표 title 은 글자 그대로, 팻말 title 에 숨긴 이웃 이름 글자 그대로, 요소·스크립트 없음
+    figs12 = [f for r in res[12].values() for f in r["figs"]]
+    drawn_html = [f for f in figs12 if f["name"] == HTML_NICKS["draw"]]
+    C.check(G, "HTML 글자 닉네임: 이름표·title 글자 그대로(자식 요소 0), 넘침 팻말 title 에 「<b>굵게</b>&amp;\"」 글자 그대로, img·b 요소 0, onerror 안 돎",
+            len(drawn_html) == 3 and all(f["tagKids"] == 0 and f["tagTitle"] == HTML_NICKS["draw"] for f in drawn_html)
+            and all(HTML_NICKS["hide"] in ((r["more"] or {}).get("title") or "") and not r["xss"] and r["stray"] == 0 for r in res[12].values()),
+            {vw: (len([f for f in r["figs"] if f["name"] == HTML_NICKS["draw"]]), (r["more"] or {}).get("title", "")[-30:], r["xss"], r["stray"]) for vw, r in res[12].items()})
+    # 자 검사: 이름표를 innerHTML 로 넣는 변이면 위 판정이 「틀림」(요소가 생기거나 onerror 가 돎)
+    js = (REPO / "web" / "plaza.js").read_text(encoding="utf-8")
+    tag_a = 'node("span", `pz-tag ${a.operator ? "op" : ""} ${f.zone === "arch" && S.mode === "now" ? "new" : ""}`, name)'
+    tag_b = 'Object.assign(node("span", `pz-tag ${a.operator ? "op" : ""} ${f.zone === "arch" && S.mode === "now" ? "new" : ""}`), { innerHTML: name })'
+    if js.count(tag_a) == 1:
+        ms, mids, _ = make_crowd(work, "crowd12-html", 12, js.replace(tag_a, tag_b))
+        mr = crowd_measure(br, ms, mids, wall, [], 1440)
+        hit = [f for f in mr["figs"] if f["id"] == sorted(mids)[1]]
+        caught = mr["xss"] or mr["stray"] > 0 or not hit or hit[0]["tagKids"] > 0 or hit[0]["name"] != HTML_NICKS["draw"]
+        C.check(G, "자 검사: 이름표를 innerHTML 로 넣는 변이면 HTML 닉네임 판정이 「틀림」", caught,
+                {"xss": mr["xss"], "stray": mr["stray"], "tag": hit and (hit[0]["name"], hit[0]["tagKids"])})
+    else:
+        C.check(G, "자 검사: 이름표 innerHTML 변이로 바꿀 글자", False, "바꿀 글자 없음")
+    bubble_checks(C, G, br, work, wall, errs, capture)
+    phone_checks(C, G, br, work, wall, errs, capture)
     # 자 검사: 앞 판 벤치 자리(셋 + 고리 +38·+14, 넘침 없음, 이름표 상한 없음)면 12명에서 겹침
     js = (REPO / "web" / "plaza.js").read_text(encoding="utf-8")
     import re
     old = re.sub(r"    bench: \[\[E \+ 1148, 632\].*?\]\],[^\n]*\n", "    bench: [[E + 1110, 668], [E + 1210, 730], [E + 1180, 676]],\n", js, count=1, flags=re.S)
-    old = old.replace('f.crowd = z === "bench" && k > s.length && !f.bubble;', "f.crowd = false;")
+    old = old.replace('f.crowd = !!seat && z === "bench" && !seat.has(f);', "f.crowd = false;")
     old = old.replace('f.el.classList.toggle("onbench", f.zone === "bench");', "")
     if old.count("E + 1110, 668") == 1 and "f.crowd = false;" in old:
         site, ids, _ = make_crowd(work, "crowd-old", 12, old)
@@ -280,6 +337,71 @@ def crowd_checks(C: Checks, G: str, br, work: Path, wall: dt.datetime, errs: lis
         C.check(G, "자 검사: 앞 판 벤치 자리(셋 + 고리, 넘침 없음)면 12명 1440 에서 겹침", len(ob) > 0, f"{len(ob)} {ob[:3]}")
     else:
         C.check(G, "자 검사: 앞 판 벤치 자리로 바꿀 글자", False, "바꿀 글자 없음")
+
+
+BUBBLE_SEATS = (9, 10)   # id 순 열째·열한째(넘치는 자리)가 벤치에서 말풍선
+BUBBLE_MUTANTS = {   # 변이 이름 → (plaza.js 에서 바꿀 글자, 바꾼 글자)
+    "말풍선 이웃도 넘치면 숨김": ("seat = new Set(bench.filter((f) => f.bubble || room-- > 0));", "seat = new Set(bench.slice(0, cap));"),
+    "말풍선 이웃은 고리 자리(앞 판)": ("seat = new Set(bench.filter((f) => f.bubble || room-- > 0));", "seat = new Set(bench.filter((f, i) => f.bubble || i < cap));"),
+}
+
+
+def bubble_bad(r: dict, ids: list[str]) -> list[str]:
+    want = {sorted(ids)[k] for k in BUBBLE_SEATS}
+    drawn = {f["id"] for f in r["figs"]}
+    bad = [f"말풍선 이웃 안 그림 {i}" for i in sorted(want - drawn)]
+    bad += [f"말풍선 없음 {f['id']}" for f in r["figs"] if f["id"] in want and not f["bubble"]]
+    bad += [f"말풍선 이웃이 팻말에 {i}" for i in r["benchCrowd"] if i in want]
+    if len(r["figs"]) != 9 or not r["more"] or r["more"]["text"] != "+3명 더 쉬는 중":
+        bad.append(f"그린 {len(r['figs'])} · 팻말 {r['more'] and r['more']['text']}")
+    return bad + crowd_bad(r)
+
+
+def bubble_checks(C: Checks, G: str, br, work: Path, wall: dt.datetime, errs: list, capture: Path | None) -> None:
+    """12-23 검수 하: 벤치 열 명째 이상 + 벤치 말풍선. 말풍선 이웃은 넘쳐도 그리고(말풍선 수 = 행 수), 격자 칸을 먼저 받아 고리 자리에 서지 않는다"""
+    site, ids, _ = make_crowd(work, "crowd12b", 12, bubbles=BUBBLE_SEATS)
+    res = {vw: crowd_measure(br, site, ids, wall, errs, vw, capture, bubbles=len(BUBBLE_SEATS)) for vw in (1280, 1440, 1920)}
+    C.check(G, "벤치 12명 중 열째·열한째가 벤치에서 말풍선(1280·1440·1920): 둘 다 그리고 말풍선 뜸, 아홉 명 + 「+3명 더 쉬는 중」(말풍선 이웃은 팻말에 없음), 겹침 0",
+            all(not bubble_bad(r, ids) for r in res.values()), {vw: bubble_bad(r, ids)[:3] for vw, r in res.items()})
+    js = (REPO / "web" / "plaza.js").read_text(encoding="utf-8")
+    out = {}
+    for name, (a, b) in BUBBLE_MUTANTS.items():
+        if js.count(a) != 1:
+            out[name] = "바꿀 글자 없음"
+            continue
+        ms, mids, _ = make_crowd(work, "crowd12b-mut", 12, js.replace(a, b), bubbles=BUBBLE_SEATS)
+        out[name] = len(bubble_bad(crowd_measure(br, ms, mids, wall, [], 1440, bubbles=len(BUBBLE_SEATS)), mids))
+    C.check(G, f"자 검사: 변이 사본 {len(BUBBLE_MUTANTS)}개({' · '.join(BUBBLE_MUTANTS)})가 각각 벤치 말풍선 판정에서 「틀림」",
+            all(isinstance(v, int) and v > 0 for v in out.values()), out)
+
+
+PHONE_MUTANT = ("const benchSlots = () => (S.phone ? SLOTS.bench.filter(([x, y]) => x !== BENCH_PHONE_SKIP[0] || y !== BENCH_PHONE_SKIP[1]) : SLOTS.bench);",
+                "const benchSlots = () => SLOTS.bench;")
+
+
+def zoom_bad(r: dict) -> list[str]:
+    ov = lambda a, b: a[0] < b[2] - 0.5 and a[2] > b[0] + 0.5 and a[1] < b[3] - 0.5 and a[3] > b[1] + 0.5
+    return [f"확대 단추↔{f['name']}" for f in r["figs"] for z in r["zbtn"] if ov(f["body"], z) or ov(f["tag"], z)]
+
+
+def phone_checks(C: Checks, G: str, br, work: Path, wall: dt.datetime, errs: list, capture: Path | None) -> None:
+    """12-23 배포 확인: 폰 390 에서 오른쪽 아래 확대 「+」 단추가 벤치 앞줄 오른쪽 둘째 칸 이웃의 몸을 가림 → 폰은 그 칸을 빼고 여덟 칸"""
+    res = {}
+    for n in (2, 8, 12):
+        site, ids, _ = make_crowd(work, f"crowd{n}-phone", n)
+        res[n] = {vw: crowd_measure(br, site, ids, wall, errs, vw, capture) for vw in (390, 430)}
+    summ = {n: {vw: (len(r["figs"]), r["benchCap"], r["more"] and r["more"]["text"], zoom_bad(r)[:2], crowd_bad(r)[:2]) for vw, r in v.items()} for n, v in res.items()}
+    C.check(G, "폰 390·430(벤치 2·8·12명): 확대 단추가 벤치 이웃의 몸·이름표를 안 가림, 겹침 0, 칸 8(12명이면 여덟 + 「+4명 더 쉬는 중」, 8명 이하는 팻말 없음)",
+            all(not zoom_bad(r) and not crowd_bad(r) and r["benchCap"] == 8 and r["zbtn"] for v in res.values() for r in v.values())
+            and all(len(r["figs"]) == 8 and r["more"] and r["more"]["text"] == "+4명 더 쉬는 중" for r in res[12].values())
+            and all(len(r["figs"]) == n and r["more"] is None for n in (2, 8) for r in res[n].values()), summ)
+    js = (REPO / "web" / "plaza.js").read_text(encoding="utf-8")
+    if js.count(PHONE_MUTANT[0]) == 1:
+        ms, mids, _ = make_crowd(work, "crowd2-phone-mut", 2, js.replace(*PHONE_MUTANT))
+        zb = zoom_bad(crowd_measure(br, ms, mids, wall, [], 390))
+        C.check(G, "자 검사: 폰도 아홉 칸(앞 판)이면 390 벤치 두 명에서 확대 단추가 이웃을 가림", len(zb) > 0, zb[:2])
+    else:
+        C.check(G, "자 검사: 폰 칸 변이로 바꿀 글자", False, "바꿀 글자 없음")
 
 
 def run(C: Checks, work: Path, capture: Path | None) -> None:

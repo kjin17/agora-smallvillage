@@ -424,7 +424,7 @@
     zoom.setFit(k);
     document.body.classList.toggle("pz-phone", phone);
     if (S.P) fitDqCard();   // 무대 폭이 바뀌면 질문 카드 폭·줄을 다시 맞춘다(12-23 4차)
-    if (phone !== S.phone) { S.phone = phone; if (S.P) drawElsewhere(); }
+    if (phone !== S.phone) { S.phone = phone; if (S.P) { drawElsewhere(); if (S.mode === "now") stageNow(false); } }   // 벤치 칸 수가 폰·데스크톱에서 다르다(리플레이는 다음 틱에 다시 앉힘)
     const roomy = !phone && roomBelow() >= ROOMY_PX;
     if (roomy !== S.roomy) { S.roomy = roomy; document.body.classList.toggle("pz-roomy", roomy); if (S.P) drawElsewhere(); }
   }
@@ -1138,15 +1138,27 @@
 
   // slots are handed out per zone in a stable order, so a refresh does not reshuffle the square
   const BENCH_MORE = [E + 1300, 484];   // 넘친 벤치 팻말 자리(벤치 이름표와 같은 줄 오른쪽, 뒷줄 머리 위)
+  // 12-23 손질: 폰(390)에선 확대 단추(+, 화면 32px = 세계 약 110px)가 앞줄 오른쪽 둘째 칸(E+1234, 764) 이웃의 몸을 가린다. 폰은 그 칸을 빼고 여덟 칸
+  const BENCH_PHONE_SKIP = [E + 1234, 764];
+  const benchSlots = () => (S.phone ? SLOTS.bench.filter(([x, y]) => x !== BENCH_PHONE_SKIP[0] || y !== BENCH_PHONE_SKIP[1]) : SLOTS.bench);
   function assignSlots(list) {
     const used = {}, more = [];
+    // 벤치가 넘치면(아홉 칸보다 많으면) 말풍선 있는 이웃이 먼저 칸에 앉고, 남은 칸을 말풍선 없는 이웃이 순서대로 채운다. 나머지는 그리지 않는다.
+    // 말풍선 있는 이웃은 말풍선 수 = 원장 행 수 규칙대로 늘 그린다. 12-23 검수 하: 열째 이후 말풍선 이웃이 고리 자리(+38,+14)에 서서 앞줄 이름표와 겹치던 것.
+    // 말풍선이 열 개 넘게 동시에 뜰 때만 고리 자리를 쓴다
+    const bench = list.filter((f) => (f.zone || "fountain") === "bench"), bs = benchSlots(), cap = bs.length;
+    S.benchCap = cap;   // 시험(stats().benchCap): 데스크톱 9, 폰 8
+    let seat = null;
+    if (bench.length > cap) {
+      let room = Math.max(0, cap - bench.filter((f) => f.bubble).length);
+      seat = new Set(bench.filter((f) => f.bubble || room-- > 0));
+    }
     for (const f of list) {
       const z = f.zone || "fountain";
-      const k = used[z] = (used[z] || 0) + 1;
-      const s = SLOTS[z] || SLOTS.fountain;
-      // 벤치가 꽉 차면(말풍선 없는 이웃만) 그리지 않는다. 말풍선이 있으면 말풍선 수 = 원장 행 수 규칙대로 그린다(고리 자리)
-      f.crowd = z === "bench" && k > s.length && !f.bubble;
+      const s = z === "bench" ? bs : SLOTS[z] || SLOTS.fountain;
+      f.crowd = !!seat && z === "bench" && !seat.has(f);
       if (f.crowd) { more.push(f); f.target = s[s.length - 1].slice(); f.home = f.target.slice(); continue; }
+      const k = used[z] = (used[z] || 0) + 1;
       const base = s[(k - 1) % s.length], ring = Math.floor((k - 1) / s.length);
       f.target = [base[0] + ring * 38, base[1] + ring * 14];
       f.home = f.target.slice();
@@ -4563,7 +4575,8 @@
         ({ id: b.closest(".pz-agent").dataset.id, face: b.dataset.face || null, rule: b.dataset.rule || null, src: b.getAttribute("src") })),
       // 12-23 잠자기: 화면에 선 이웃의 구역·벤치 단계(시험 sleep_rest). 그림·흐림·툴팁은 DOM 에서 따로 잰다
       idleStages: [...S.agents.values()].filter((f) => f.shown).map((f) => ({ id: f.id, zone: f.zone, stage: f.rest ? "rest" : f.dim ? "doze" : null, fsm: f.fsm })),
-      benchCrowd: [...(S.benchCrowd || [])],   // 12-23 벤치 붐빔: 아홉 칸이 차서 그리지 않은 이웃(「+N명 더 쉬는 중」)
+      benchCrowd: [...(S.benchCrowd || [])],   // 12-23 벤치 붐빔: 칸이 차서 그리지 않은 이웃(「+N명 더 쉬는 중」)
+      benchCap: S.benchCap || SLOTS.bench.length,   // 12-23: 벤치 칸 수(데스크톱 9, 폰 8, 확대 단추 자리 뺌)
       facesPending: FACE.wait.size, faceTable: S.faces ? S.faces.rev : null,
       // 관전 개선 1단계 (spec 4.3): 전광판 줄, 따라가기 카메라, 답할 차례, 말없이 다녀감 팻말
       ticker: [...document.querySelectorAll("#pzTicker .pz-tki[data-event], #pzTicker .pz-tki[data-scene]")].map((li) => {

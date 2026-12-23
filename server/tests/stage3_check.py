@@ -1337,14 +1337,14 @@ def expect_replay(T: dict, events: list[dict], t: dt.datetime, roster: dict, fir
     return out
 
 
-def face_diff(want: dict, got: list[dict], crowd=(), bench_drawn: int | None = None) -> list[str]:
+def face_diff(want: dict, got: list[dict], crowd=(), bench_drawn: int | None = None, cap: int = 9) -> list[str]:
     # 12-23 벤치 붐빔: 벤치 아홉 칸이 차면 넘는 이웃은 안 그린다(stats().benchCrowd). 그 이웃은 기대가 벤치(dim·rest)여야 하고 화면에 없어야 하며,
-    # 화면 벤치 구역에 그린 이웃(bench_drawn, stats().idleStages 의 zone bench, 말풍선 있는 이웃 포함)이 아홉 이상일 때만 생긴다. 표정 대조는 그린 이웃만
+    # 화면 벤치 구역에 그린 이웃(bench_drawn, stats().idleStages 의 zone bench, 말풍선 있는 이웃 포함)이 칸 수(cap, stats().benchCap: 데스크톱 9 · 폰 8) 이상일 때만 생긴다. 표정 대조는 그린 이웃만
     g = {x["id"]: x for x in got}
     bad = []
     crowd = set(crowd)
-    if crowd and (bench_drawn is None or bench_drawn < 9):
-        bad.append(f"벤치 넘침 {len(crowd)}명인데 그린 벤치 이웃 {bench_drawn}명(9 미만)")
+    if crowd and (bench_drawn is None or bench_drawn < cap):
+        bad.append(f"벤치 넘침 {len(crowd)}명인데 그린 벤치 이웃 {bench_drawn}명({cap} 미만)")
     for a in sorted(crowd):
         if a in g or (want.get(a) or (None,))[0] not in ("dim", "rest"):
             bad.append(f"{a[-4:]}: 벤치 넘침인데 기대 {(want.get(a) or (None,))[0]} · 화면에 {'있음' if a in g else '없음'}")
@@ -1584,9 +1584,9 @@ def face_checks(C: Checks, browser, args, work: Path, data: Path, url: str, at: 
             pg.clock.run_for(100)
             until(pg, "Plaza.stats().facesPending === 0", tries=60)
             pg.clock.run_for(100)
-            st_t = pg.evaluate("(() => { const s = Plaza.stats(); return {faces: s.faces, crowd: s.benchCrowd || [], bench: (s.idleStages || []).filter((x) => x.zone === 'bench' && !(s.benchCrowd || []).includes(x.id)).length}; })()")
+            st_t = pg.evaluate("(() => { const s = Plaza.stats(); return {faces: s.faces, crowd: s.benchCrowd || [], bench: (s.idleStages || []).filter((x) => x.zone === 'bench' && !(s.benchCrowd || []).includes(x.id)).length, cap: s.benchCap || 9}; })()")
             got_t = st_t["faces"]
-            crowd_at[(date, t)] = (st_t["crowd"], st_t["bench"])
+            crowd_at[(date, t)] = (st_t["crowd"], st_t["bench"], st_t["cap"])
             res.append((t, face_diff(expect_replay(T, days[date], t, roster), got_t, *crowd_at[(date, t)]), got_t))
         ctx.close()
         return res
