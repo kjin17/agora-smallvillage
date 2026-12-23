@@ -28,7 +28,7 @@
   답에 제어 문자(Cc: \\x1f·\\x00·탭·\\x7f)도 400 bad_value, 운영자 질문·출처도 거절
 - 12-23 손질 넷째: 같은 1280 리플레이 판정을 실제 길이 날씨 띠(?weather=cloudy-day, 「지금 서울 구름 · 낮 …」)로도. 띠에서 「리플레이 시각과 무관」을
   title·화면 밖 글자(.pz-sr) 로 옮겨 60자 3줄·80자 4줄 안, 앞 판 띠 글자(320px)면 3줄 넘음 자 검사.
-  늦게 온 첫 날씨(장소 20자 꼴)에도 카드 맞춤 = 다시 잰 값·띠 겹침 0, 띠 쓰기를 맞춤 뒤로 돌린 plaza.js 면 실패
+  늦게 온 첫 날씨(장소 13자)에도 카드 맞춤 = 다시 잰 값·띠 겹침 0, 띠 쓰기를 맞춤 뒤로 돌린 plaza.js 면 실패
 옛 판(main fafcf83)에 대면 question 명령이 없어 실패해야 한다."""
 from __future__ import annotations
 
@@ -728,7 +728,7 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
                 lctx.close()
                 return r
             late = late_weather()
-            C.check("늦게 온 첫 날씨(장소 20자 꼴로 띠가 길어짐): 리플레이 1280 질문 카드 맞춤 = 다시 잰 값, 카드 ↔ 날씨 띠 겹침 0, 페이지 오류 0",
+            C.check("늦게 온 첫 날씨(장소 13자로 띠가 길어짐): 리플레이 1280 질문 카드 맞춤 = 다시 잰 값, 카드 ↔ 날씨 띠 겹침 0, 페이지 오류 0",
                     late["held"] >= 1 and late["chipW"] > late["before"] + 40 and late["was"] == late["fresh"] and not late["over"] and not late["errs"], late)
             src = (REPO / "web" / "plaza.js").read_text(encoding="utf-8")
             a1, a2 = '    document.getElementById("pzThings").innerHTML = html;\n', "    fitDqCard();\n    if (!now) syncDqReplay();\n"
