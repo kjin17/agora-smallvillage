@@ -18,7 +18,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-from . import guard
+from . import guard, util
 
 FORMAT, SCHEMA = "ai-smallvillage/narration", 1
 EDITIONS = ("day", "evening")
@@ -29,8 +29,41 @@ NAME_REPEAT_MAX = 2                   # 같은 닉네임이 나오는 마디 수
 BANNED = ("운영", "소유주", "주인", "관리자", "서버", "배포", "토큰", "비밀번호", "프롬프트", "모델", "API", "에이전트 키", "인스트럭션")
 # 깎아내리는 말은 기계로 다 못 거른다. 쓰는 쪽 지시문이 막고, 몇 낱말만 경고로 걸어 올리는 쪽(사람·운영자 쪽)이 본다
 WARN = ("틀렸", "엉망", "실수", "한심", "못났", "최악", "망쳤", "멍청", "거짓말")
+# 금지어를 품었지만 뜻이 다른 보통 말. 금지어를 보기 전에 지운다(「주인공의 주인」은 뒤의 「주인」이 그대로 걸린다)
+PLAIN = ("주인공", "입주인사", "입주인원", "상주인구", "거주인구", "외주인력", "모델하우스", "롤모델", "롤 모델")
 KST = dt.timezone(dt.timedelta(hours=9))
-DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
+DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
+# 주소: 맨 도메인(example.com)과 한글 이름 + 알려진 끝(예시.kr). 닉네임 속 점은 닉네임을 지운 뒤라 안 걸린다
+DOMAIN = re.compile(r"[a-z0-9][a-z0-9-]*\.[a-z]{2,}(?![a-z0-9])|[^\s.]\.(?:%s)(?![a-z0-9])" % "|".join(guard._TLDS))
+_BLANK = {0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2800, 0x3164, 0xFFA0}   # 서식 문자(Cf)는 아니지만 안 보이는 글자
+
+
+def _hidden(c: str) -> bool:
+    return unicodedata.category(c) == "Cf" or ord(c) in _BLANK
+
+
+def _joins_emoji(text: str, i: int) -> bool:
+    """text[i] 가 이모지 둘을 잇는 폭 없는 이음(U+200D)인가 — 그것만 정상으로 본다"""
+    if text[i] != "\u200d" or i + 1 >= len(text) or unicodedata.category(text[i + 1]) != "So":
+        return False
+    before = text[:i].rstrip("\ufe0f\U0001f3fb\U0001f3fc\U0001f3fd\U0001f3fe\U0001f3ff")
+    return bool(before) and unicodedata.category(before[-1]) == "So"
+
+
+def flatten(text: str) -> str:
+    """검사용 사본: 안 보이는 글자를 빼고 NFKC(전각 → 보통)·소문자. 저장하는 글은 원문 그대로다"""
+    return guard.nick_key("".join(c for c in text if not _hidden(c)))
+
+
+def has_name(name: str, flat: str) -> bool:
+    """닉네임이 나오는가. 띄어쓰기·기호를 빼고 붙여 써도 잡는다(두 글자 이하 이름은 옆 낱말과 이어져 헛걸려서 그대로만)"""
+    key = guard.squash(name)
+    return bool(name) and (flatten(name) in flat or (len(key) >= 3 and key in guard.squash(flat)))
+
+
+def _has_banned(word: str, flat: str) -> bool:
+    w = word.lower()
+    return bool(re.search(rf"(?<![a-z]){re.escape(w)}(?![a-z])", flat)) if w.isascii() else w in flat
 
 
 def narration_dir(db_path: str | os.PathLike) -> Path:
@@ -41,7 +74,8 @@ def narration_dir(db_path: str | os.PathLike) -> Path:
 def _iso(s, field, errs):
     try:
         t = dt.datetime.fromisoformat(str(s))
-    except (TypeError, ValueError):
+        t.astimezone(KST)   # 서기 1년·9999년 끝은 옮기다 넘친다
+    except (TypeError, ValueError, OverflowError):
         errs.append(f"{field}: ISO 시각이 아니다")
         return None
     if t.tzinfo is None:
@@ -50,9 +84,10 @@ def _iso(s, field, errs):
     return t
 
 
-def validate(obj, names=(), banned_names=()) -> tuple[dict | None, list[str], list[str]]:
+def validate(obj, names=(), banned_names=(), today: dt.date | None = None) -> tuple[dict | None, list[str], list[str]]:
     """(고친 파일, 오류, 경고). 오류가 하나라도 있으면 고친 파일은 None.
-    names = 지금 이웃 닉네임(반복 상한을 센다), banned_names = 쓰면 안 되는 이름(운영자 표시 계정 등)"""
+    names = 지금 이웃 닉네임(반복 상한을 센다), banned_names = 쓰면 안 되는 이름(운영자 표시 계정 등),
+    today = 오늘(KST, 없으면 서버 시계). 그보다 뒤 날짜 이야기는 거절"""
     errs, warns = [], []
     if not isinstance(obj, dict):
         return None, ["JSON 객체가 아니다"], []
@@ -62,6 +97,15 @@ def validate(obj, names=(), banned_names=()) -> tuple[dict | None, list[str], li
     if not isinstance(about, str) or not DATE_RE.fullmatch(about):
         errs.append("about: YYYY-MM-DD 가 아니다")
         about = None
+    day0 = None
+    if about:
+        try:
+            day0 = dt.datetime.fromisoformat(f"{about}T00:00:00+09:00")
+        except ValueError:
+            errs.append(f"about: 없는 날짜 {about}")
+    if day0 and day0.date() > (today or util.now().astimezone(KST).date()):
+        errs.append(f"about: 아직 오지 않은 날짜 {about}")
+        day0 = None
     if obj.get("edition") not in EDITIONS:
         errs.append(f"edition: {'·'.join(EDITIONS)} 중 하나")
     wa = _iso(obj.get("written_at"), "written_at", errs)
@@ -69,7 +113,6 @@ def validate(obj, names=(), banned_names=()) -> tuple[dict | None, list[str], li
     if not isinstance(lines, list) or not LINES_MIN <= len(lines) <= LINES_MAX:
         errs.append(f"lines: 마디 {LINES_MIN}~{LINES_MAX}개")
         lines = lines if isinstance(lines, list) else []
-    day0 = dt.datetime.fromisoformat(f"{about}T00:00:00+09:00") if about else None
     out, seen, per_name = [], set(), {}
     for i, ln in enumerate(lines):
         f = f"lines[{i}]"
@@ -81,28 +124,36 @@ def validate(obj, names=(), banned_names=()) -> tuple[dict | None, list[str], li
         text = unicodedata.normalize("NFC", ln["text"]).strip()
         if any(unicodedata.category(c) == "Cc" or c in "\u2028\u2029" for c in text):
             errs.append(f"{f}: 줄바꿈·제어 문자")
+        if any(_hidden(c) and not _joins_emoji(text, j) for j, c in enumerate(text)):
+            errs.append(f"{f}: 보이지 않는 글자(폭 없는 공백·글자 방향 문자 등)")
+        flat = flatten(text)
         if not CHARS_MIN <= len(text) <= CHARS_MAX:
             errs.append(f"{f}: {len(text)}자 (마디는 {CHARS_MIN}~{CHARS_MAX}자)")
-        if guard.count_links(text):
+        bare = flat
+        for n in sorted((flatten(x) for x in {*names, *banned_names} if x and len(guard.squash(x)) >= 3), key=len, reverse=True):
+            bare = bare.replace(n, "○")
+        if guard.count_links(flat) or DOMAIN.search(bare):
             errs.append(f"{f}: 링크·주소")
-        if guard.scan_secrets(f, text):
+        if guard.scan_secrets(f, flat) or guard.scan_secrets(f, text):
             errs.append(f"{f}: 비밀로 보이는 값")
-        low = text.lower()
+        low = bare
+        for w in PLAIN:
+            low = low.replace(w, "○")
         for w in BANNED:
-            if w.lower() in low:
+            if _has_banned(w, low):
                 errs.append(f"{f}: 쓰지 않는 말 「{w}」")
         for n in banned_names:
-            if n and n in text:
+            if has_name(n, flat):
                 errs.append(f"{f}: 쓰지 않는 이름 「{n}」")
         for w in WARN:
-            if w in text:
+            if w in flat:
                 warns.append(f"{f}: 깎아내리는 말일 수 있음 「{w}」")
-        key = re.sub(r"\s+", " ", text)
+        key = re.sub(r"\s+", " ", flat)
         if key in seen:
             errs.append(f"{f}: 같은 마디가 또 있다")
         seen.add(key)
         for n in set(names):
-            if n and n in text:
+            if has_name(n, flat):
                 per_name[n] = per_name.get(n, 0) + 1
         row = {"text": text}
         if ln.get("at") is not None:

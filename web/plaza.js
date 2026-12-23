@@ -1239,18 +1239,54 @@
       .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 2)]));
   }
   const weighted = (list, r) => { const tot = list.reduce((s, x) => s + x[1], 0); let a = r * tot; for (const x of list) { a -= x[1]; if (a < 0) return x[0]; } return list[list.length - 1][0]; };
+  // ── 산책 자리 셈(12-24): 몸 가운데 75%·이름표 줄·(지금 화면) 말풍선 상자를 세계 px 로 어림한다. DOM 을 재지 않아 같은 자료면 같은 자리다 ──
+  const STROLL_GAP = 8, STROLL_NEAR = 170, STROLL_Y = [470, 712];   // 상자끼리 두는 틈, 짝 곁이라 할 거리, 설 수 있는 발끝 높이(아래는 설명 띠)
+  const textW = (s, px) => Array.from(String(s || "")).reduce((n, c) => n + (c.charCodeAt(0) < 0x2e80 ? 0.55 : 0.92), 0) * px;
+  const box = (x, w, top, bottom) => ({ left: x - w / 2, right: x + w / 2, top, bottom });
+  /** f 가 발끝 p 에 섰을 때의 상자들. bub = 말풍선·팻말도(리플레이는 2.6초짜리라 안 센다: 세면 뜰 때마다 산책 자리가 바뀐다) */
+  function strollBoxes(f, [x, y], bub) {
+    const a = who(f.id) || {}, op = !!a.operator, owe = S.mode === "now" && !!oweOf(f.id);
+    const sub = op || (S.mode === "now" && f.dim && f.next), low = 20 + (owe ? 20 : 0) + (sub ? 13 : 0), h = heightAt(y), foot = y - low;   // 이름표 19, 답할 차례 20, 아랫줄 13 (12-24 실측)
+    const out = [box(x, h * 0.75, foot - h, foot), box(x, Math.max(textW(a.nickname, 12.5) + 18 + (op ? 34 : 0) + (f.zone === "arch" && S.mode === "now" ? 48 : 0), owe ? 122 : 0, sub ? 106 : 0), foot, y)];
+    if (bub && (f.bubble || f.typeTag)) out.push(box(x, f.typeTag && !f.bubble ? 120 : Math.min(390, 50 + textW(f.bubble.text, 13) + textW(f.bubble.snippet, 13)), foot - h - 42, foot - h));
+    return out;
+  }
+  /** 붙박이: 이름표에 가리지 않고, 소품 뒤에 숨지 않게 */
+  const STROLL_SIGNS = [...Object.values(ZONES), ...Object.values(PLACES)].map((z) => box(z.at[0], textW(z.name, 13) + 60, z.at[1], z.at[1] + 28));
+  const SLOT_SPOTS = Object.entries(SLOTS).filter(([z]) => STROLL_ZONES.has(z)).flatMap(([, s]) => s);
+  const STROLL_SEATS = Object.values(SLOTS).flat().map(([x, y]) => box(x, heightAt(y) * 0.5, y - 20 - heightAt(y), y));   // 구역 자리의 몸: 새로 올 이웃 몫
+  const STROLL_PROPS = [...PROPS.map(([, x, y, w]) => [x, y, w]), ...Object.values(PLACES).map((p) => p.prop.slice(1))];
+  function strollFree(mine, others) {
+    const [body, tag] = mine, y = tag.bottom, x = (body.left + body.right) / 2, d = DISTRICTS[distOf(x)];
+    if (y < STROLL_Y[0] || y > STROLL_Y[1] + 8 || body.left < d.x0 + 20 || body.right > d.x0 + W - 20) return false;
+    if (STROLL_SIGNS.some((s) => mine.some((m) => overlap(m, s)))) return false;
+    if (STROLL_PROPS.some(([px, py, pw]) => y <= py && y > py - 170 && body.left < px + pw / 2 && body.right > px - pw / 2)) return false;
+    return !others.some((o) => o.some((b) => mine.some((m) => overlap(m, b, STROLL_GAP))));
+  }
+  /** 구역으로 갈 때: 자리표 순서대로, 다 찼으면 그 구역 자리 옆으로 벌린 칸 */
+  function strollZoneSpots(zone) {
+    const s = STROLL_PLACES[zone] ? STROLL_PLACES[zone].spots : SLOTS[zone];
+    return [...s, ...[80, 120].flatMap((dx) => s.flatMap(([x, y]) => [[x - dx, y + 10], [x + dx, y + 10]]))];
+  }
+  /** 짝 곁: 제 쪽(side) 가까운 칸부터 둘째·셋째로 벌리고, 그다음 반대쪽(30 멀리 친다). 구역 자리(SLOTS)에는 어중간하게 걸치지 않는다: 짝 가까이 빈 구역 자리면 바로 그 자리에, 아니면 떨어져서 */
+  function strollMateSpots([x, y], side) {
+    const out = SLOT_SPOTS.map((p) => [p, Math.hypot(p[0] - x, p[1] - y)]).filter(([, d]) => d > 40);
+    for (const dx of [56, 72, 88, 104, 120, 136, 152]) for (const dy of [10, 26, -14]) for (const s of [side, -side]) {
+      const p = [x + s * dx, y + dy], h = heightAt(p[1]);
+      if (!STROLL_SEATS.some((b) => overlap(box(p[0], h * 0.75, p[1] - 20 - h, p[1]), b))) out.push([p, Math.hypot(dx, dy)]);
+    }
+    return out.filter(([, d]) => d <= STROLL_NEAR).map(([p, d]) => [p, d + ((p[0] - x) * side >= 0 ? 0 : 30)]).sort((a, b) => a[1] - b[1]).map(([p]) => p);
+  }
   /** assignSlots 뒤에 부른다. list = 그 판의 선 사람(자리 배정 순서 그대로), t = 리플레이 시각 또는 「지금」 시계 */
   function strollPass(list, t, kind) {
     const was = new Map(list.map((f) => [f.id, f.stroll ? f.stroll.key : null]));
     for (const f of list) f.stroll = null;
-    S.strolls = [];
+    S.strolls = []; S.strollWants = [];
     const H = S.motion && !isNight(t) ? strollHaunts(kstDate(t)) : null;
     if (H) {
       const slot = Math.floor(t / STROLL_SLOT[kind]), ties = strollTies(kind === "replay" ? t : NaN);
       const ok = (f) => f.shown && !f.crowd && !f.bubble && !f.typeTag && !f.quiet && !f.dim && !f.rest && f.zone !== "bench" && f.zone !== "arch"
         && f.lastRow > 0 && t - f.lastRow >= STROLL_QUIET_MS;
-      const used = {};
-      for (const f of list) if (!f.crowd) used[f.zone] = (used[f.zone] || 0) + 1;
       const byId = new Map(list.map((f) => [f.id, f])), want = [];
       for (const f of list) {
         if (!ok(f)) continue;
@@ -1261,21 +1297,21 @@
         if (r < STROLL_STAY + STROLL_TIE && mates.length) want.push({ f, mate: weighted(mates, R()) });
         else if (spots.length) want.push({ f, zone: weighted(spots, R()) });
       }
-      // 구역 산책 먼저(그 구역에 이미 선 사람 다음 칸부터), 짝 곁은 짝이 정해진 자리 옆으로. 짝도 짝 곁으로 가는 중이면 둘 다 제자리
+      S.strollWants = want.map((x) => ({ id: x.f.id, zone: x.zone || null, with: x.mate || null }));
+      // 구역 산책 먼저, 그다음 짝 곁(짝이 정해진 자리 옆으로). 짝도 짝 곁으로 가는 중이면 둘 다 제자리.
+      // 한 명씩 차례로: 지금 자리가 정해진 모두(안 움직인 이웃은 제자리, 앞서 정한 이웃은 간 자리)와 안 겹치는 첫 칸. 없으면 제자리 — 산책이 겹침을 새로 만들지 않는다
       const mateGoing = new Set(want.filter((x) => x.mate).map((x) => x.f.id));
-      for (const x of want.filter((w) => w.zone)) {
-        const s = STROLL_PLACES[x.zone] ? STROLL_PLACES[x.zone].spots : SLOTS[x.zone], k = used[x.zone] = (used[x.zone] || 0) + 1;
-        const base = s[(k - 1) % s.length], ring = Math.floor((k - 1) / s.length);
-        x.to = [base[0] + ring * 38, base[1] + ring * 14];
-        x.f.stroll = { kind: "zone", zone: x.zone, key: `z:${x.zone}:${x.to.join()}` };
-      }
-      const zoneTo = new Map(want.filter((w) => w.to).map((w) => [w.f.id, w.to]));
-      for (const x of want.filter((w) => w.mate)) {
-        if (mateGoing.has(x.mate)) continue;
-        const at = zoneTo.get(x.mate) || byId.get(x.mate).target, side = x.f.id < x.mate ? -1 : 1;
-        x.to = [at[0] + side * 52, at[1] + 10];
-        x.f.stroll = { kind: "mate", with: x.mate, key: `m:${x.mate}:${x.to.join()}` };
-      }
+      const at = new Map(list.filter((f) => f.shown && !f.crowd).map((f) => [f.id, f.target])), bub = kind === "now";
+      const boxes = new Map([...at].map(([id, p]) => [id, strollBoxes(byId.get(id), p, bub)]));
+      const settle = (x, spots, key) => {
+        const others = [...boxes].filter(([id]) => id !== x.f.id).map(([, b]) => b);
+        x.to = spots.find((p) => strollFree(strollBoxes(x.f, p, false), others)) || null;
+        if (!x.to) return;
+        at.set(x.f.id, x.to); boxes.set(x.f.id, strollBoxes(x.f, x.to, false));
+        x.f.stroll = { ...key, key: `${key.zone ? `z:${key.zone}` : `m:${key.with}`}:${x.to.join()}` };
+      };
+      for (const x of want.filter((w) => w.zone)) settle(x, strollZoneSpots(x.zone), { kind: "zone", zone: x.zone });
+      for (const x of want.filter((w) => w.mate && !mateGoing.has(w.mate))) settle(x, strollMateSpots(at.get(x.mate), x.f.id < x.mate ? -1 : 1), { kind: "mate", with: x.mate });
       for (const x of want) if (x.f.stroll) {
         x.f.target = x.to.slice(); x.f.home = x.to.slice();
         S.strolls.push({ id: x.f.id, kind: x.f.stroll.kind, zone: x.f.stroll.zone || null, with: x.f.stroll.with || null, to: x.to.slice(), slot });
@@ -4724,7 +4760,8 @@
   const overlap = (a, b, g = 0) => a.left < b.right + g && b.left < a.right + g && a.top < b.bottom + g && b.top < a.bottom + g;
   const shiftBox = (r, dx, dy) => ({ left: r.left + dx, right: r.right + dx, top: r.top + dy, bottom: r.bottom + dy });
   const slim = (r) => ({ left: r.left + r.width * 0.15, right: r.right - r.width * 0.15, top: r.top, bottom: r.bottom });
-  const narrK = () => document.getElementById("pzStage").getBoundingClientRect().width / WORLD_W;
+  /** 화면 px / 세계 px. 무대 요소의 폭은 세계 폭(동네 셋)이 아니라 CSS 폭(2752)이라 그것으로 나눈다(12-24 까지 WORLD_W 로 나눠 3분의 2로 셈했다) */
+  const narrK = () => { const st = document.getElementById("pzStage"); return st.getBoundingClientRect().width / st.offsetWidth; };
   /** {near: 이웃 상자, fixed: 붙박이 상자}. 이웃은 지금 그려진 자리가 아니라 **정해진 자리**(target)로 센다: 걷는 이웃은 갈 곳에 있는 셈 치고,
       서성이는 구역(PACERS)은 서성이는 폭만큼 넓힌다. 몸짓·서성임에 흔들리지 않아 같은 자료·같은 시각이면 같은 답이 나온다 */
   function narrBoxes() {
@@ -4903,6 +4940,18 @@
     sizeBody(body, h); body.dataset.h = String(h);
     NR.el.style.setProperty("--pz-nh", `${h}px`);   // 옆 말풍선 자리(몸 높이·폭 기준)
   }
+  /** 띠 높이를 그 이야기에서 가장 긴 마디에 맞춰 둔다: 마디가 바뀔 때마다 아래 내용이 오르내리지 않게. 이야기나 폭이 바뀔 때만 다시 잰다 */
+  function narrStripFit(strip) {
+    const w = strip.parentElement.clientWidth, s = strip.querySelector(".pz-nst");
+    if (!s || !w || (NR.fit && NR.fit.cur === NR.cur && NR.fit.w === w)) return;
+    const was = s.textContent, hid = strip.hidden;
+    strip.hidden = false; strip.style.minHeight = "";
+    let h = 0;
+    for (const ln of NR.cur.lines) { s.textContent = ln.text; h = Math.max(h, strip.getBoundingClientRect().height); }
+    s.textContent = was; strip.hidden = hid;
+    strip.style.minHeight = `${Math.ceil(h)}px`;
+    NR.fit = { cur: NR.cur, w };
+  }
   function narrPaint(el, strip, st, p) {
     const text = NR.cur.lines[st.line].text, talk = !st.walking && !!st.side;
     el.dataset.line = String(st.line);
@@ -4929,6 +4978,7 @@
       if (s && s.textContent !== text) s.textContent = text;
       const nd = strip.querySelector(".pz-nday");
       if (nd && nd.textContent !== `${day} 이야기`) nd.textContent = `${day} 이야기`;
+      narrStripFit(strip);
     }
   }
 
@@ -4999,8 +5049,10 @@
       benchCrowd: [...(S.benchCrowd || [])],   // 12-23 벤치 붐빔: 칸이 차서 그리지 않은 이웃(「+N명 더 쉬는 중」)
       benchCap: S.benchCap || SLOTS.bench.length,   // 12-23: 벤치 칸 수(데스크톱 9, 폰 8, 확대 단추 자리 뺌)
       strolls: (S.strolls || []).map((x) => ({ ...x, to: x.to.slice() })),   // 12-23 산책: 이번 칸에 자리를 옮긴 이웃과 그 까닭
+      strollWants: (S.strollWants || []).map((x) => ({ ...x })),   // 12-24: 고른 것 전부(칸이 없어 제자리에 남은 것까지). 고르는 규칙 시험이 읽는다
       narrator: S.narr ? { ...S.narr, pos: S.narr.pos ? S.narr.pos.slice() : null } : null,   // 12-23 이야기꾼(관람자 전용): 지금 마디·자리·칸
       narrSpots: NARR_SPOTS,
+      stands: [...S.agents.values()].filter((f) => f.shown && f.target).map((f) => ({ id: f.id, at: f.target.slice(), zone: f.zone, crowd: !!f.crowd, bubble: !!f.bubble, stroll: f.stroll ? f.stroll.kind : null })),   // 12-24: 정해진 자리(걷는 중이면 갈 곳). 겹침 시험이 잰다
       strollReady: (S.mode === "replay" ? (S.rp.date ? ST.haunts.has(kstDate(S.rp.t)) : false) : ST.haunts.has(kstDate(Date.now()))),
       facesPending: FACE.wait.size, faceTable: S.faces ? S.faces.rev : null,
       // 관전 개선 1단계 (spec 4.3): 전광판 줄, 따라가기 카메라, 답할 차례, 말없이 다녀감 팻말

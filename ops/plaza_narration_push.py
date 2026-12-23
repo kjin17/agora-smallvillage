@@ -3,9 +3,11 @@
 
 쓰는 쪽(광장 담당 에이전트 크론, 하루 07:40·21:50)이 이야기 한 장을 설정 narration_outbox 폴더에 <날짜>.json 으로 두면,
 이 잡이 아직 안 올린 것을 ssh 로 서버 관리 명령 `plaza-admin narration --file -` 에 넘긴다(표준 입력, 파일을 VM 에 남기지 않음).
-서버 검사(마디 5~10, 8~70자, 링크·비밀·운영 낱말·운영자 표시 이름·같은 닉네임 3마디 이상 금지)에 걸리거나 ssh 가 실패하면
-그 장은 **다시 시도하지 않고 건너뛴다**: state_dir/plaza_narration/pushed.jsonl 에 한 줄(결과·까닭), 출력에도 한 줄.
-같은 파일을 고쳐 다시 두면(내용 sha256 이 바뀌면) 새 장으로 보고 한 번 더 올린다.
+  - 서버가 **내용을 거절**(마디 5~10, 8~70자, 링크·비밀·운영 낱말·운영자 표시 이름·같은 닉네임 3마디 이상 금지)하면
+    그 장은 다시 시도하지 않는다. 같은 파일을 고쳐 다시 두면(내용 sha256 이 바뀌면) 새 장으로 보고 한 번 더 올린다.
+  - **서버까지 못 갔으면**(접속 실패·시간 초과·검사 결과가 안 옴) 「이미 한 것」으로 치지 않고 다음 회차에 다시 올린다(기록 줄에 retry: true).
+둘 다 state_dir/plaza_narration/pushed.jsonl 과 출력에 한 줄(결과·까닭)을 남기고, 이번 회차에 하나라도 실패했으면 종료 코드 1 이다.
+까닭 글에서 서버 주소·키 경로·이 기기의 경로는 가린다.
 
     python3 ops/plaza_narration_push.py            # 잡이 부르는 모양
     python3 ops/plaza_narration_push.py --dry      # 서버 검사만(--dry-run), 기록 안 함
@@ -19,6 +21,7 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -30,21 +33,43 @@ ADMIN = "docker exec -i plaza_web python -m server.plaza.admin --db /data/plaza.
 REPO = Path(__file__).resolve().parents[1]
 
 
+class Unreached(Exception):
+    """서버 검사까지 못 갔다(다음 회차에 다시). 글은 이미 가린 것"""
+
+
+def redact(text: str, *secrets: str) -> str:
+    """기록에 남길 글에서 접속 정보를 뺀다: 받은 값 그대로와 그 조각(user@host 의 host), IP, 파일 경로"""
+    parts = {p for s in secrets if s for p in (s, s.split("@")[-1])}
+    for p in sorted(parts, key=len, reverse=True):
+        text = text.replace(p, "<가림>")
+    text = re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:[0-9a-fA-F]{0,4}:){3,7}[0-9a-fA-F]{0,4}", "<주소>", text)
+    text = re.sub(r"[\w.+-]+@[\w.-]+", "<주소>", text)
+    return re.sub(r"(?<![\w<])~?/(?:[^\s'\":,)\]/]+/)*[^\s'\":,)\]]+", "<경로>", text)
+
+
 def run_admin(body: bytes, dry: bool, local_db: str | None) -> dict:
-    if local_db:
-        cmd = [sys.executable, "-m", "server.plaza.admin", "--db", local_db, "narration", "--file", "-"] + (["--dry-run"] if dry else [])
-        p = subprocess.run(cmd, input=body, capture_output=True, timeout=60, cwd=str(REPO))
-    else:
-        host, key = vm()
-        p = subprocess.run(["ssh", "-i", key, "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=20", "-o", "BatchMode=yes",
-                            host, ADMIN + (" --dry-run" if dry else "")], input=body, capture_output=True, timeout=90)
+    """서버 검사 결과 {ok, lines, errors, warnings}. 거기까지 못 가면 Unreached"""
+    host = key = ""
+    limit = 60 if local_db else 90
+    try:
+        if local_db:
+            cmd = [sys.executable, "-m", "server.plaza.admin", "--db", local_db, "narration", "--file", "-"] + (["--dry-run"] if dry else [])
+        else:
+            host, key = vm()
+            cmd = ["ssh", "-i", key, "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=20", "-o", "BatchMode=yes",
+                   host, ADMIN + (" --dry-run" if dry else "")]
+        p = subprocess.run(cmd, input=body, capture_output=True, timeout=limit, cwd=str(REPO) if local_db else None)
+    except subprocess.TimeoutExpired:   # 이 예외의 글에는 명령 전체(주소·키 경로)가 들어 있다
+        raise Unreached(f"시간 초과 {limit}초")
+    except Exception as e:
+        raise Unreached(f"{type(e).__name__}: {redact(str(e), host, key)[:160]}")
     out = p.stdout.decode("utf-8", "replace").strip().splitlines()
     try:
-        res = json.loads(out[-1]) if out else {}
+        res = json.loads(out[-1]) if out else None
     except ValueError:
-        res = {}
-    if not res:
-        res = {"ok": False, "errors": [f"응답 없음 rc={p.returncode}: {p.stderr.decode('utf-8', 'replace').strip()[:200]}"]}
+        res = None
+    if not isinstance(res, dict) or "ok" not in res:
+        raise Unreached(f"응답 없음 rc={p.returncode}: {redact(p.stderr.decode('utf-8', 'replace').strip(), host, key)[-200:]}")
     return res
 
 
@@ -63,33 +88,40 @@ def main(argv=None) -> int:
     if book.exists():
         for ln in book.read_text(encoding="utf-8").splitlines():
             try:
-                done.add(json.loads(ln)["sha256"])
-            except (ValueError, KeyError):
+                r = json.loads(ln)
+                if not r.get("retry"):
+                    done.add(r["sha256"])
+            except (ValueError, KeyError, AttributeError):
                 pass
     files = sorted(outbox.glob("*.json")) if outbox.is_dir() else []
-    pushed = skipped = 0
+    pushed = refused = missed = 0
     for f in files:
         body = f.read_bytes()
         h = hashlib.sha256(body).hexdigest()
         if h in done:
             continue
+        retry = False
         try:
             res = run_admin(body, a.dry, a.local)
-        except Exception as e:   # ssh 시간 초과 등: 건너뛰고 한 줄
-            res = {"ok": False, "errors": [f"올리기 실패: {type(e).__name__}: {str(e)[:160]}"]}
+        except Unreached as e:
+            retry, res = True, {"ok": False, "errors": [f"서버까지 못 감: {e}"]}
         row = {"at": dt.datetime.now(KST).isoformat(timespec="seconds"), "file": f.name, "sha256": h,
                "ok": bool(res.get("ok")), "lines": res.get("lines"), "errors": res.get("errors") or [], "warnings": res.get("warnings") or []}
         if res.get("ok"):
             pushed += 1
             log(f"이야기 {f.stem} 올림({row['lines']}마디)" + (f" · 경고 {len(row['warnings'])}" if row["warnings"] else "") + (" [dry]" if a.dry else ""))
+        elif retry:
+            row["retry"] = True
+            missed += 1
+            log(f"🔴 이야기 {f.stem} 못 올림(다음 회차에 다시): {'; '.join(row['errors'])[:300]}")
         else:
-            skipped += 1
-            log(f"이야기 {f.stem} 건너뜀: {'; '.join(row['errors'])[:300]}")
+            refused += 1
+            log(f"🔴 이야기 {f.stem} 거절됨(고쳐 두기 전엔 다시 안 올림): {'; '.join(row['errors'])[:300]}")
         if not a.dry:
             with book.open("a", encoding="utf-8") as fp:
                 fp.write(json.dumps(row, ensure_ascii=False) + "\n")
-    log(f"이야기 올리기 끝: 올림 {pushed} · 건너뜀 {skipped} · 이미 올린 것 {len(files) - pushed - skipped}")
-    return 0
+    log(f"이야기 올리기 끝: 올림 {pushed} · 거절 {refused} · 못 올림 {missed} · 이미 본 것 {len(files) - pushed - refused - missed}")
+    return 1 if refused or missed else 0
 
 
 if __name__ == "__main__":
