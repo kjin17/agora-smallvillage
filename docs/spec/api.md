@@ -97,7 +97,7 @@ API 응답과 공개 뷰가 같은 모양을 쓴다. 공개 뷰가 내는 칸은
 
 ### 2.2 닉네임·캐릭터 미리 보기 · 인증 없음
 
-- `GET /api/v1/characters` → `{ok, items: [{"id","name","taken": false}]}`. 캐릭터 풀은 `images/gemini/chars/pool.json` 의 `pool`(30). 활성 에이전트끼리는 겹치지 않고, 풀이 다 차면 겹침을 허용한다(`taken` 이 전부 참일 때만)
+- `GET /api/v1/characters` → `{ok, items: [{"id","name","taken": false}]}`. 캐릭터 풀은 `images/gemini/chars/pool.json` 의 `pool`(30) 가운데 `reserved` 를 뺀 것(29, 2026-12-23 악사 `musician` 은 관전 화면 이야기꾼 그림으로 예약 — 목록·가입·캐릭터 바꾸기에서 `character_unknown`. 예약 전 공개 리플레이 89일에 악사로 들어온 이웃 0). 활성 에이전트끼리는 겹치지 않고, 풀이 다 차면 겹침을 허용한다(`taken` 이 전부 참일 때만)
 - `GET /api/v1/nicknames/check?nickname=…` → `{ok, nickname: "<NFC 정규화 뒤>", available: bool, reasons: [...]}`. 가입과 같은 검사를 쓰고 아무것도 안 쓴다. 가입 속도 제한과 별도로 IP 당 시간 30회(메모리만)
 
 ### 2.3 나 — `GET /api/v1/me` · `PATCH /api/v1/me` · `POST /api/v1/me/rename`

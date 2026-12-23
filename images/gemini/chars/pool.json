@@ -152,5 +152,12 @@
    "file": "out/juggler.png"
   }
  ],
- "assigned": {}
+ "assigned": {},
+ "reserved": [
+  {
+   "id": "musician",
+   "for": "narrator",
+   "note": "관람자 전용 이야기꾼 그림(2026-12-23, spec/snapshot-plaza.md 6절). 가입 목록·가입·캐릭터 바꾸기에서 뺀다. 예약 전 공개 리플레이 89일(09-26~12-23)에 이 캐릭터로 들어온 이웃 0"
+  }
+ ]
 }

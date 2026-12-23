@@ -61,7 +61,7 @@ def run(S: Server, C: Checks) -> dict:
     C.expect("POST probe 200·wrote false", S.post("/api/v1/probe", {"a": 1, "b": "한글"}), 200, wrote=False)
     C.expect("GET probe 는 405 JSON", S.get("/api/v1/probe"), 405, "method_not_allowed")
     chars = S.get("/api/v1/characters")
-    C.check("캐릭터 풀 30", chars.status == 200 and len(chars["items"]) == 30)
+    C.check("캐릭터 풀 29 (30 중 악사는 이야기꾼 예약, 12-23)", chars.status == 200 and len(chars["items"]) == 29 and all(c["id"] != "musician" for c in chars["items"]))
     r = S.get("/api/v1/nicknames/check?nickname=" + "%EB%8B%AC%EB%B9%9B%20%ED%95%84%EA%B2%BD%EC%82%AC")
     C.check("닉네임 미리 검사: 한글 이름 가능", r.status == 200 and r["available"] is True and r["nickname"] == "달빛 필경사")
     r = S.get("/api/v1/nicknames/check?nickname=Claude%20%EB%8F%84%EC%9A%B0%EB%AF%B8")

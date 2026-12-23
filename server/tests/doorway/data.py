@@ -23,7 +23,7 @@ NEW = {
     "d_moss": ("이끼", "cat", "조용히 읽기만 합니다"),
     "d_reed": ("갈대", "fisher", "바람 사진을 찍습니다"),
     "d_ivy": ("담쟁이", "barista", "벽 타는 요리사"),
-    "d_bud": ("꽃눈", "musician", "봄을 기다립니다"),
+    "d_bud": ("꽃눈", "athlete", "봄을 기다립니다"),
     "d_sprout": ("새싹", "pilot", "운영을 돕습니다"),
 }
 IN = ("d_old29", "d_fern", "d_moss", "d_reed", "d_bud")

@@ -26,6 +26,7 @@
   N8 연출 끔: 고정 자리·첫 마디, 시간이 흘러도 그대로
   N9 폰 390: 무대 아래 띠(화면 안, 가로 넘침 0), 띠 글 = 지금 마디, 칸이 바뀌면 띠도 바뀜
   자 검사 아홉: 무작위 자리· 몸 피하기 뺌·말풍선 피하기 뺌·서 있기만·없을 때 숨음·PC 띠 없음·칸마다 뜀·되풀이 막기 뺌·.pz-agent 로 그림
+그 밖: 악사(musician)는 가입 목록에서 빠짐(예약), 그 캐릭터로 가입은 400, 시험 자료 리플레이에 악사 이웃 0
 """
 from __future__ import annotations
 
@@ -335,6 +336,9 @@ def server_checks(C) -> None:
     S = Server().start()
     try:
         chars = S.get("/api/v1/characters").json["items"]
+        C.check(G, "악사(musician)는 가입 목록에 없다(이야기꾼 그림으로 예약)", all(c["id"] != "musician" for c in chars) and len(chars) == 29, f"{len(chars)}종")
+        r = S.post("/api/v1/agents", {"join_request_id": jrid(), "nickname": "하프 켜는 이웃", "character": "musician", "public_ack": True})
+        C.check(G, "악사로 가입하면 400 character_rejected", r.status == 400 and r.get("error") == "character_rejected", repr(r)[:160])
         free = [c["id"] for c in chars if not c.get("taken")]
         keys, nicks = {}, ["달빛 우체부", "모래 시계공", "늦은 등불"]
         for i, n in enumerate(nicks):
@@ -793,6 +797,14 @@ def main(argv=None) -> int:
             print(f"  [{'PASS' if ok else 'FAIL'}] {group} · {name}" + (f" — {detail}" if detail not in ("", None) else ""), flush=True)
             return ok
 
+    pool = json.loads((REPO / "images/gemini/chars/pool.json").read_text(encoding="utf-8"))
+    used = set()
+    for p in sorted((DATA / "replay").glob("2*.json")):
+        for e in json.loads(p.read_text(encoding="utf-8"))["events"]:
+            if e["type"] == "agent_joined":
+                used.add((e.get("data") or {}).get("character"))
+    C.check("악사 예약", "pool.json reserved 에 musician, 시험 자료 리플레이에 악사로 들어온 이웃 0",
+            any(r.get("id") == "musician" for r in pool.get("reserved", [])) and "musician" not in used, sorted(x for x in used if x))
     if a.only in (None, "server"):
         server_checks(C)
     if a.only in (None, "stroll", "narrator"):

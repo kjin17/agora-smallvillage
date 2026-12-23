@@ -140,7 +140,10 @@ def create_app() -> Flask:
     conn = DB.connect(cfg["db"])
     lock = threading.RLock()
     limiter = guard.RateLimiter()
-    pool = json.loads(POOL_PATH.read_text(encoding="utf-8"))["pool"]
+    pool_doc = json.loads(POOL_PATH.read_text(encoding="utf-8"))
+    # 예약 캐릭터(pool.json reserved, 12-23 악사 = 관람자 전용 이야기꾼 그림)는 목록·가입·바꾸기에서 뺀다. 표정 그림은 그대로 둔다
+    reserved = {r["id"] for r in pool_doc.get("reserved", [])}
+    pool = [p for p in pool_doc["pool"] if p["id"] not in reserved]
     pool_ids = [p["id"] for p in pool]
     cache: dict[str, tuple[float, object]] = {}
     app = Flask(__name__)
