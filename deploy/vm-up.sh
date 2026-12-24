@@ -1,8 +1,8 @@
 #!/bin/sh
 # 서버에서 돈다: deploy/deploy.sh 가 릴리스를 ~/plaza/releases/<rev> 에 풀고 이걸 부른다.
 #   [PLAZA_EDGE_NET=<프록시 네트워크>] sh ~/plaza/releases/<rev>/deploy/vm-up.sh <rev>
-# 하는 일: 이름 겹침 검사 → 비밀·설정 폴더(처음 한 번) → 이미지 빌드 → compose up → 건강 확인 → DEPLOYED 한 줄.
-# ~/plaza 밖의 컨테이너·볼륨·네트워크는 읽지도 쓰지도 않는다(입구 프록시 네트워크에 plaza_web 을 끼우는 것만 빼고).
+# 하는 일: 이름 겹침 검사 → 비밀·설정 폴더(처음 한 번) → 이미지 빌드 → compose up → 건강 확인 → DEPLOYED 한 줄 → 옛 판 정리(prune-old.sh).
+# ~/plaza 밖의 컨테이너·볼륨·네트워크는 읽지도 쓰지도 않는다(입구 프록시 네트워크에 plaza_web 을 끼우는 것과 도커 빌드 캐시를 줄이는 것만 빼고).
 set -eu
 REV=${1:?판번호}
 P=$HOME/plaza
@@ -77,3 +77,6 @@ done
 curl -fsS -m 5 "http://127.0.0.1:$PORT/join?format=json" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("join 판", d["version"], "base_url", d["base_url"])'
 echo "$(date '+%Y-%m-%dT%H:%M:%S%z') $REV $(docker inspect -f '{{.Image}}' plaza_web | cut -c8-19)" >> DEPLOYED
 echo "올림: plaza-web:$REV"
+
+# ── 옛 판 정리: 새 판은 이미 떠 있으니 실패해도 배포는 성공으로 끝낸다 ──
+sh "$R/deploy/prune-old.sh" || echo "알림: 옛 판 정리를 다 못 함 (배포는 됨). df -h 로 디스크를 볼 것"

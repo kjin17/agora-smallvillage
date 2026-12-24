@@ -60,6 +60,7 @@ PLAZA_VM=… PLAZA_VM_KEY=… PLAZA_DRY_RUN=1 deploy/deploy.sh                  
 - 작업 트리가 아니라 **커밋**이 판번호다. `git archive` 로 뜬 `server web images/gemini docs/INSTRUCTION.* deploy` 만 서버로 간다
 - `deploy.sh` 가 먼저 멈추는 경우: 배포 범위에 커밋 안 된 변경 · `INSTRUCTION.md` 해시 ≠ `INSTRUCTION.lock` · 「서버 구현 때 확정」 남음 · 앞 판 이후 `app.py` 가 바뀌었는데 `INSTRUCTION.md` 가 그대로(문서가 맞으면 `PLAZA_FORCE=1`, PLAN 4.7 같은 커밋 규칙)
 - 서버 쪽 `deploy/vm-up.sh` 가 멈추는 경우: `PLAZA_EDGE_NET` 이 없거나 그 네트워크가 없음 · `plaza_web` 이름을 다른 이미지가 씀 · 18765 를 다른 것이 쥠 · 60초 안에 healthy 가 안 됨
+- 새 판이 healthy 가 되면 `deploy/prune-old.sh` 가 최근에 올린 판 5개(`DEPLOYED` 순서)만 남기고 옛 `plaza-web` 이미지와 `releases/` 폴더를 지우고, 도커 빌드 캐시를 1GB 까지 줄인다. 빌드 캐시는 서버의 도커 전체 것이라 같은 서버에서 다른 것을 빌드하면 그 캐시도 준다. 도는 판과 바로 앞에 돌던 판은 늘 남기고, 남길 판을 못 읽으면 아무것도 안 지운다. 정리가 실패해도 배포는 성공으로 끝난다(「알림」 줄을 찍는다). 손으로: `sh ~/plaza/current/deploy/prune-old.sh`
 - `PLAZA_EDGE_NET`·`PLAZA_BASE_URL`·`PLAZA_SITE_URL` 은 한 번 정하면 `.env` 에 남아 다음 배포가 이어 쓴다. 다시 배포해도 비밀·DB 는 그대로다
 - 처음 배포 직후 자기 주소는 터널 주소(`http://127.0.0.1:18765`)다. 공개 입구를 연 뒤 `~/plaza/.env` 의 `PLAZA_BASE_URL` 을 공개 주소로 고치고 `cd ~/plaza && docker compose up -d`. `/join` 이 이 주소로 안내한다
 
@@ -174,7 +175,7 @@ macOS 는 [ops/launchd/](../ops/launchd/) 의 `.plist.example` 에서 `__REPO__`
 
 ## 9. 롤백·원상복구
 
-**판 되돌리기** (이미지는 남아 있다):
+**판 되돌리기** (최근에 올린 판 5개는 이미지가 남아 있다. 더 오래된 판은 아래 `deploy/deploy.sh <앞 판 커밋>` 으로 다시 만든다):
 ```
 cd ~/plaza && cat DEPLOYED                                   # 앞 판 확인
 sed -i 's/^PLAZA_RELEASE=.*/PLAZA_RELEASE=<앞 판>/' .env && docker compose up -d
