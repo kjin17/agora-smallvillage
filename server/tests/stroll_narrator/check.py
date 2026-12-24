@@ -1,6 +1,6 @@
 """산책(화면 속 움직임)과 관람자 전용 이야기꾼 (2026-12-23, docs/design/motion-and-map.md 2.5 · docs/spec/snapshot-plaza.md 6절).
 
-  python3 -m server.tests.stroll_narrator.check [--work <폴더>] [--capture <폴더>] [--only stroll|day|crowd|narrator|server|push] [--real <공개 자료 폴더>]
+  python3 -m server.tests.stroll_narrator.check [--work <폴더>] [--capture <폴더>] [--only stroll|day|crowd|narrator|poses|server|push] [--real <공개 자료 폴더>]
 
 산책: stage3 시험 자료(docs/stage3/data) 정적 사본, 가짜 시계 아래 연출 켬.
   S1 같은 자료·같은 시각 두 번 = 같은 산책(이웃·까닭·자리), 비어 있지 않음
@@ -36,6 +36,9 @@
   자 검사 아홉: 무작위 자리· 몸 피하기 뺌·말풍선 피하기 뺌·서 있기만·없을 때 숨음·PC 띠 없음·칸마다 뜀·되풀이 막기 뺌·.pz-agent 로 그림
   N10 마디에 든 HTML 은 글자로만 보인다(요소 0·onerror 안 돎). innerHTML 로 넣은 사본 둘(말풍선·띠)은 잡힌다
   N11 띠 높이가 마디가 바뀌어도 그대로(폰·PC, 마디 길이 8~70자). 자 검사: 높이 고정을 뺀 사본은 폰에서 틀림
+  N12 동작 그림 여섯(narrator 와 poses 에서): 걷기 = 걷기 그림, 말하기 = 다섯 중 하나(말풍선·띠), 이어진 마디 되풀이 0, 같은 시각이면 같은 그림,
+     다섯이 고르게 다 나옴, 몸 키·발끝 ±1px(PC·폰·뒤집힘), 빈 그림·404 0·?v=, 음표가 말풍선·이웃 이름표를 안 덮음, 연출 끔 한 장, 걸음 순서 = 그림 한 장일 때.
+     정답은 docs/spec/snapshot-plaza.md 6절 표와 그림 파일의 점에서 따로 읽는다. 자 검사: 깨뜨린 사본 아홉
 올리기 잡(ops/plaza_narration_push.py): 접속 실패·시간 초과는 다음 회차에 다시·종료 코드 1, 내용 거절은 한 번만·종료 코드 1, 기록과 출력에 주소·키 경로 0
 그 밖: 악사(musician)는 가입 목록에서 빠짐(예약), 그 캐릭터로 가입은 400, 시험 자료 리플레이에 악사 이웃 0
 """
@@ -87,7 +90,8 @@ def narr_file(about: str, lines: list, edition="day", written="2026-09-26T23:00:
     return {"format": "ai-smallvillage/narration", "schema": 1, "about": about, "edition": edition, "written_at": written, "lines": out}
 
 
-def make_site(work: Path, name: str, js_sub=(), narr: dict | None = None, snap_fn=None) -> Path:
+def make_site(work: Path, name: str, js_sub=(), narr: dict | None = None, snap_fn=None, pics=None, rev: str | None = None) -> Path:
+    """pics = 이야기꾼 동작 그림을 바꿔 끼울 함수(복사한 폴더를 받는다), rev = index.html 의 ?v=dev 를 서버처럼 이 판번호로"""
     site = work / name
     if site.exists():
         shutil.rmtree(site)
@@ -101,7 +105,18 @@ def make_site(work: Path, name: str, js_sub=(), narr: dict | None = None, snap_f
             raise RuntimeError(f"변이 글자를 못 찾음: {a[:60]}")
         js = js.replace(a, b)
     (site / "web" / "plaza.js").write_text(js, encoding="utf-8")
-    (site / "img").symlink_to(REPO / "images" / "gemini")
+    if pics:
+        (site / "img").mkdir()
+        for x in (REPO / "images" / "gemini").iterdir():
+            if x.name != "narrator":
+                (site / "img" / x.name).symlink_to(x)
+        shutil.copytree(REPO / "images" / "gemini" / "narrator", site / "img" / "narrator")
+        pics(site / "img" / "narrator")
+    else:
+        (site / "img").symlink_to(REPO / "images" / "gemini")
+    if rev:
+        p = site / "index.html"
+        p.write_text(p.read_text(encoding="utf-8").replace("?v=dev", f"?v={rev}"), encoding="utf-8")
     shutil.copytree(DATA, site / "public")
     if snap_fn:
         p = site / "public" / "snapshot.json"
@@ -152,7 +167,7 @@ def quiet_snapshot(snap: dict):
 
 
 class Page:
-    def __init__(self, browser, url, wall, vw=1440, vh=900, motion=True, phone=False, reqs=None):
+    def __init__(self, browser, url, wall, vw=1440, vh=900, motion=True, phone=False, reqs=None, resps=None):
         kw = dict(viewport={"width": vw, "height": vh}, device_scale_factor=2 if phone else 1, timezone_id="Asia/Seoul",
                   reduced_motion="no-preference" if motion else "reduce")
         if phone:
@@ -163,6 +178,8 @@ class Page:
         self.pg.on("pageerror", lambda e: self.errs.append(str(e)))
         if reqs is not None:
             self.pg.on("request", lambda r: reqs.append(r.url))
+        if resps is not None:
+            self.pg.on("response", lambda r: resps.append((r.url, r.status)))
         self.pg.clock.install(time=wall)
         self.pg.goto(url)
         self.pg.wait_for_load_state("load")
@@ -709,7 +726,7 @@ def leaks(resps: dict, lines: list[str]) -> list[str]:
     """에이전트 경로 응답 안에 마디(앞 12자)·「이야기꾼」·narration 이 있으면 그 경로"""
     out = []
     for path, text in resps.items():
-        hit = [ln[:12] for ln in lines if ln[:12] in text] + [w for w in ("이야기꾼", "narration") if w in text]
+        hit = [ln[:12] for ln in lines if ln[:12] in text] + [w for w in ("이야기꾼", "narration", "narrator/", "n1_sing", "n2_sing", "n3_hum", "n4_tell", "n5_whisper", "n6_wow") if w in text]
         if hit:
             out.append(f"{path}: {hit[:2]}")
     return out
@@ -841,8 +858,14 @@ def server_checks(C) -> None:
         broken["/public/snapshot.json"] = json.dumps(snap, ensure_ascii=False)
         C.check(G, "자 검사: 스냅샷에 마디를 끼운 사본은 같은 판정이 샘을 잡는다", leaks(broken, texts) == ["/public/snapshot.json: " + str([t[:12] for t in texts][:2])],
                 leaks(broken, texts)[:1])
+        leak2 = dict(resps)
+        leak2["/llms.txt"] += "\n/img/narrator/n6_wow.webp"
+        C.check(G, "자 검사: llms.txt 에 동작 그림 주소를 끼운 사본도 샘을 잡는다", [x.split(":")[0] for x in leaks(leak2, texts)] == ["/llms.txt"], leaks(leak2, texts))
+        pic = {f.name: S.get(f"/img/narrator/{f.name}") for f in sorted((REPO / "images" / "gemini" / "narrator").glob("*"))}
+        C.check(G, "N12 서버가 동작 그림 여섯을 image/webp 로 낸다(만드는 스크립트는 404)", sum(r.status == 200 and r.headers.get("Content-Type") == "image/webp" for r in pic.values()) == 6
+                and all(r.status == 404 for n, r in pic.items() if not n.endswith(".webp")), {n: r.status for n, r in pic.items()})
         ins = (REPO / "docs" / "INSTRUCTION.md").read_text(encoding="utf-8") + (REPO / "web" / "llms.txt").read_text(encoding="utf-8")
-        C.check(G, "N3 인스트럭션·llms.txt 원문에 이야기꾼·spectator 주소 0건", "이야기꾼" not in ins and "/spectator" not in ins, "")
+        C.check(G, "N3 인스트럭션·llms.txt 원문에 이야기꾼·spectator 주소 0건", "이야기꾼" not in ins and "/spectator" not in ins and "narrator" not in ins, "")
     finally:
         S.stop()
 
@@ -909,7 +932,15 @@ esac
 NARR_JS = "(() => { const n = Plaza.stats().narrator; return n ? {...n} : null; })()"
 UP = "!!(Plaza.stats().narrator && Plaza.stats().narrator.shown)"
 # 한 표본: 이야기꾼 몸(가운데 70%)·꼬리표·말풍선·띠와 이웃 상자를 DOM 에서 잰다(plaza.js 의 피하기 계산을 쓰지 않는다)
-WATCH_JS = """() => { const R = (e, s = 0) => { const r = e.getBoundingClientRect(), c = r.width * s; return {l: r.left + c, t: r.top, r: r.right - c, b: r.bottom, w: r.width - 2 * c, h: r.height}; };
+# 동작 그림(12-24)은 폭이 음표·팔까지라 몸은 키로 셈한다: 정사각 360 캔버스에서 여백 12 를 뺀 키 × 247/328 의 가운데 70%
+WATCH_JS = """() => { const FILE = (e) => (e.currentSrc || e.src).split('/').pop().split('?')[0];
+  const BODY = (e) => { const r = e.getBoundingClientRect(), sq = FILE(e).endsWith('.webp'), p = sq ? r.height / 30 : 0, h = r.height - 2 * p, w = h * 247 / 328 * .7, c = (r.left + r.right) / 2;
+    return {l: c - w / 2, r: c + w / 2, t: r.top + p, b: r.bottom - p, w, h}; };
+  const POSE = (el) => { const e = el.querySelector('.pz-nbody'), r = e.getBoundingClientRect(), q = el.getBoundingClientRect(), g = document.getElementById('pzStage'), k = g.getBoundingClientRect().width / g.offsetWidth;
+    const bob = parseFloat((getComputedStyle(e).translate || '').split(' ')[1]) || 0, si = document.querySelector('#pzNarrStrip img');   // 걸을 때 까딱임(최대 3px)은 빼고 잰다
+    return {file: FILE(e), strip: FILE(si), drawn: e.complete && e.naturalWidth > 0 && si.complete && si.naturalWidth > 0, l: r.left, t: r.top - bob * k, w: r.width, h: r.height,
+      ax: (q.left + q.right) / 2, at: q.top, y: parseFloat(el.style.top), nh: parseFloat(el.style.getPropertyValue('--pz-nh')), k, flip: el.classList.contains('flip')}; };
+  const R = (e, s = 0) => { const r = e.getBoundingClientRect(), c = r.width * s; return {l: r.left + c, t: r.top, r: r.right - c, b: r.bottom, w: r.width - 2 * c, h: r.height}; };
   const el = document.getElementById('pzNarr'), n = Plaza.stats().narrator, b = document.querySelector('#pzNarr .pz-nbubble.on'), nt = b && b.querySelector('.pz-nt');
   const A = [...document.querySelectorAll('#pzFigures .pz-agent:not([hidden])')].map((a) => ({id: a.dataset.id, x: parseFloat(a.style.left), y: parseFloat(a.style.top),
     body: a.querySelector('.pz-body') ? R(a.querySelector('.pz-body'), .15) : null, tags: [...a.querySelectorAll('.pz-tag, .pz-sub')].map((e) => R(e)),
@@ -918,7 +949,7 @@ WATCH_JS = """() => { const R = (e, s = 0) => { const r = e.getBoundingClientRec
     .map((e) => ({k: e.id || String(e.className), ...R(e)})).filter((x) => x.w > 0 && x.h > 0);
   const s = document.getElementById('pzNarrStrip'), si = s && s.querySelector('img');
   return {at: Date.now(), n: n ? {...n} : null, vis: !!el && !el.hidden && getComputedStyle(el).visibility === 'visible', opa: el ? +getComputedStyle(el).opacity : 0,
-    body: el ? R(el.querySelector('.pz-nbody'), .15) : null, tag: el ? R(el.querySelector('.pz-ntag')) : null, wrap: R(document.getElementById('pzWrap')),
+    body: el ? BODY(el.querySelector('.pz-nbody')) : null, pose: el ? POSE(el) : null, tag: el ? R(el.querySelector('.pz-ntag')) : null, wrap: R(document.getElementById('pzWrap')),
     bubble: b ? R(b) : null, btext: nt ? nt.textContent : null, clipped: nt ? (nt.scrollHeight > nt.clientHeight + 1 || nt.scrollWidth > nt.clientWidth + 1) : null,
     A, fixed, narrIsAgent: !!document.querySelector('#pzNarr.pz-agent'), inAgent: document.querySelectorAll('.pz-agent .pz-nbubble, .pz-agent .pz-narr').length,
     narrBubbles: document.querySelectorAll('#pzNarr .pz-bubble').length,
@@ -927,6 +958,102 @@ WATCH_JS = """() => { const R = (e, s = 0) => { const r = e.getBoundingClientRec
 
 def ov(a, b):
     return a["l"] < b["r"] and b["l"] < a["r"] and a["t"] < b["b"] and b["t"] < a["b"]
+
+
+# ── 동작 그림 (N12). 정답은 문서 표(snapshot-plaza.md 6절)와 그림 파일의 점에서 따로 읽는다(plaza.js 의 표를 쓰지 않는다) ──
+def pose_table() -> dict:
+    md = (REPO / "docs" / "spec" / "snapshot-plaza.md").read_text(encoding="utf-8")
+    got = {}
+    for key, head in (("walk", "걷는 중"), ("talk", "멈춰서 말할 때"), ("still", "연출 끔")):
+        m = re.search(rf"^\s*\| {head}[^|]*\|([^|]*)\|", md, re.M)
+        got[key] = re.findall(r"`(n\d_\w+)`", m.group(1)) if m else []
+    return got
+
+
+def pose_shape(p: Path) -> dict:
+    """그림 파일의 점에서(캔버스 폭 1 기준): 발 가운데 x, 발바닥 y, 정수리 y, 떨어진 조각(음표·반짝이) 상자들"""
+    from PIL import Image, ImageDraw
+    a = Image.open(p).convert("RGBA").getchannel("A").point(lambda v: 255 if v > 60 else 0)
+    n = a.size[0]
+    x0, y0, x1, y1 = a.getbbox()
+    band = a.crop((0, round(y1 - (y1 - y0) * 0.06), n, y1)).getbbox()
+    fx = (band[0] + band[2]) / 2
+    top = a.crop((round(fx - n * 0.06), 0, round(fx + n * 0.06), n)).getbbox()[1]      # 머리 위(떨어진 음표는 옆에만 있다)
+    bits, b = [], a.copy()
+    ImageDraw.floodfill(b, next((x, y) for y in range(y1 - 1, 0, -1) for x in range(n) if b.getpixel((x, y))), 0)   # 몸을 지우고 남은 것
+    while b.getbbox():
+        at = next(i for i, v in enumerate(b.getdata()) if v)
+        c = b.copy()
+        ImageDraw.floodfill(c, (at % n, at // n), 0)
+        from PIL import ImageChops
+        q = ImageChops.difference(b, c).getbbox()
+        if (q[2] - q[0]) * (q[3] - q[1]) > 40:
+            bits.append(tuple(v / n for v in q))
+        b = c
+    return {"fx": fx / n, "fy": y1 / n, "top": top / n, "bits": bits}
+
+
+def pose_shapes(site: Path) -> dict:
+    return {p.name: pose_shape(p) for p in sorted((site / "img" / "narrator").glob("*.webp"))}
+
+
+def pose_off(x: dict, shapes: dict) -> tuple[float, float, float] | None:
+    """(발 옆, 발 아래, 몸 키)가 앞 그림(키 = round(0.105y + 22), 발바닥 = 요소 위 + 키, 가운데)에서 벗어난 화면 px"""
+    q, s = x["pose"], shapes.get(x["pose"]["file"])
+    if not s:
+        return None
+    h = round(0.105 * q["y"] + 22) * q["k"]
+    fx = 1 - s["fx"] if q["flip"] else s["fx"]
+    return (q["l"] + fx * q["w"] - q["ax"], q["t"] + s["fy"] * q["h"] - q["at"] - h, (s["fy"] - s["top"]) * q["h"] - h)
+
+
+def pose_bad(w: list, T: dict, shapes: dict) -> dict:
+    """표본 열 → 어김 {어느 때 어느 그림, 되풀이, 칸 안에서 바뀜, 그림 못 읽음, 자리}"""
+    bad = {"표": [], "되풀이": [], "칸 안": [], "빈 그림": [], "자리": []}
+    by = {}
+    for i, x in enumerate(w):
+        q, n = x["pose"], x["n"]
+        f, g = q["file"].replace(".webp", ""), q["strip"].replace(".webp", "")
+        if (f not in T["walk"]) if n["walking"] else (f not in T["talk"] or g != f):
+            bad["표"].append(f"{i} {'걷기' if n['walking'] else '말하기'} {f}/{g}")
+        if g not in T["talk"]:
+            bad["표"].append(f"{i} 띠 {g}")
+        by.setdefault(n["slot"], set()).add(g)
+        if not q["drawn"]:
+            bad["빈 그림"].append(i)
+        off = pose_off(x, shapes)
+        if abs(q["nh"] - (0.105 * q["y"] + 22)) > 1:   # 옆 말풍선 자리의 기준(몸 키)이 지금 키와 같나
+            bad["자리"].append(f"{i} {f} --pz-nh {q['nh']} (y {q['y']})")
+        if off is None or max(map(abs, off)) > 1:
+            bad["자리"].append(f"{i} {f} {off and [round(v, 1) for v in off]}")
+    bad["칸 안"] = [k for k, v in by.items() if len(v) > 1]
+    bad["되풀이"] = [k for k in by if k + 1 in by and by[k] & by[k + 1]]
+    return {k: v for k, v in bad.items() if v}
+
+
+def pose_cover(w: list, shapes: dict) -> dict:
+    """음표·반짝이 조각이 덮거나 닿은 것: 제 말풍선(1초 넘게), 선 이웃의 이름표·말풍선(1초 넘게), 구역/장소 이름표"""
+    run, out = {}, {}
+    for i, x in enumerate(w):
+        q, now = x["pose"], set()
+        for a, b, c, d in shapes.get(q["file"], {"bits": []})["bits"]:
+            if q["flip"]:
+                a, c = 1 - c, 1 - a
+            box = {"l": q["l"] + a * q["w"], "r": q["l"] + c * q["w"], "t": q["t"] + b * q["h"], "b": q["t"] + d * q["h"]}
+            if x["bubble"] and ov(box, x["bubble"]):
+                now.add(("제 말풍선", ""))
+            was = {o["id"]: o for o in w[i - 1]["A"]} if i else {}
+            for o in x["A"]:
+                p = was.get(o["id"])
+                if p and abs(o["x"] - p["x"]) + abs(o["y"] - p["y"]) <= 3 and any(ov(box, t) for t in o["tags"] + o["bub"]):
+                    now.add(("이웃", o["id"][-4:]))
+            now |= {("이름표", z["k"]) for z in x["fixed"] if ov(box, z)} if not x["n"]["walking"] else set()
+        for key in now:
+            run[key] = run.get(key, 0) + 1
+            if run[key] == 3:
+                out[key] = out.get(key, 0) + 1
+        run = {k: v for k, v in run.items() if k in now}
+    return {" ".join(k): v for k, v in out.items()}
 
 
 def watch(P, secs: float, step=500) -> list:
@@ -1212,6 +1339,151 @@ def narrator_screen(C, browser, work: Path, cap: Path | None) -> None:
         srv0.shutdown()
 
 
+def pose_run(browser, site: Path, secs=100, vw=1440, vh=900, hold=None) -> tuple[list, list, list]:
+    """빈 동네(샘정원)에서 secs 초를 본다 → (표본, 그림 응답, 페이지 오류). 말풍선으로도 띠로도 말하는 곳"""
+    url, srv = serve(site)
+    resps = []
+    try:
+        P = open_page(browser, url, "now", vw, vh, resps=resps)
+        go_district(P, "east")
+        w = watch(P, secs)
+        errs = P.errs
+        P.close()
+        return w, [x for x in resps if "narrator/" in x[0]], errs
+    finally:
+        srv.shutdown()
+
+
+def pose_slots(w: list) -> dict:
+    return {x["n"]["slot"]: x["pose"]["strip"] for x in w}
+
+
+def pose_checks(C, browser, work: Path) -> None:
+    """N12 동작 그림 여섯. 자 검사는 같은 판정에 깨뜨린 사본을 댄다"""
+    G, T = "이야기꾼 (동작 그림)", pose_table()
+    narr = {"2026-09-26": narr_file("2026-09-26", LINES_NOW, "evening")}
+    site = make_site(work, "pose", narr=narr, rev="abc123")
+    shapes = pose_shapes(site)
+    names = sorted(T["walk"] + T["talk"])
+    C.check(G, "N12 문서 표: 걷기 하나, 말하기 다섯(서로 다르고 걷기와도 다름), 연출 끔 하나, 그림 파일 여섯과 같다",
+            len(T["walk"]) == 1 and len(set(names)) == 6 and len(T["still"]) == 1 and T["still"][0] in names and [f"{n}.webp" for n in names] == sorted(shapes), T)
+    xs = {k: (round((v["fx"] - 0.5) * 360, 1), round(v["fy"] * 360, 1), round((v["fy"] - v["top"]) * 360, 1)) for k, v in shapes.items()}
+    C.check(G, "N12 그림 파일: 발 가운데·발바닥·몸 키가 여섯 장 모두 ±3/360 안", all(max(v[i] for v in xs.values()) - min(v[i] for v in xs.values()) <= 3 for i in range(3)), xs)
+    # 메타데이터 0, 한 변 240, 여섯 장 합이 작다
+    import struct
+    meta, size = {}, 0
+    for f in sorted((REPO / "images" / "gemini" / "narrator").glob("*.webp")):
+        b, i = f.read_bytes(), 12
+        size += len(b)
+        while i + 8 <= len(b):
+            tag, n = b[i:i + 4], struct.unpack("<I", b[i + 4:i + 8])[0]
+            if tag not in (b"VP8X", b"VP8 ", b"VP8L", b"ALPH"):
+                meta[f.name] = tag.decode("latin-1")
+            i += 8 + n + (n & 1)
+    C.check(G, "N12 그림 파일: 메타데이터(EXIF·XMP·ICC·C2PA) 0, 여섯 장 합 200KB 아래", not meta and size < 200 * 1024, meta or f"{size // 1024}KB")
+    w, resps, errs = pose_run(browser, site, 200)
+    w2, _, e2 = pose_run(browser, site, 200)
+    bad = pose_bad(w, T, shapes)
+    walk, talk, strip_talk = sum(x["n"]["walking"] for x in w), sum(bool(x["bubble"]) for x in w), sum(x["n"]["mute"] for x in w)
+    C.check(G, "N12 걷기 = 걷기 그림, 멈춰서 말하기(말풍선·띠) = 다섯 중 하나, 띠 = 그 마디의 그림", "표" not in bad and "칸 안" not in bad and walk and talk and strip_talk,
+            bad.get("표", [])[:3] or f"표본: 걷기 {walk}·말풍선 {talk}·띠로 말함 {strip_talk}")
+    a, b = pose_slots(w), pose_slots(w2)
+    both = sorted(set(a) & set(b))
+    C.check(G, "N12 이어진 마디에 같은 그림 0", "되풀이" not in bad and len(a) >= 9, bad.get("되풀이") or [a[k][:2] for k in sorted(a)])
+    C.check(G, "N12 같은 시각이면 같은 그림(따로 연 두 화면)", len(both) >= 8 and all(a[k] == b[k] for k in both), f"{len(both)}칸")
+    C.check(G, "N12 몸 키·발끝(옆·아래)이 앞 그림에서 ±1px, 걷기·말하기·좌우 뒤집힘 다", "자리" not in bad and {x["pose"]["flip"] for x in w} == {True, False},
+            bad.get("자리", [])[:3] or {i: round(max(abs(pose_off(x, shapes)[k]) for x in w), 2) for k, i in enumerate(("옆", "아래", "키"))})
+    C.check(G, "N12 표본마다 그림이 다 그려져 있다(빈 그림 0), 여섯 장 응답 200·주소에 판번호 ?v=, 404 0",
+            "빈 그림" not in bad and {u.split("/")[-1] for u, _ in resps} == {f"{n}.webp?v=abc123" for n in names} and all(c == 200 for _, c in resps), sorted({(u.split("/")[-1], c) for u, c in resps}))
+    cov = pose_cover(w, shapes)
+    C.check(G, "N12 음표·반짝이가 제 말풍선·선 이웃 이름표·말풍선·구역 이름표를 1초 넘게 안 덮음", not cov, cov)
+    # 폰: 크기·자리
+    p, rp, e3 = pose_run(browser, site, 100, 390, 844)
+    bp = pose_bad(p, T, shapes)
+    C.check(G, "N12 폰 390 에서도 같은 판정(표·되풀이·자리 ±1px·빈 그림)", not bp, bp)
+    # 하루 안에 다섯이 다: 07:00 부터 칸마다 한 표본, 40칸
+    url, srv = serve(site)
+    try:
+        P = open_page(browser, url, "now", 1280, 800)
+        many = []
+        for _ in range(40):
+            P.pg.clock.run_for(20000)
+            many.append(P.ev(WATCH_JS))
+        bare = P.ev("(() => ({n: Plaza.stats().bubblesOnStage}))()")
+        errs += P.errs
+        P.close()
+        P = Page(browser, url + "/?mode=now&motion=0", NOW_WALL, motion=False)
+        until(P.pg, UP, tries=80)
+        still = []
+        for _ in range(4):
+            still.append(P.ev(WATCH_JS))
+            P.run(21000)
+        errs += P.errs
+        P.close()
+    finally:
+        srv.shutdown()
+    m = pose_slots(many)
+    cnt = {n: sum(v == f"{n}.webp" for v in m.values()) for n in T["talk"]}
+    C.check(G, "N12 40칸(13분) 안에 다섯이 모두 고르게(칸 수 / 5 의 ±2), 이어진 칸 되풀이 0", bare and len(m) >= 38 and all(abs(v - len(m) / 5) <= 2 for v in cnt.values())
+            and all(m[k] != m[k + 1] for k in m if k + 1 in m), cnt)
+    C.check(G, "N12 연출 끔: 한 장 고정(문서 표의 그림), 띠도 같은 그림, 자리 ±1px",
+            all(x["pose"]["file"] == x["pose"]["strip"] == f"{T['still'][0]}.webp" and max(map(abs, pose_off(x, shapes))) <= 1 for x in still), [x["pose"]["file"] for x in still])
+    # 이야기가 없으면 여섯 장을 안 읽는다
+    url, srv = serve(make_site(work, "pose_none"))
+    try:
+        rq = []
+        P = Page(browser, url + "/?mode=now&motion=1", NOW_WALL, reqs=rq)
+        P.run(3000)
+        P.close()
+    finally:
+        srv.shutdown()
+    C.check(G, "N12 이야기가 없는 날은 동작 그림을 안 읽는다", rq and not any("narrator/" in u for u in rq), "")
+    C.check(G, "N12 페이지 오류 0", not errs and not e2 and not e3, (errs + e2 + e3)[:2])
+
+    # ── 자 검사 ──
+    G = "이야기꾼 (동작 그림 자 검사)"
+    js = {
+        "걷기에 노래 그림을 쓰는 사본(화면 표만 바뀜)": ([('walk: "n3_hum"', 'walk: "n1_sing"')], "표"),
+        "말하기 다섯에 걷기 그림이 섞인 사본": ([('talk: ["n1_sing",', 'talk: ["n3_hum",')], "표"),
+        "그리는 때마다 무작위로 고르는 사본": ([("return NARR_PICS.talk[cyclePerm(n, \"pic\", c)[k - c * n]];", "return NARR_PICS.talk[Math.floor(Math.random() * n)];")], "칸 안"),
+        "되풀이를 안 피하는 사본(칸마다 씨앗으로 따로 뽑기)": ([("return NARR_PICS.talk[cyclePerm(n, \"pic\", c)[k - c * n]];", "return NARR_PICS.talk[Math.floor(rng(`pic~${k}`)() * n)];")], "되풀이"),
+        "여백을 안 뺀 사본(그림 상자 = 몸 키)": ([("const NARR_CANVAS = 360, NARR_PAD = 12", "const NARR_CANVAS = 360, NARR_PAD = 0")], "자리"),
+        "옆 말풍선 기준 키를 처음 한 번만 정하는 사본": ([("if (NR.nh !== h) {", "if (NR.nh === undefined) {")], "자리"),
+        "그림 주소가 틀린 사본": ([("img(`narrator/${name}.webp`)", "img(`narrator/${name}_x.webp`)")], "표"),
+    }
+    for i, (name, (sub, want)) in enumerate(js.items()):
+        x, rs, _ = pose_run(browser, make_site(work, f"pose_m{i}", narr=narr, js_sub=sub), 400 if want == "되풀이" else 60)
+        got = pose_bad(x, T, shapes)
+        miss = sum(c == 404 for _, c in rs)
+        C.check(G, f"{name} → 「{want}」 판정 틀림", want in got and (miss > 0) == ("주소" in name), {k: v[:2] for k, v in got.items()} | {"404": miss} if sys.version_info >= (3, 9) else str(got)[:200])
+
+    def raw(d: Path):   # 발 맞추기를 안 한 원본처럼: 속삭임 그림을 21/360 왼쪽으로
+        from PIL import Image
+        im = Image.open(d / "n5_whisper.webp").convert("RGBA")
+        o = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        o.paste(im, (-14, 0))
+        o.save(d / "n5_whisper.webp", "WEBP", lossless=True)
+    ms = make_site(work, "pose_raw", narr=narr, pics=raw)
+    x, _, _ = pose_run(browser, ms, 200)
+    got = pose_bad(x, T, pose_shapes(ms))
+    C.check(G, "발 맞추기를 안 한 그림(속삭임이 옆으로 21/360)을 끼운 사본 → 「자리」 판정 틀림, 그 그림만", "자리" in got and all("n5_whisper" in v for v in got["자리"]), got.get("자리", [])[:2])
+    # 자리 셈이 그림 폭을 쓰면(음표까지 몸) 고르는 자리가 달라진다: 붐비는 중앙에서 앞 판(그림 한 장)과 걸음이 같아야 한다
+    routes = {}
+    for name, sub in (("지금 판", []), ("그림 한 장", [("    if (!e || !x || e === x[where]) return e;", "    return e;")]),
+                      ("그림 폭으로 재는 사본", [("w = h * NARR_BODY_W / 2;", "w = r.width / 2;")])):
+        url, srv = serve(make_site(work, f"pose_r{len(routes)}", narr=narr, js_sub=sub))
+        try:
+            P = open_page(browser, url, "now", 1280, 800)
+            seq = [P.ev(NARR_JS) for _ in range(240) if P.pg.clock.run_for(500) is None]
+            P.close()
+        finally:
+            srv.shutdown()
+        routes[name] = list(dict.fromkeys((n["slot"], n["leg"], n["spot"]) for n in seq))
+    odd = {k: [x for x in v[1:-1] if x not in routes["그림 한 장"]] for k, v in routes.items()}
+    C.check("이야기꾼 (동작 그림)", "N12 몸 기준 자리 셈: 걸음 순서가 그림 한 장일 때와 같다(붐비는 중앙 120초)", not odd["지금 판"] and len(routes["지금 판"]) >= 8, odd["지금 판"][:3] or f"걸음 {len(routes['지금 판'])}번")
+    C.check(G, "그림 폭으로 자리를 재는 사본 → 걸음 순서가 달라진다", bool(odd["그림 폭으로 재는 사본"]), odd["그림 폭으로 재는 사본"][:3])
+
+
 HTML_TEXT = '<img src=x onerror="window.__hit=1"> <b>굵은</b> 글자를 그대로 적었어요'
 HTML_NARR = {"2026-09-26": narr_file("2026-09-26", [f"{HTML_TEXT} {i}" for i in "가나다라마"], "evening")}
 
@@ -1318,7 +1590,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--work")
     ap.add_argument("--capture")
-    ap.add_argument("--only", choices=("stroll", "day", "crowd", "narrator", "server", "push"))
+    ap.add_argument("--only", choices=("stroll", "day", "crowd", "narrator", "poses", "server", "push"))
     ap.add_argument("--real", help="실제 공개 자료 폴더(snapshot.json·replay/)로 하루 훑기를 한 번 더")
     a = ap.parse_args(argv)
     work = Path(a.work).expanduser() if a.work else Path(tempfile.mkdtemp(prefix="plaza-stroll-"))
@@ -1348,7 +1620,7 @@ def main(argv=None) -> int:
         server_checks(C)
     if a.only in (None, "push"):
         push_checks(C, work)
-    if a.only in (None, "stroll", "day", "crowd", "narrator"):
+    if a.only in (None, "stroll", "day", "crowd", "narrator", "poses"):
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
             br = p.chromium.launch(args=DET_FLAGS)
@@ -1373,6 +1645,8 @@ def main(argv=None) -> int:
                 if a.only in (None, "narrator"):
                     narrator_screen(C, br, work, cap)
                     narrator_mutants(C, br, work)
+                if a.only in (None, "narrator", "poses"):
+                    pose_checks(C, br, work)
             finally:
                 br.close()
     bad = [r for r in C.rows if not r[2]]

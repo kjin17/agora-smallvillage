@@ -232,6 +232,31 @@ Bottom row, left to right:
 캐릭터마다 이모티콘 20장(360×360 투명, 01 기쁨 … 20 멘붕)을 AI(Gemini)로 따로 만들었고, 그 원본·프롬프트·후보는 리포 밖에 둔다. 참고 그림은 `chars/out/{캐릭터}.png`.
 리포에는 관전 화면 규칙표(`web/faces.json`)가 쓰는 13가지만 `faces/make_faces.py` 로 240×240 WebP 로 줄여 넣었다(메타데이터 없음). 규칙과 크기는 [docs/faces.md](../../docs/faces.md).
 
+## narrator/ → 관람자 전용 이야기꾼 동작 여섯 (2026-12-24)
+
+- **AI 생성 그림이다**(Google Gemini, 웹). 2026-12-24, 4×2 판 두 장을 만들어 여섯 장을 골랐다. 참고 그림은 `chars/out/musician.png`(이것도 AI 생성, 9절). 원본(360×360 투명 PNG)·판·안 쓴 후보는 리포 밖에 둔다
+- 넣은 것: `n1_sing` 노래, `n2_sing_big` 열창, `n3_hum` 걸으며 연주, `n4_tell` 두루마리 읽기, `n5_whisper` 속삭임, `n6_wow` 신나는 소식. 안 쓴 것: 판의 3번(눈매가 심술궂음), 8번 인사(수금에 생성 도구 표시가 비침)
+- `narrator/make_narrator.py` 가 발 자리를 맞추고 240×240 WebP 로 줄여 넣었다(메타데이터 없음). 언제 어느 그림인지는 [docs/spec/snapshot-plaza.md](../../docs/spec/snapshot-plaza.md) 6절 표. 이웃 표정(10절)과 따로다
+
+```
+Create an image: a sticker sheet of 8 chat emoticon stickers of the SAME character shown in the attached image: a cute chibi character named Musician, the village plaza's musician. A big glossy round pale light-blue hood helmet with round light-blue ear pods on both sides and a large round opening showing a round pale light-blue face, big shiny dark-brown eyes with white highlights, a small cat-like smile and pink blush cheeks, a simple soft light-blue one-piece body suit covering the body, arms and legs, holding a small golden-yellow lyre with white strings in both hands. The whole character is light blue except the golden lyre. The head is about half of the total height. Keep Musician's identity EXACTLY as in the attached image in every sticker: the same face, colors, outfit, accessories and the same head-to-body proportions. Same flat cartoon style with thick dark-brown outlines and soft cel shading. Only the facial expression, pose and small props and effect symbols change between stickers.
+Solid pure bright green (#00FF00) flat background, 4 columns x 2 rows in a wide landscape image, each sticker centered in its own cell with wide background margins, stickers never touching each other or the cell edges, every sticker fully inside its cell and drawn FULL BODY from the top of the head down to the feet. Every sticker is drawn at the same size, big and bold. Do NOT use any bright green, lime or yellow-green color anywhere on the character, props or effect symbols. No text, no letters, no words, no numbers anywhere (only simple symbols such as hearts, drops, stars, lines, arrows, question marks and exclamation marks are allowed). No ground, no floor shadow, no frames, no borders. Do NOT draw any white sticker outline, white halo or white border around the characters or symbols: the thick dark outline of the character touches the background directly.
+IMPORTANT: these are NOT die-cut stickers. There is NO white outline, NO white rim and NO white border around the characters or the symbols; the dark-brown outline sits directly on the flat background.
+Reminder: the flat background touches the dark-brown outline of every character and symbol directly. Absolutely no white outline, white rim or white sticker border anywhere.
+
+This sheet shows Musician as a wandering storyteller who sings and tells the day's stories. Standing poses, feet on the same level. The front of the body suit is plain: no chest panel, no buttons, no pockets. The face always stays pale light-blue.
+Top row, left to right:
+1) Musician singing happily: eyes closed in upside-down U arcs, mouth wide open in a singing smile, both hands strumming the golden lyre, two small dark-brown music notes near the head.
+2) Musician singing with full passion: head tilted back a little, eyes closed, mouth very wide open, one arm stretched out to the side, the other arm hugging the golden lyre against the chest, three small music notes around.
+3) Musician playing the golden lyre calmly: mouth closed in a soft smile, eyes half closed looking at the strings, one small music note.
+4) Musician telling a story: holding an open cream-colored parchment scroll with both hands and reading aloud with an open cheerful mouth, eyes open, the golden lyre hanging at the hip. The scroll has only a few plain wavy lines, no letters.
+Bottom row, left to right:
+5) Musician whispering a secret: leaning slightly forward, one hand raised beside the mouth, one eye winking, a small sly smile, the other hand holding the golden lyre.
+6) Musician announcing exciting news: one hand raised high with the index finger pointing up, sparkling wide-open eyes, big open mouth, the other hand holding the golden lyre, small gold sparkles.
+7) Musician walking and humming: one foot lifted mid-step, seen slightly from the side, content smile with closed eyes, strumming the golden lyre, one small music note.
+8) Musician bowing politely with the golden lyre held at the side, gentle smile.
+```
+
 ## 4. icons/events/sheet_v1.png → reward · event_board · tallying · event_entry (2026-10-19)
 
 - 시각: 2026-10-19 22:09 KST, Gemini 웹 새 대화(전용 크롬 CDP 한 연결). 출력은 화면 해상도라 1024×572

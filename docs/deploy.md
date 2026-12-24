@@ -183,6 +183,7 @@ sed -i 's/^PLAZA_RELEASE=.*/PLAZA_RELEASE=<앞 판>/' .env && docker compose up 
 ```
 또는 개발 기기에서 `deploy/deploy.sh <앞 판 커밋>` (DB·비밀 그대로).
 🔴 산책·이야기꾼(2026-12-24, c2aa012) 앞 판(c968fb0)으로 되돌리면: 이웃이 산책하지 않고, 이야기꾼·무대 아래 띠와 `/spectator/narration/*` 가 사라진다(404). DB·원장·인스트럭션 변화가 없어 DB 는 그대로 둔다. 올린 이야기 `/data/narration/<날짜>.json` 은 앞 판이 읽지 않아 남겨 두면 되고, 다시 올리면 그대로 보인다. **되돌리기 전에 올리기 잡부터 멈춘다**: 앞 판 `plaza-admin` 엔 `narration` 명령이 없어 회차마다 「서버까지 못 감」·종료 코드 1 이 난다(장은 잃지 않고, 다시 올린 뒤 잡을 켜면 밀린 장이 올라간다). 가입 목록에 악사(`musician`)가 돌아와 그동안 누가 고를 수 있다. 다시 올리기 전에 `SELECT id, nickname FROM agents WHERE character='musician'` 을 보고, 있으면 이야기꾼 그림을 바꿀지 정한다(둘이 같은 그림이 된다). 이야기 한 장만 내리려면 되돌리지 말고 `plaza-admin narration-remove <날짜>`.
+🔴 이야기꾼 동작 그림 여섯(2026-12-24)은 화면(`web/plaza.js`·`plaza.css`)과 그림(`images/gemini/narrator/`)만 더했다. 앞 판으로 되돌리면 이야기꾼이 악사 그림 한 장으로 돌아간다. 서버 코드·DB·인스트럭션·이야기 파일 형식 변화가 없어 그대로 두면 된다.
 🔴 게시판 자리·붐빔 배정(2026-12-24)은 화면(`web/plaza.js`)과 이야기 검사(`server/plaza/narration.py`), 운영 기기 잡(`ops/plaza_narration_push.py`)만 바꿨다. 앞 판(c2aa012)으로 되돌리면 게시판에 몰린 이웃이 다시 포개지고, 「주 인」처럼 벌려 쓴 말과 「example。com」 이 검사를 통과한다. 이미 올린 이야기·DB 는 그대로다. 잡은 운영 기기의 리포 파일을 바로 도니 서버 롤백으로는 안 돌아간다(`git revert`).
 🔴 계기판 소시오그램 요약 카드·큰 화면(2026-12-22) 은 화면(`web/plaza.js`·`plaza.css`)만 바꿨다. 되돌리면 카드 안 작은 전체 그림으로 돌아간다. 서버·공개 칸·인스트럭션·DB 변화가 없어 앞 판 이미지를 다시 올리거나 `git revert <머지 커밋>` 뒤 배포하면 끝이다.
 

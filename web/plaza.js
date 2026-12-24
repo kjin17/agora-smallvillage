@@ -4706,7 +4706,7 @@
   // ── 관람자 전용 이야기꾼 (12-23, docs/spec/snapshot-plaza.md 6절) ──
   // 화면만 읽는 따로 떼어 둔 파일(spectator/narration/). 에이전트가 읽는 /api·/public·digest·스냅샷에는 없다.
   // 이야기꾼은 이웃이 아니다: .pz-agent 가 아니고(말풍선 수·구역 수·명단에 안 듦), 이웃 자리표(SLOTS)가 아닌 제 자리(NARR_SPOTS)만 쓰고,
-  // 크림색 말풍선·「📜 이야기꾼」 꼬리표로 달리 보인다. 그림은 가입 목록에서 뺀 악사(musician).
+  // 크림색 말풍선·「📜 이야기꾼」 꼬리표로 달리 보인다. 그림은 가입 목록에서 뺀 악사(musician)의 동작 여섯(NARR_PICS).
   // 시간 칸(NARR_SLOT_MS)마다 날짜·칸 번호 씨앗으로 마디 하나(돌아가며 섞은 순서, 바로 앞 마디 빼고)를 고른다. 마디는 (자료, 시각)만의 함수다.
   // 걷기와 말풍선은 따로다(12-24): 몸·꼬리표가 이웃 몸·이름표·말풍선과 안 겹치는 자리를 골라 늘 걸어 다니고,
   // 멈춘 자리에 말풍선이 들어가면(머리 위 → 오른쪽 옆 → 왼쪽 옆) 거기서 10초 말하고, 다음 칸까지는 띠에 마디를 남긴 채 또 걷는다. 안 들어가면 그 마디는 무대 아래 띠(#pzNarrStrip)로 보이고, 잠깐 섰다 또 걷는다.
@@ -4720,7 +4720,34 @@
     west: [[WD + 1000, 680], [WD + 420, 690], [WD + 1180, 640], [WD + 1080, 640], [WD + 670, 695], [WD + 1240, 690], [WD + 1170, 560], [WD + 930, 700], [WD + 280, 690], [WD + 1290, 600], [WD + 1100, 690]],
     east: [[E + 640, 700], [E + 230, 640], [E + 180, 520], [E + 110, 620], [E + 250, 560], [E + 620, 610], [E + 140, 690], [E + 550, 710], [E + 250, 700]],
   };
-  const NR = { index: null, at: 0, files: new Map(), cur: null, st: null, el: null };
+  // 동작 그림 여섯(12-24, images/gemini/narrator/, 표는 docs/spec/snapshot-plaza.md 6절): 걸을 때 walk, 멈춰서 말할 때 talk 다섯을 칸마다 돌아가며, 연출 끔이면 still.
+  // 캔버스 360 에 여백 12, 발 가운데 = 캔버스 가운데(make_narrator.py 가 맞춘다). 음표·펼친 팔은 몸 밖으로 나가지만 자리 셈은 몸(NARR_BODY_W)으로만 한다.
+  // 이웃 표정(faces.json)과는 다른 표다
+  const NARR_PICS = { walk: "n3_hum", talk: ["n1_sing", "n2_sing_big", "n4_tell", "n5_whisper", "n6_wow"], still: "n4_tell" };
+  const NARR_CANVAS = 360, NARR_PAD = 12, NARR_BODY_W = 247 / 328 * 0.7;   // 몸 폭 / 키: 앞 그림(musician.png 247×328) 가운데 70% 그대로
+  const NR = { index: null, at: 0, files: new Map(), cur: null, st: null, el: null, pics: new Map() };   // pics: 다 읽은 동작 → {stage, strip} <img> 둘
+  /** 동작 그림을 미리 읽는다(이야기가 있을 때만). 무대·띠에 쓸 <img> 를 따로 만들어 두고 통째로 갈아 끼운다: src 를 바꾸면 그 순간 빈 그림이
+      한 프레임 보일 수 있다(12-24 폰 표본 240개 중 1). 못 읽은 그림은 안 쓰고 앞 그림을 그대로 둔다 */
+  function narrPreload() {
+    const read = (name) => new Promise((done, fail) => { const im = new Image(); im.alt = ""; im.dataset.pic = name; im.onload = () => done(im); im.onerror = fail; im.src = img(`narrator/${name}.webp`); })
+      .then((im) => (im.decode ? im.decode().catch(() => {}) : Promise.resolve()).then(() => im));
+    return Promise.all([...new Set([NARR_PICS.walk, NARR_PICS.still, ...NARR_PICS.talk])].map(async (name) => {
+      try { const stage = await read(name), strip = await read(name); stage.className = "pz-nbody"; NR.pics.set(name, { stage, strip }); } catch (e) { /* 못 읽음 */ }
+    }));
+  }
+  /** 칸 k 의 말하는 동작: 다섯을 돌아가며 섞은 순서(바로 앞 칸과 같은 그림 없음). k 는 시계를 20초로 나눈 번호라 날짜가 들어 있고, 같은 시각이면 같은 그림이다.
+      마디 낱말로 가르지 않는다: 실제 이야기(12-23) 아홉 마디 중 여덟에 글·질문·답 쪽 낱말이 있어 한 그림에 쏠린다 */
+  function narrPicAt(k) {
+    const n = NARR_PICS.talk.length, c = Math.floor(k / n);
+    return NARR_PICS.talk[cyclePerm(n, "pic", c)[k - c * n]];
+  }
+  /** 그림 바꿔 끼우기(where = "stage" | "strip"). 지금 끼워져 있는 <img> 를 돌려준다 */
+  function narrPic(e, name, where) {
+    const x = NR.pics.get(name);
+    if (!e || !x || e === x[where]) return e;
+    e.replaceWith(x[where]);
+    return x[where];
+  }
   /** JSON 이 아니면 null. 404 여도 본문은 끝까지 읽는다(안 읽으면 그 요청이 끝나지 않은 채 남아 networkidle 이 안 온다) */
   async function narrGet(name) {
     try {
@@ -4753,7 +4780,9 @@
     await narrIndex();
     const want = narrWant();
     const has = want && ((NR.index && NR.index.dates) || []).some((d) => d.about === want);
-    NR.cur = has ? await narrFile(want) : null;
+    const cur = has ? await narrFile(want) : null;
+    if (cur && !NR.picsReady) { await Promise.race([narrPreload(), new Promise((ok) => setTimeout(ok, 2500))]); NR.picsReady = true; }   // 처음엔 그림을 읽고 나서 나타난다
+    NR.cur = cur;
     drawNarr(!S.motion);   // 연출 켬이면 걷던 자리에서 이어 간다(1분마다 새로 읽어도 순간 이동하지 않게). 모드·날짜·동네가 바뀐 것은 drawNarr 가 안다
   }
   // 섞은 순서: 돌아가기(cycle) 하나마다 씨앗으로 섞고, 앞 돌아가기 끝과 같은 것이 맨 앞에 오면 둘째와 바꾼다(바로 앞 마디 되풀이 없음)
@@ -4787,7 +4816,6 @@
     "#pzZoom, #pzMap, #pzWeather, #pzModeChip, #pzReplayNote:not([hidden]), #pzCorner, #pzScenePop:not([hidden])";
   const overlap = (a, b, g = 0) => a.left < b.right + g && b.left < a.right + g && a.top < b.bottom + g && b.top < a.bottom + g;
   const shiftBox = (r, dx, dy) => ({ left: r.left + dx, right: r.right + dx, top: r.top + dy, bottom: r.bottom + dy });
-  const slim = (r) => ({ left: r.left + r.width * 0.15, right: r.right - r.width * 0.15, top: r.top, bottom: r.bottom });
   /** 화면 px / 세계 px. 무대 요소의 폭은 세계 폭(동네 셋)이 아니라 CSS 폭(2752)이라 그것으로 나눈다(12-24 까지 WORLD_W 로 나눠 3분의 2로 셈했다) */
   const narrK = () => { const st = document.getElementById("pzStage"); return st.getBoundingClientRect().width / st.offsetWidth; };
   /** {near: 이웃 상자, fixed: 붙박이 상자}. 이웃은 지금 그려진 자리가 아니라 **정해진 자리**(target)로 센다: 걷는 이웃은 갈 곳에 있는 셈 치고,
@@ -4811,12 +4839,17 @@
     const fixed = [...document.querySelectorAll(NARR_FIXED)].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
     return { near, fixed };
   }
+  /** 몸 상자(화면 px): 그림 상자가 아니라 발 가운데·키로. 그림마다 폭이 달라도(음표·펼친 팔) 자리 셈이 안 바뀐다 */
+  function narrBody(b) {
+    const r = b.getBoundingClientRect(), pad = b.dataset.pic ? r.height * NARR_PAD / NARR_CANVAS : 0, h = r.height - 2 * pad, cx = (r.left + r.right) / 2, w = h * NARR_BODY_W / 2;
+    return { left: cx - w, right: cx + w, top: r.top + pad, bottom: r.bottom - pad };
+  }
   /** 자리 p 에 말풍선을 side 쪽으로 두고 실제 상자를 잰다(다음 narrPaint 가 제자리로 되돌린다) */
   function narrProbe(p, side) {
     const el = NR.el;
     el.style.left = `${p[0].toFixed(1)}px`; el.style.top = `${p[1].toFixed(1)}px`;
     narrSize(p); el.dataset.side = side || "top";
-    return { body: slim(el.querySelector(".pz-nbody").getBoundingClientRect()), tag: el.querySelector(".pz-ntag").getBoundingClientRect(),
+    return { body: narrBody(el.querySelector(".pz-nbody")), tag: el.querySelector(".pz-ntag").getBoundingClientRect(),
       bubble: el.querySelector(".pz-nbubble").getBoundingClientRect() };
   }
   /** 몸·꼬리표가 이웃(틈을 두고)·붙박이와 겹치나 */
@@ -4964,9 +4997,14 @@
   }
   function narrSize(p) {
     const body = NR.el.querySelector(".pz-nbody"), h = heightAt(p[1]);
-    if (body.dataset.h === String(h)) return;
-    sizeBody(body, h); body.dataset.h = String(h);
-    NR.el.style.setProperty("--pz-nh", `${h}px`);   // 옆 말풍선 자리(몸 높이·폭 기준)
+    if (NR.nh !== h) { NR.nh = h; NR.el.style.setProperty("--pz-nh", `${h}px`); }   // 옆 말풍선 자리(몸 높이·폭 기준). 키는 그림마다 기억하니 따로 챙긴다
+    const key = `${h}${body.dataset.pic ? "p" : ""}`;
+    if (body.dataset.h === key) return;
+    // 동작 그림은 여백 12 를 상자 밖으로 내서 몸 키·발끝이 앞 그림과 같다
+    const u = body.dataset.pic ? h / (NARR_CANVAS - 2 * NARR_PAD) : 0;
+    body.style.height = `${u ? (NARR_CANVAS * u).toFixed(1) : h}px`;
+    body.style.margin = u ? `${(-NARR_PAD * u).toFixed(1)}px auto` : "";
+    body.dataset.h = key;
   }
   /** 띠 높이를 그 이야기에서 가장 긴 마디에 맞춰 둔다: 마디가 바뀔 때마다 아래 내용이 오르내리지 않게. 이야기나 폭이 바뀔 때만 다시 잰다 */
   function narrStripFit(strip) {
@@ -4986,6 +5024,7 @@
     el.dataset.side = st.side || "top";
     el.style.left = `${p[0].toFixed(1)}px`; el.style.top = `${p[1].toFixed(1)}px`;
     el.style.zIndex = String(Math.round(p[1]) + 2);
+    const say = S.motion ? narrPicAt(st.k) : NARR_PICS.still, body = narrPic(el.querySelector(".pz-nbody"), S.motion && st.walking ? NARR_PICS.walk : say, "stage");
     narrSize(p);
     el.classList.toggle("flip", !!st.flip);
     el.classList.toggle("walking", !!st.walking && S.motion);
@@ -4997,11 +5036,12 @@
     if (nk.textContent !== head) nk.textContent = head;
     el.querySelector(".pz-nbubble").classList.toggle("on", talk);
     S.narr = { shown: true, about: st.about, line: st.line, text, spot: st.to, district: st.d, slot: st.k, leg: st.leg, talking: talk, side: st.side || null,
-      day, mute: !talk && !st.walking, walking: !!st.walking, stuck: !!st.stuck, pos: p.slice(), prevLine: st.prevLine, eligible: narrEligible(S.mode === "replay" ? S.rp.t : Date.now()).length };
+      day, mute: !talk && !st.walking, walking: !!st.walking, stuck: !!st.stuck, pic: body.dataset.pic || null, pos: p.slice(), prevLine: st.prevLine, eligible: narrEligible(S.mode === "replay" ? S.rp.t : Date.now()).length };
     if (strip) {
       // 무대 아래 띠: PC 에도 늘 둔다. 붐비는 「지금」 중앙엔 말풍선 자리가 없을 때가 많다. 무대 말풍선이 뜬 동안은 옅게(.echo)
       strip.hidden = false;
       strip.classList.toggle("echo", talk);
+      narrPic(strip.querySelector("img"), say, "strip");   // 띠 그림 = 이 마디를 말하는 동작(걷는 동안에도 띠는 말하는 중이다)
       const s = strip.querySelector(".pz-nst");
       if (s && s.textContent !== text) s.textContent = text;
       const nd = strip.querySelector(".pz-nday");
