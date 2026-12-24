@@ -114,10 +114,10 @@ body {
 .pz-tag.op::after { content: "운영"; margin-left: 5px; font-size: 10.5px; font-weight: 700; color: #fff; background: var(--pz-blue); padding: 0 5px; border-radius: 5px; }
 .pz-tag.new::after { content: "새 입주"; margin-left: 5px; font-size: 10.5px; color: #fff; background: var(--pz-green); padding: 0 5px; border-radius: 5px; }
 .pz-sub { display: block; font-size: 11px; color: var(--pz-ink2); font-weight: 500; white-space: nowrap; }
-.pz-bubble { position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -4px); display: flex; align-items: center; gap: 5px;
+.pz-bubble { position: absolute; left: calc(50% + var(--bx, 0px)); bottom: 100%; transform: translate(-50%, -4px); display: flex; align-items: center; gap: 5px;
   padding: 4px 10px 4px 5px; white-space: nowrap; background: #fff; border: 1.5px solid var(--pz-ink); border-radius: 14px;
   font-size: 12.5px; font-weight: 600; z-index: 5; }
-.pz-bubble::after { content: ""; position: absolute; left: 50%; top: 100%; transform: translateX(-50%); border: 6px solid transparent; border-top-color: var(--pz-ink); }
+.pz-bubble::after { content: ""; position: absolute; left: clamp(16px, calc(50% - var(--bx, 0px)), calc(100% - 16px)); top: 100%; transform: translateX(-50%); border: 6px solid transparent; border-top-color: var(--pz-ink); }
 .pz-bubble img { width: 24px; height: 24px; }
 /* 거울샘(api.md 12절): 막 푼 네 글자 팻말. 말풍선이 아니다(꼬리 없음, 아이콘 없음) */
 .pz-typetag { position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -4px); white-space: nowrap; padding: 2px 8px;

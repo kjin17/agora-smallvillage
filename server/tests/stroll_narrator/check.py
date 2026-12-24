@@ -14,8 +14,10 @@
   S7 훑은 모든 칸에서 산책하는 이웃이 남의 말풍선(「지금」)·구역/장소 이름표에 가리거나 소품 뒤에 숨은 것 0
   자 검사: 말풍선·소품·이름표 피하기를 하나씩 끔·피하기 끔·말풍선 이웃도 산책·벤치 짝 곁으로·미래의 짝 관계를 쓰는 사본이 각각 잡힌다
   --real <폴더>: 실제 공개 자료(snapshot.json·replay/)로 S5·S6 을 한 번 더(「지금」 = 스냅샷 날짜, 리플레이 = 있는 날 전부)
-자리 붐빔(12-24): C1 구역 아홉에 3·6·9·11명을 몰아도 선 이웃끼리 겹침 0, C2 게시판 아홉은 자리표 안, C3 넘쳐서 바닥에 선 이웃은 이름표·소품에 안 가림.
-  자 검사: 앞 판 자리표·배정, 넘칠 때만 앞 판 배정
+자리 붐빔(12-24): C1 구역 아홉에 3·6·9·11명을 몰아도 선 이웃끼리 겹침 0, C2 게시판 여섯 명은 자리표(일곱 칸) 안(한 명은 벗어나도 됨: 운영자 표시 이웃은 아랫줄이 있어 한 칸 비킨다), C3 넘쳐서 바닥에 선 이웃은 이름표·소품에 안 가림.
+  C5 다섯 구역에서 3·6·9명이 모두 말해도 남의 말풍선이 이름표를 덮은 쌍이 가운데에만 두는 사본보다 어디서도 안 늘고 합은 절반 아래, 게시판은 1 아래. 이름표를 안 덮는 말풍선은 가운데 그대로, 밀어서 새로 가린 구역·장소 이름표·이젤 점선 0
+  C6 리플레이 모든 날: 그려진 말풍선 자리 = 정한 자리(옮겨 간 이웃의 말풍선이 옛 자리로 남지 않는다)
+  자 검사: 앞 판 자리표·배정, 넘칠 때만 앞 판 배정, 말풍선을 안 미는 사본, 가운데로 돌아갈 때 다시 안 그리는 사본
 이야기꾼(서버): 하네스 서버(임시 DB)에 관리 명령으로 올린다.
   N1 검사: 좋은 장은 통과·저장(DB 옆 narration/, 공개 자료 칸 밖), 나쁜 장 아홉 가지는 거절. 원장 행이 안 생긴다
   N2 /spectator/narration/ 두 주소: 목록·같은 마디, noindex, 없는 날 404
@@ -38,7 +40,10 @@
   N11 띠 높이가 마디가 바뀌어도 그대로(폰·PC, 마디 길이 8~70자). 자 검사: 높이 고정을 뺀 사본은 폰에서 틀림
   N12 동작 그림 여섯(narrator 와 poses 에서): 걷기 = 걷기 그림, 말하기 = 다섯 중 하나(말풍선·띠), 이어진 마디 되풀이 0, 같은 시각이면 같은 그림,
      다섯이 고르게 다 나옴, 몸 키·발끝 ±1px(PC·폰·뒤집힘), 빈 그림·404 0·?v=, 음표가 말풍선·이웃 이름표를 안 덮음, 연출 끔 한 장, 걸음 순서 = 그림 한 장일 때.
-     정답은 docs/spec/snapshot-plaza.md 6절 표와 그림 파일의 점에서 따로 읽는다. 자 검사: 깨뜨린 사본 아홉
+     정답은 docs/spec/snapshot-plaza.md 6절 표와 그림 파일의 점에서 따로 읽는다. 30일치 칸 번호로 바퀴 경계 되풀이도 센다. 자 검사: 깨뜨린 사본 열
+  N13 걷는 이웃: 말풍선이 뜰 때 이미 걷고 있던 이웃은 그 말풍선에 안 닿는다(지나갈 길을 보고 자리·쪽을 고른다). 말하는 도중에 걷기 시작한 이웃은 스칠 수 있다.
+     자 검사: 지나갈 길을 안 보는 사본
+  N14 서성이던(28px/s) 이웃도 산책에 나서면 보통 걸음(110px/s)으로 걷는다. 잔걸음이 남으면 몇 배 오래 걷고 N13 의 어림에서도 빠진다. 자 검사: 안 푸는 사본
 올리기 잡(ops/plaza_narration_push.py): 접속 실패·시간 초과는 다음 회차에 다시·종료 코드 1, 내용 거절은 한 번만·종료 코드 1, 기록과 출력에 주소·키 경로 0
 그 밖: 악사(musician)는 가입 목록에서 빠짐(예약), 그 캐릭터로 가입은 400, 시험 자료 리플레이에 악사 이웃 0
 """
@@ -641,6 +646,104 @@ def crowd_run(browser, work: Path, zones, ns, sub=()) -> dict:
     return out
 
 
+SIGN_BLIND = [("!dx || !signs(dx)", "true")]
+NO_SHIFT = [('if (S.mode === "now") bubbleShifts(list);', "")]
+
+
+def talk_snapshot(zone: str, n: int):
+    """crowd_snapshot 에 더해, 그 구역 이웃 모두가 말풍선을 띄운다(시험 자료 마지막 날의 말풍선 행을 돌려 쓴다)"""
+    rows = [e for e in json.loads(sorted((DATA / "replay").glob("2*.json"))[-1].read_text(encoding="utf-8"))["events"] if e.get("bubble") and str(e.get("actor", "")).startswith("ag_")]
+    base = crowd_snapshot(zone, n)
+
+    def fn(snap):
+        base(snap)
+        day = snap["generated"][:10]   # 칠판 질문이 걸려 있어야 이젤 점선이 그려진다
+        snap["plaza"]["daily_question"] = {"date": day, "today": {"id": "th_dq", "question": "올해 가장 자주 들은 노래 한 곡을 고른다면 무엇인가요?", "source": None, "date": day, "asked_at": day + "T00:10:00+09:00",
+                                                                  "closes_at": day + "T23:59:59+09:00", "answer_count": 0, "answers": []}, "recent": []}
+        for i, r in enumerate([r for r in snap["plaza"]["residents"] if r["zone"] == zone][:n]):
+            e = rows[i * 7 % len(rows)]
+            r.update(bubble={"icon": e["bubble"], "event_id": e["id"]}, dim=False)
+    return fn
+
+
+def bubble_over(m: dict) -> list:
+    """[(말하는 이웃, 이름표가 덮인 이웃)…]. 상자는 DOM 에서 잰 것"""
+    def hit(a, b):
+        return a[0] < b[2] - 0.5 and b[0] < a[2] - 0.5 and a[1] < b[3] - 0.5 and b[1] < a[3] - 0.5
+    at = {s["id"]: s["at"] for s in m["stands"] if s["id"] in m["rel"]}
+    W = {i: {k: [(x + a, y + b, x + c, y + d) for a, b, c, d in m["rel"][i][k]] for k in ("tags", "bub")} for i, (x, y) in at.items()}
+    return [(i, j) for i in at for j in at if i != j and any(hit(b, t) for b in W[i]["bub"] for t in W[j]["tags"])]
+
+
+SIGN_HIT_JS = """() => { const out = [], R = (e) => e.getBoundingClientRect(), on = (a, b) => a.width > 0 && b.width > 0 && a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+  for (const f of document.querySelectorAll('#pzFigures .pz-agent:not([hidden])')) { const b = f.querySelector('.pz-bubble'); if (!b || !b.offsetParent) continue;
+    for (const s of document.querySelectorAll('#pzThings .pz-zone, #pzThings .pz-place, #pzThings .pz-qlead')) { if (!s.offsetParent) continue;
+      const r = R(s), line = s.classList.contains('pz-qlead');   // 점선은 왼쪽 세로 선만
+      const q = line ? {left: r.left, right: r.left + 3, top: r.top, bottom: r.bottom, width: 3} : r, m = R(b);
+      if (on(m, q)) out.push([f.dataset.id, line ? 'lead' : (s.dataset.place || s.dataset.zone || s.textContent.trim().slice(0, 8)), Math.round(Math.min(m.right, q.right) - Math.max(m.left, q.left))]); } }
+  return out; }"""
+
+
+def talk_run(browser, work: Path, sub=()) -> dict:
+    """(구역, 수) → {over: 덮은 쌍, signs: (이웃, 구역·장소 이름표나 이젤 점선) → 가린 폭(화면 px), bub: 이웃 → 말풍선 상자(제 발끝 기준), errs}"""
+    out = {}
+    for z in ("board", "bench", "market", "stage", "stele"):
+        for n in (3, 6, 9):
+            url, srv = serve(make_site(work, "talk", js_sub=sub, snap_fn=talk_snapshot(z, n)))
+            try:
+                P = Page(browser, url + "/?mode=now&motion=0", NOW_WALL, motion=False)
+                until(P.pg, "Plaza.stats().stands.length > 0", tries=100)
+                P.run(400)
+                m = P.ev(DAY_JS)
+                out[z, n] = {"over": bubble_over(m), "signs": {(i, k): w for i, k, w in P.ev(SIGN_HIT_JS)}, "bub": {i: r["bub"] for i, r in m["rel"].items() if r["bub"]}, "errs": P.errs}
+                P.close()
+            finally:
+                srv.shutdown()
+    return out
+
+
+def talk_bad(a: dict, b: dict) -> list:
+    """C5 어김. a = 지금 판, b = 말풍선을 늘 가운데 두는 사본(같은 자리)"""
+    n = {k: (len(b[k]["over"]), len(a[k]["over"])) for k in a}
+    bad = [f"{k[0]} {k[1]}명 늘어남 {v}" for k, v in n.items() if v[1] > v[0]]
+    bad += [f"게시판 {k[1]}명 {v}" for k, v in n.items() if k[0] == "board" and v[1] > 1]
+    if sum(v[1] for v in n.values()) * 2 > sum(v[0] for v in n.values()):
+        bad.append(f"합 {sum(v[0] for v in n.values())}→{sum(v[1] for v in n.values())}")
+    return bad
+
+
+# 시험 사본에만: 화면이 정한 밀기 값(f.bubble.dx)을 밖에서 읽게 한다
+PEEK = [("  window.Plaza = {\n", "  window.__S = S;\n  window.Plaza = {\n")]
+STALE_SHIFT = [("      if (b.dx) f.dirty = true;   // 밀어 뒀던", "      // 밀어 뒀던")]
+BX_JS = """() => [...__S.agents.values()].filter((f) => f.shown && f.bubble && f.target).map((f) => { const e = f.el.querySelector('.pz-bubble');
+  return [f.id.slice(-4), f.bubble.dx || 0, e ? parseFloat(e.style.getPropertyValue('--bx')) || 0 : null]; })"""
+
+
+def replay_shifts(browser, work: Path, sub=()) -> dict:
+    """시험 자료의 모든 날을 60배로 끝까지: 말풍선 표본 수, 밀린 표본 수, 그려진 자리가 정한 값과 다른 표본"""
+    out = {"n": 0, "shift": 0, "bad": [], "errs": []}
+    url, srv = serve(make_site(work, "rpshift", js_sub=PEEK + list(sub)))
+    try:
+        for d in sorted(p.stem for p in (DATA / "replay").glob("2*.json")):
+            P = Page(browser, url + f"/?view=plaza&motion=1&date={d}&autopause=0&speed=60", NOW_WALL)
+            until(P.pg, f"Plaza.stats().date === '{d}' && Plaza.stats().expected != null", tries=80)
+            P.ev("Plaza.replay({speed: 60, autopause: false})")
+            for _ in range(4000):
+                P.pg.clock.run_for(400)
+                for who, dx, bx in P.ev(BX_JS):
+                    out["n"] += 1
+                    out["shift"] += dx != 0
+                    if bx is None or abs(bx - dx) > 0.6:
+                        out["bad"].append((d, who, dx, bx))
+                if not P.ev("Plaza.stats().playing"):
+                    break
+            out["errs"] += P.errs
+            P.close()
+    finally:
+        srv.shutdown()
+    return out
+
+
 def crowd_checks(C, browser, work: Path) -> None:
     G = "자리 붐빔"
     R = crowd_run(browser, work, CROWD_ZONES, (3, 6, 9, 11))
@@ -652,6 +755,22 @@ def crowd_checks(C, browser, work: Path) -> None:
     hid = {k: v["hid"] for k, v in R.items() if v["hid"]}
     C.check(G, "C3 자리표가 차서 가까운 바닥에 선 이웃은 구역·장소 이름표나 소품에 안 가림", not hid and sum(v["off"] for v in R.values()) > 0, hid or f"자리표 밖 {sum(v['off'] for v in R.values())}명")
     C.check(G, "페이지 오류 0", not any(v["errs"] for v in R.values()), "")
+    a, b = talk_run(browser, work), talk_run(browser, work, NO_SHIFT)
+    n = {f"{z} {k}": f"{len(b[z, k]['over'])}→{len(a[z, k]['over'])}" for z, k in a}
+    bad = talk_bad(a, b)
+    C.check(G, "C5 모두가 말할 때(다섯 구역 × 3·6·9명) 남의 말풍선이 이름표를 덮은 쌍: 어디서도 안 늘고, 게시판은 1 아래, 합 절반 아래", not bad and not any(v["errs"] for v in a.values()), bad or n)
+    moved = [(k, i[-4:]) for k, v in a.items() for i, q in v["bub"].items() if i not in {x for x, _ in b[k]["over"]} and abs(q[0][0] - b[k]["bub"][i][0][0]) > 1]
+    C.check(G, "C5 이름표를 안 덮던 말풍선은 가운데 그대로", not moved, moved[:4])
+    def new(r):   # 가운데에 뒀을 때는 안 가리던 것
+        d = {f"{z} {k}명": [(i[-4:], q, w) for (i, q), w in r[z, k]["signs"].items() if (i, q) not in b[z, k]["signs"]] for z, k in r}
+        return {k: v for k, v in d.items() if v}
+    C.check(G, "C5 밀어서 새로 가린 구역·장소 이름표·이젤 칠판 점선 0", not new(a), new(a))
+    w = new(talk_run(browser, work, SIGN_BLIND))
+    C.check("자리 붐빔 (자 검사)", "이름표·점선을 안 보고 미는 사본 → C5 틀림", bool(w), w)
+    C.check("자리 붐빔 (자 검사)", "말풍선을 안 미는 사본 → C5 틀림", bool(talk_bad(b, b)), talk_bad(b, b)[:3])
+    r, q = replay_shifts(browser, work), replay_shifts(browser, work, STALE_SHIFT)
+    C.check(G, "C6 리플레이(시험 자료 모든 날): 민 말풍선이 있고, 그려진 자리 = 정한 자리(말하는 이웃이 자리를 옮기면 가운데로도 돌아온다)", r["shift"] > 0 and not r["bad"] and not r["errs"], r["bad"][:4] or f"표본 {r['n']}, 밀린 {r['shift']}")
+    C.check("자리 붐빔 (자 검사)", "가운데로 돌아갈 때 다시 안 그리는 사본 → C6 틀림", bool(q["bad"]), q["bad"][:3])
     m = crowd_run(browser, work, ("board",), (3, 9), (OLD_BOARD, RING))
     C.check("자리 붐빔 (자 검사)", "앞 판 자리표·배정(간격 55, 넘치면 +38 +14) → C1 틀림(3명·9명 다)", all(v["pairs"] for v in m.values()), {k[1]: v["pairs"] for k, v in m.items()})
     m = crowd_run(browser, work, ("board",), (9,), (GRID9,))
@@ -709,8 +828,18 @@ def narration_unit(C, G: str) -> None:
                                 "소 리가 답을 남겼어요 저녁에", "소-리 다녀감 그날 저녁에", "늦은 등 불이 왔어요 그날", "자세한 건 example。com 에 있어요", "예시。kr 에 가 보세요 이웃들")}
     C.check(G, "N1 벌려 쓴 금지어·두 글자 이름, 「。」로 쓴 주소 거절", all(len(e) == 1 for e in bad.values()), {t: e for t, e in bad.items() if len(e) != 1})
     ok = {t: errs(t) for t in ("이번 주 인기 글은 캐럴 이야기였어요", "광장에서 버스 이야기를 나눴어요", "네모 델타 이야기로 웃었어요 다들", "행운 영수증을 모으는 이웃이 있었어요", "한 주 인사를 나누며 마무리했어요",
-                               "다음 주 인도 여행 이야기를 했어요", "소 리본을 단 이웃이 다녀갔어요", "이웃 다섯이 모였어요。분수 앞에서요")}
+                               "다음 주 인도 여행 이야기를 했어요", "소 리본을 단 이웃이 다녀갔어요", "이웃 다섯이 모였어요。분수 앞에서요",
+                               "글이 가장 많은 건 이번 주 인가 봐요", "이번 토 큰 모임이 열린대요 분수 앞", "다음 배 포도 순서로 간식을 나눴어요", "사과 배 포도 감을 나눠 먹었어요")}
     C.check(G, "N1 낱말 경계가 우연히 이어진 보통 글은 통과", not any(ok.values()), {t: e for t, e in ok.items() if e})
+    near = {t: errs(t) for t in ("광장 주 인가 봐요 그 이웃이", "이번 주 인이 다녀갔어요 광장에", "토 큰 이야기를 길게 나눴어요", "이번 토 큰을 나눴어요 다들", "배 포도 했어요 그날 저녁에", "이번 배 포는 조용했어요 다들")}
+    C.check(G, "N1 위 보통 글과 닮은 벌려 쓴 금지어는 그대로 거절", all(len(e) == 1 for e in near.values()), {t: e for t, e in near.items() if len(e) != 1})
+    keep = N.PLAIN_RE
+    try:
+        N.PLAIN_RE = re.compile(r"(?!)")
+        mut = {t: errs(t) for t in ok}
+    finally:
+        N.PLAIN_RE = keep
+    C.check(G, "자 검사: 앞뒤를 보는 보통 말 목록을 빼면 위 보통 글 넷이 거절된다", sum(bool(e) for e in mut.values()) == 4, [t for t, e in mut.items() if e])
 
 
 def admin(S, *args, stdin: str | None = None) -> tuple[int, dict]:
@@ -1135,6 +1264,28 @@ def judge_watch(w: list, step=0.5) -> dict:
             "still": still_max, "jumps": jumps, "secs": len(w) * step, "stuck": sum(1 for x in w if (x["n"] or {}).get("stuck"))}
 
 
+def passed_by(w: list, step=0.5) -> dict:
+    """말풍선이 뜰 때 이미 걷고 있던 이웃이, 그 말풍선이 떠 있는 동안 몸·이름표·말풍선으로 닿은 시간(초). 말하는 도중에 걷기 시작한 이웃은 other 로 따로 센다"""
+    out = {"talk": 0.0, "hit": 0.0, "other": 0.0, "walkers": 0, "who": []}
+    early = set()
+    for i, x in enumerate(w):
+        was = {a["id"]: a for a in w[i - 1]["A"]} if i else {}
+        go = {a["id"] for a in x["A"] if a["id"] in was and abs(a["x"] - was[a["id"]]["x"]) + abs(a["y"] - was[a["id"]]["y"]) > 3}
+        if not x["bubble"]:
+            early = set()
+            continue
+        if not i or not w[i - 1]["bubble"]:
+            early = set(go)
+            out["walkers"] += len(go)
+        out["talk"] += step
+        on = {a["id"] for a in x["A"] if a["id"] in go and any(ov(x["bubble"], b) for b in a["tags"] + a["bub"] + ([a["body"]] if a["body"] else []))}
+        out["hit"] += step * bool(on & early)
+        out["other"] += step * bool(on - early)
+        out["who"] += [(i, a[-4:]) for a in on & early]
+        early &= go                                             # 한 번 멈춘 이웃이 다시 나서면 새로 걷는 이웃이다
+    return out
+
+
 def bad_watch(j: dict) -> list[str]:
     out = []
     if j["hidden"]:
@@ -1354,6 +1505,26 @@ def pose_run(browser, site: Path, secs=100, vw=1440, vh=900, hold=None) -> tuple
         srv.shutdown()
 
 
+PIC_DAYS = 30
+PIC_JS = f"""() => {{ const k0 = Math.floor(Date.now() / 20000), n = {PIC_DAYS} * 4320, out = []; for (let i = 0; i < n; i++) out.push(Plaza.narrPicAt(k0 + i)); return {{k0, out}}; }}"""
+
+
+def pose_long(browser, site: Path) -> dict:
+    """칸 번호만으로 30일치(129,600칸) 말하는 동작을 뽑아 센다: 바로 앞 칸과 같은 그림(rep), 그 가운데 다섯 장 한 바퀴의 경계(edge), 그림마다 칸 수"""
+    url, srv = serve(site)
+    try:
+        P = open_page(browser, url, "now", 1280, 800)
+        x = P.ev(PIC_JS)
+        seen = P.ev(WATCH_JS)
+        P.close()
+    finally:
+        srv.shutdown()
+    v, k0 = x["out"], x["k0"]
+    rep = [k0 + i for i in range(1, len(v)) if v[i] == v[i - 1]]
+    return {"n": len(v), "rep": len(rep), "edge": sum(k % 5 == 0 for k in rep), "cnt": {n: v.count(n) for n in sorted(set(v))},
+            "same": seen["pose"]["strip"] == f"{v[seen['n']['slot'] - k0]}.webp"}
+
+
 def pose_slots(w: list) -> dict:
     return {x["n"]["slot"]: x["pose"]["strip"] for x in w}
 
@@ -1428,6 +1599,9 @@ def pose_checks(C, browser, work: Path) -> None:
             and all(m[k] != m[k + 1] for k in m if k + 1 in m), cnt)
     C.check(G, "N12 연출 끔: 한 장 고정(문서 표의 그림), 띠도 같은 그림, 자리 ±1px",
             all(x["pose"]["file"] == x["pose"]["strip"] == f"{T['still'][0]}.webp" and max(map(abs, pose_off(x, shapes))) <= 1 for x in still), [x["pose"]["file"] for x in still])
+    lg = pose_long(browser, site)
+    C.check(G, f"N12 {PIC_DAYS}일치 칸 번호 전부: 바로 앞 칸과 같은 그림 0, 다섯이 같은 수, 화면 그림 = 그 칸의 그림", lg["n"] == PIC_DAYS * 4320 and not lg["rep"] and sorted(lg["cnt"]) == sorted(T["talk"])
+            and max(lg["cnt"].values()) - min(lg["cnt"].values()) <= 2 and lg["same"], lg)
     # 이야기가 없으면 여섯 장을 안 읽는다
     url, srv = serve(make_site(work, "pose_none"))
     try:
@@ -1456,6 +1630,9 @@ def pose_checks(C, browser, work: Path) -> None:
         got = pose_bad(x, T, shapes)
         miss = sum(c == 404 for _, c in rs)
         C.check(G, f"{name} → 「{want}」 판정 틀림", want in got and (miss > 0) == ("주소" in name), {k: v[:2] for k, v in got.items()} | {"404": miss} if sys.version_info >= (3, 9) else str(got)[:200])
+
+    lg = pose_long(browser, make_site(work, "pose_edge", narr=narr, js_sub=[("if (c > 0 && n > 1) { const q", "if (false) { const q")]))
+    C.check(G, f"한 바퀴 경계에서 같은 그림을 피하는 규칙을 뺀 사본 → {PIC_DAYS}일치 되풀이 판정 틀림(모두 바퀴 경계)", lg["rep"] > 1000 and lg["edge"] == lg["rep"], lg)
 
     def raw(d: Path):   # 발 맞추기를 안 한 원본처럼: 속삭임 그림을 21/360 왼쪽으로
         from PIL import Image
@@ -1524,6 +1701,71 @@ def strip_heights(browser, url: str) -> dict:
     return out
 
 
+NO_PASS = [("&& !(at && B.pass.some(", "&& !(false && B.pass.some(")]
+# 산책 칸이 바뀌는 순간 모두가 서성이던 중으로 만든 자료(어느 이웃이 그때 서성이는지는 판마다 달라서)
+ALL_PACING = [("    const list = S.nowOrder || [];\n", "    const list = S.nowOrder || [];\n    for (const f of list) f.pace = true;\n")]
+KEEP_PACE = [("> 40) f.pace = null;", "> 40) f.pace = f.pace;")]
+
+
+def long_walks(w: list) -> list:
+    """[(이웃, 이어 걸은 거리, 그 가운데 잔걸음(40px/s 아래)으로 이어 간 가장 긴 거리)…] 60px 넘게 이어 걸은 것만. 창 양끝에 걸친 걸음은 안 센다.
+    평균 빠르기로 재지 않는다: 칸이 바뀌기 직전의 서성이기(±22)가 산책에 바로 이어지면 멀쩡한 걸음도 평균이 느려진다. 문(한 표본에 200px 넘게)은 거리에서 뺀다"""
+    out, run = [], {}
+    for i in range(1, len(w)):
+        a, b = ({q["id"]: q for q in x["A"]} for x in (w[i - 1], w[i]))
+        sec = (w[i]["at"] - w[i - 1]["at"]) / 1000
+        for k in a.keys() & b.keys():
+            d = ((a[k]["x"] - b[k]["x"]) ** 2 + (a[k]["y"] - b[k]["y"]) ** 2) ** 0.5
+            if d > 3:
+                r = run.setdefault(k, {"all": 0.0, "slow": 0.0, "most": 0.0, "i": i})
+                if d < 200:
+                    r["all"] += d
+                    r["slow"] = r["slow"] + d if d / sec < 40 else 0.0
+                    r["most"] = max(r["most"], r["slow"])
+            elif k in run:
+                r = run.pop(k)
+                if r["all"] > 60 and r["i"] > 1:
+                    out.append((k[-4:], round(r["all"]), round(r["most"])))
+    return out
+
+
+def pass_checks(C, browser, work: Path) -> None:
+    """N13 산책으로 걷는 이웃과 말풍선: 「지금」 산책은 2분 칸이 바뀔 때 한꺼번에 나서므로 네 칸(8분) 넘게 잰다"""
+    G, narr, R = "이야기꾼 (걷는 이웃)", {"2026-09-26": narr_file("2026-09-26", LINES_NOW, "evening")}, {}
+    for name, sub in (("지금 판", ()), ("사본", NO_PASS)):
+        url, srv = serve(make_site(work, f"pass_{len(sub)}", narr=narr, js_sub=sub, snap_fn=quiet_snapshot))
+        try:
+            R[name], errs = {}, []
+            for d in ("center", "east"):
+                P = open_page(browser, url, "now", 1440, 900)
+                if d != "center":
+                    go_district(P, d)
+                R[name][d] = passed_by(watch(P, 500))
+                errs += P.errs
+                P.close()
+        finally:
+            srv.shutdown()
+        if name == "지금 판":
+            C.check(G, "N13 페이지 오류 0", not errs, errs[:2])
+    tot = {k: {q: round(sum(v[d][q] for d in v), 1) for q in ("talk", "hit", "other")} for k, v in R.items()}
+    C.check(G, "N13 말풍선이 뜰 때 이미 걷던 이웃이 그 말풍선에 닿은 시간 1초 아래(중앙·동쪽 500초씩), 말풍선은 60초 넘게 뜸", tot["지금 판"]["hit"] <= 1 and tot["지금 판"]["talk"] > 60, tot["지금 판"])
+    C.check("이야기꾼 (자 검사)", "지나갈 길을 안 보는 사본 → N13 틀림", tot["사본"]["hit"] > 1, tot["사본"])
+    L = {}
+    for name, sub in (("지금 판", ALL_PACING), ("사본", ALL_PACING + KEEP_PACE)):
+        url, srv = serve(make_site(work, f"pace_{len(sub)}", js_sub=sub, snap_fn=quiet_snapshot))
+        try:
+            P = Page(browser, url + "/?mode=now&motion=1", NOW_WALL)
+            until(P.pg, "Plaza.stats().stands.length > 0", tries=100)
+            P.run(8000)
+            L[name] = long_walks(watch(P, 480))
+            P.close()
+        finally:
+            srv.shutdown()
+    slow = {k: [x for x in v if x[2] > 60] for k, v in L.items()}
+    C.check(G, "N14 서성이던 이웃도 산책에 나서면 보통 걸음(이어 걸은 길 가운데 잔걸음 40px/s 아래로 이어 간 거리 60px 안, 8분)", len(L["지금 판"]) >= 5 and not slow["지금 판"], slow["지금 판"][:4] or f"{len(L['지금 판'])}번, 잔걸음 최장 {max((x[2] for x in L['지금 판']), default=0)}px")
+    C.check("이야기꾼 (자 검사)", "서성이던 걸음을 안 푸는 사본 → N14 틀림", bool(slow["사본"]), slow["사본"][:3])
+
+
 def narrator_mutants(C, browser, work: Path) -> None:
     G = "이야기꾼 (자 검사)"
     narr = {"2026-09-26": narr_file("2026-09-26", LINES_NOW, "evening")}
@@ -1542,10 +1784,10 @@ def narrator_mutants(C, browser, work: Path) -> None:
     j = judge_watch(run("m_bodyhit", [("    return B.near.some((x) => overlap(b, x, g)", "    return false && B.near.some((x) => overlap(b, x, g)"),
                                       ("if (!st.stuck && (!narrStands(st.b, B) || (st.walking && !narrPathClear(st.p, st.b, B))))", "if (false)")], secs=120))
     C.check(G, "몸 피하기를 뺀 사본: N6 「선 이웃과 몸 겹침」이 잡는다", bool(j["touch"]), brief(j) + f" · {j['touch'][:2]}")
-    j = judge_watch(run("m_bubhit", [("      && !B.near.some((b) => overlap(r, b, g)) && !B.fixed.some((b) => overlap(r, b, g));", "      ;")]))
+    j = judge_watch(run("m_bubhit", [("      && !B.near.some((b) => overlap(r, b, g)) && !B.fixed.some((b) => overlap(r, b, g))\n", "\n")]))
     C.check(G, "말풍선 피하기를 뺀 사본: N6 「말풍선 겹침」이 잡는다", bool(j["bub"]), str(j["bub"][:2]))
     j = judge_watch(run("m_stay", [("      if (t < go) return;", "      return;"),
-                                   ("    const c = narrChoose(st.about, st.d, st.k, st.leg, st.p, st.said);", "    const c = { i: null, p: st.p.slice() };")]))
+                                   ("    const c = narrChoose(st.about, st.d, st.k, st.leg, st.p, st.said, now);", "    const c = { i: null, p: st.p.slice() };")]))
     C.check(G, "자리에 서 있기만 하는 사본: N6 「걸어 다님」이 잡는다", any("서 있음" in b or "걸음" in b for b in bad_watch(j)), str(bad_watch(j))[:160])
     j = judge_watch(run("m_hide", [('    el.classList.toggle("bystrip", !talk);', '    el.hidden = !talk && !st.walking; el.classList.toggle("bystrip", !talk);')]))
     C.check(G, "말풍선이 없을 때 숨는 사본: N6 「숨지 않음」이 잡는다", j["hidden"] > 0, f"숨음 {j['hidden']}표본")
@@ -1644,6 +1886,7 @@ def main(argv=None) -> int:
                     crowd_checks(C, br, work)
                 if a.only in (None, "narrator"):
                     narrator_screen(C, br, work, cap)
+                    pass_checks(C, br, work)
                     narrator_mutants(C, br, work)
                 if a.only in (None, "narrator", "poses"):
                     pose_checks(C, br, work)

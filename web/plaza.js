@@ -950,6 +950,7 @@
       const b = node("div", "pz-bubble");
       b.dataset.event = f.bubble.event_id || "";
       if (f.bubble.post) b.dataset.post = f.bubble.post;
+      if (f.bubble.dx) b.style.setProperty("--bx", `${f.bubble.dx}px`);
       const ic = node("img");
       ic.src = img("icons/" + f.bubble.icon + ".png");
       ic.alt = "";
@@ -1134,6 +1135,11 @@
   }
 
   // 걸어갈 길: 같은 동네면 곧장, 다른 동네면 나가는 문 → (순간 이동) 옆 동네 들어오는 문 → 자리. 연출 켬일 때만 쓰인다
+  /** 갈 곳이 바뀌었을 때 나서는 길. 서성이던(28px/s) 이웃이 나서면 보통 걸음(110px/s)으로: 안 풀면 산책 내내 잔걸음이라 몇 배 오래 걸리고, 이야기꾼이 그 길을 못 본다(12-24) */
+  function walkTo(f) {
+    if (Math.hypot(f.target[0] - f.pos[0], f.target[1] - f.pos[1]) > 40) f.pace = null;
+    return routeTo(f, f.target);
+  }
   function routeTo(f, to) {
     const a = distOf(f.pos[0]), b = distOf(to[0]), s = Math.sign(b - a), path = [];
     for (let d = a; d !== b; d += s) {
@@ -1179,6 +1185,35 @@
     }
     for (const [f, s, last] of rest) stand(f, slotSpread(s).find((q) => strollFree(strollBoxes(f, q, false), placed)) || last);
     benchMore(more);
+    if (S.mode === "now") bubbleShifts(list);   // 산책보다 먼저: 산책하는 이웃이 민 자리의 말풍선을 비켜 간다. 리플레이는 산책 뒤에(말풍선이 뜰 때 서 있는 자리로)
+  }
+  /** 말풍선을 옆으로 밀기(12-24): 머리 위 가운데에 두면 뒷줄 이웃의 이름표를 덮을 때만, 덜 덮는 쪽으로 가장 조금 민다(꼬리는 말하는 이웃 쪽 끝에 남는다).
+      말풍선 하나에 한 번 정한다(자리가 바뀌면 다시): 떠 있는 동안 옆으로 움직이지 않게. 안 덮던 말풍선은 그대로 가운데다 */
+  const BUBBLE_REACH = 70, BUBBLE_CLEAR = 6;   // 말풍선 끝이 말하는 이웃 가운데에서 떨어져도 되는 거리, 이름표와 두는 틈 (세계 px)
+  function bubbleShifts(list) {
+    const on = list.filter((f) => f.shown && !f.crowd && f.target);
+    for (const f of on) {
+      const b = f.bubble, key = f.target.join();
+      if (!b || b.at === key) continue;
+      if (b.dx) f.dirty = true;   // 밀어 뒀던 말풍선의 이웃이 자리를 옮김: 가운데로 돌아가는 것도 다시 그린다
+      b.at = key; b.dx = 0;
+      const mine = strollBoxes(f, f.target, true)[2], near = on.filter((g) => g !== f).map((g) => strollBoxes(g, g.target, true));
+      const tags = near.map((x) => x[1]).filter((t) => t.top < mine.bottom && t.bottom > mine.top), d = DISTRICTS[distOf(f.target[0])];
+      const score = (dx) => {
+        const m = shiftBox(mine, dx, 0), n = (bs) => bs.filter((x) => x && overlap(m, x)).length;
+        return n(tags) * 4 + n(near.map((x) => x[2])) * 3 + n(STROLL_SIGNS) * 3 + (m.left < d.x0 + 8 || m.right > d.x0 + W - 8 ? 8 : 0) + n(near.map((x) => x[0]));
+      };
+      if (!tags.some((t) => overlap(mine, t))) continue;
+      const far = (mine.right - mine.left) / 2 + BUBBLE_REACH;
+      // 가운데일 때 안 가리던 구역·장소 이름표를 밀어서 새로 가리지 않는다(이미 걸친 것은 이웃 이름표가 먼저다). 이젤 칠판 점선은 가장 긴 말풍선(390)으로 대 본다
+      const wide = box(f.target[0], 390, mine.top, mine.bottom);
+      const signs = (dx) => STROLL_SIGNS.some((b) => { const m = b === DQ_LEAD_BOX ? wide : mine; return overlap(shiftBox(m, dx, 0), b) && !overlap(m, b); });
+      const best = [0, ...tags.flatMap((t) => [t.right + BUBBLE_CLEAR - mine.left, t.left - BUBBLE_CLEAR - mine.right])].filter((dx) => Math.abs(dx) <= far)
+        .filter((dx) => !dx || !signs(dx))
+        .map((dx) => [dx, score(dx)]).sort((x, y) => x[1] - y[1] || Math.abs(x[0]) - Math.abs(y[0]) || x[0] - y[0])[0];
+      b.dx = Math.round(best[0]);
+      if (b.dx) f.dirty = true;
+    }
   }
   const slotFree = (f, p, placed) => { const mine = strollBoxes(f, p, false); return !placed.some((o) => o.some((b) => mine.some((m) => overlap(m, b)))); };
   /** 자리표가 찬 구역의 넘친 자리: 같은 동네 바닥 격자를 그 구역 자리에서 가까운 순으로. 다른 구역 자리에 걸치는 칸(그 구역에 누가 오면 비켜야 하니)과
@@ -1274,13 +1309,14 @@
     const a = who(f.id) || {}, op = !!a.operator, owe = S.mode === "now" && !!oweOf(f.id);
     const sub = op || (S.mode === "now" && f.dim && f.next), low = 20 + (owe ? 20 : 0) + (sub ? 13 : 0), h = heightAt(y), foot = y - low;   // 이름표 19, 답할 차례 20, 아랫줄 13 (12-24 실측)
     const out = [box(x, h * 0.75, foot - h, foot), box(x, Math.max(textW(a.nickname, 12.5) + 18 + (op ? 34 : 0) + (f.zone === "arch" && S.mode === "now" ? 48 : 0), owe ? 122 : 0, sub ? 106 : 0), foot, y)];
-    if (bub && (f.bubble || f.typeTag)) out.push(box(x, f.typeTag && !f.bubble ? 120 : Math.min(390, 50 + textW(f.bubble.text, 13) + textW(f.bubble.snippet, 13)), foot - h - 42, foot - h));
+    if (bub && (f.bubble || f.typeTag)) out.push(box(x + ((f.bubble && f.bubble.dx) || 0), f.typeTag && !f.bubble ? 120 : Math.min(390, 50 + textW(f.bubble.text, 13) + textW(f.bubble.snippet, 13)), foot - h - 42, foot - h));
     return out;
   }
   /** 붙박이: 이름표에 가리지 않고, 소품 뒤에 숨지 않게 */
   // 이름표 폭(12-24 실측 105~149, 물음 우물만 「하루 넘게 답을 기다리는 글 없음」 때 236). 이름 옆 숫자 글자가 바뀌어도 자리가 안 바뀌게 가장 넓은 값으로 고정
+  const DQ_LEAD_BOX = box(DQ_LEAD_X, 48, DQ_CARD_SKY[1], PLACES.daily_q.at[1]);
   const STROLL_SIGNS = [...Object.values(ZONES), ...Object.values(PLACES)].map((z) => box(z.at[0], z === PLACES.well ? 240 : 156, z.at[1], z.at[1] + 28))
-    .concat([box(DQ_LEAD_X, 48, DQ_CARD_SKY[1], PLACES.daily_q.at[1])]);   // 이젤 칠판 점선도 붙박이로(서성이기 ±22 몫까지)
+    .concat([DQ_LEAD_BOX]);   // 이젤 칠판 점선도 붙박이로(서성이기 ±22 몫까지)
   const SLOT_SPOTS = Object.entries(SLOTS).filter(([z]) => STROLL_ZONES.has(z)).flatMap(([, s]) => s);
   const STROLL_SEATS = Object.values(SLOTS).flat().map(([x, y]) => box(x, heightAt(y) * 0.5, y - 20 - heightAt(y), y));   // 구역 자리의 몸: 새로 올 이웃 몫
   const STROLL_PROPS = [...PROPS.map(([, x, y, w]) => [x, y, w]), ...Object.values(PLACES).map((p) => p.prop.slice(1))];
@@ -1354,7 +1390,7 @@
     assignSlots(list);
     strollPass(list, Date.now(), "now");
     for (const f of list) {
-      if (before.get(f.id) !== f.target.join()) f.path = S.motion ? routeTo(f, f.target) : (f.pos = f.target.slice(), []);
+      if (before.get(f.id) !== f.target.join()) f.path = S.motion ? walkTo(f) : (f.pos = f.target.slice(), []);
       if (f.dirty) { paintFigure(f); f.dirty = false; }
     }
   }
@@ -1411,7 +1447,7 @@
     for (const f of list) {
       f.shown = true;
       if (!f.pos || !S.motion) f.pos = (first && S.motion && f.zone === "arch") ? GATE.slice() : f.target.slice();
-      f.path = S.motion && (f.pos[0] !== f.target[0] || f.pos[1] !== f.target[1]) ? routeTo(f, f.target) : [];
+      f.path = S.motion && (f.pos[0] !== f.target[0] || f.pos[1] !== f.target[1]) ? walkTo(f) : [];
       if (!S.motion) f.pos = f.target.slice();
       paintFigure(f);
       moveFigure(f);
@@ -1611,9 +1647,10 @@
     const before = new Map(list.map((f) => [f.id, f.target && f.target.join()]));
     assignSlots(list);
     strollPass(list, rp.t, "replay");
+    bubbleShifts(list);
     for (const f of list) {
       if (!f.pos) f.pos = f.target.slice();
-      if (before.get(f.id) !== f.target.join()) f.path = S.motion ? routeTo(f, f.target) : (f.pos = f.target.slice(), []);
+      if (before.get(f.id) !== f.target.join()) f.path = S.motion ? walkTo(f) : (f.pos = f.target.slice(), []);
       if (f.dirty) { paintFigure(f); f.dirty = false; }
     }
     if (focus && camActive()) { CAM.track = focus.id; camFocus([focus.pos || focus.target], now); }
@@ -4713,7 +4750,7 @@
   // 리플레이는 그날 이야기의 at 이 지난 마디만. 연출 끄면 고정 자리에 첫 마디. 폰은 무대 안 말풍선 없이 걷고 띠로만 말한다
   const NARR_DIR = window.PLAZA_NARR || "spectator/narration/";
   const NARR_CHAR = "musician", NARR_SLOT_MS = 20000, NARR_SPEED = 50, NARR_NEAR = 3, NARR_STALE_DAYS = 2;
-  const NARR_TALK_MS = 10000, NARR_REST_MS = 2500, NARR_STEP = 120, NARR_BODY_GAP = 12, NARR_SIDES = ["top", "right", "left", "right-low", "left-low"];   // 말풍선을 띄워 두는 시간, 띠로 말할 때 쉬는 시간, 한 번에 걷는 거리(되도록 이만큼 넘게), 이웃과 두는 틈(세계 px, 서성이기 몫), 말풍선 자리 순서
+  const NARR_TALK_MS = 10000, NARR_REST_MS = 2500, NARR_STEP = 120, NARR_BODY_GAP = 12, NARR_PASS_MS = 700, NARR_SIDES = ["top", "right", "left", "right-low", "left-low"];   // 말풍선을 띄워 두는 시간, 띠로 말할 때 쉬는 시간, 한 번에 걷는 거리(되도록 이만큼 넘게), 이웃과 두는 틈(세계 px, 서성이기 몫), 걷는 이웃이 지나갈 때를 어림한 앞뒤 여유, 말풍선 자리 순서
   // 제 자리(발끝, 세계 좌표): 길·빈 땅 쪽. 이웃 자리(SLOTS)·산책 장소 자리에서 70 이상(시험 N6). 12-24 폭 여섯에서 재어 늘림: 붐벼도 양옆에 늘 다닐 길이 남는다. 같은 날 게시판 자리가 넓어져 왼쪽 네 곳을 두 곳으로 바꿈
   const NARR_SPOTS = {
     center: [[290, 625], [950, 690], [1130, 700], [115, 590], [90, 510], [140, 670], [1030, 690], [1200, 690], [930, 716], [970, 640], [1220, 645], [900, 725], [1255, 700]],
@@ -4818,16 +4855,37 @@
   const shiftBox = (r, dx, dy) => ({ left: r.left + dx, right: r.right + dx, top: r.top + dy, bottom: r.bottom + dy });
   /** 화면 px / 세계 px. 무대 요소의 폭은 세계 폭(동네 셋)이 아니라 CSS 폭(2752)이라 그것으로 나눈다(12-24 까지 WORLD_W 로 나눠 3분의 2로 셈했다) */
   const narrK = () => { const st = document.getElementById("pzStage"); return st.getBoundingClientRect().width / st.offsetWidth; };
-  /** {near: 이웃 상자, fixed: 붙박이 상자}. 이웃은 지금 그려진 자리가 아니라 **정해진 자리**(target)로 센다: 걷는 이웃은 갈 곳에 있는 셈 치고,
+  /** 걷는 이웃이 앞으로 지나갈 점들 [x, y, 시계 ms]: 걷는 속도(fsm 의 110px/s, 출발·도착에서 느려지는 몫 0.4초)로 어림한다. 서성이기·제자리로 돌아가는 잔걸음은 뺀다.
+      아직 안 나선 구간(문을 지난 뒤)은 휘는 쪽을 몰라 가운데와 양쪽 끝을 다 센다 */
+  function narrWay(f) {
+    const out = [];
+    if (!S.motion || f.pace || !f.path || !f.path.length || !f.pos) return out;
+    let a = f.pos, t = Date.now();
+    for (const p of f.path) {
+      if (p.warp) { a = p; continue; }
+      const g = f.seg && f.seg.to === p ? f.seg : null, dx = p[0] - a[0], dy = p[1] - a[1], len = g ? g.len - g.s : Math.hypot(dx, dy), n = Math.max(1, Math.ceil(len / 30));
+      for (let i = 0; i <= n; i++) {
+        const at = t + len * i / n / 110 * 1000 + 400 * i / n;
+        if (g) {
+          const u = Math.min(1, (g.s + len * i / n) / g.len), m = 1 - u;
+          out.push([m * m * g.a[0] + 2 * m * u * g.c[0] + u * u * p[0], m * m * g.a[1] + 2 * m * u * g.c[1] + u * u * p[1], at]);
+        } else for (const side of [-1, 0, 1]) { const u = i / n, w = side * 0.36 * u * (1 - u); out.push([a[0] + dx * u - dy * w, a[1] + dy * u + dx * w, at]); }
+      }
+      t += len / 110 * 1000 + 400; a = p;
+    }
+    return out;
+  }
+  /** {near: 이웃 상자, fixed: 붙박이 상자, pass: 걷는 이웃이 지나갈 상자와 그때(from~to)}. 이웃은 지금 그려진 자리가 아니라 **정해진 자리**(target)로 센다: 걷는 이웃은 갈 곳에 있는 셈 치고,
       서성이는 구역(PACERS)은 서성이는 폭만큼 넓힌다. 몸짓·서성임에 흔들리지 않아 같은 자료·같은 시각이면 같은 답이 나온다 */
   function narrBoxes() {
-    const near = [], k = narrK();
+    const near = [], pass = [], k = narrK();
     for (const f of S.agents.values()) {
       if (!f.shown || f.crowd || !f.target) continue;
       const er = f.el.getBoundingClientRect(), dx = (f.target[0] - parseFloat(f.el.style.left)) * k, dy = (f.target[1] - parseFloat(f.el.style.top)) * k;
       if (!er.width) continue;
       const pace = S.motion && PACERS.has(f.zone) && !f.dim && !f.rest, gx = pace ? 22 * k : 0, gy = pace ? 7 * k : 0;
-      const put = (r) => near.push({ left: r.left - gx, right: r.right + gx, top: r.top - gy, bottom: r.bottom + gy });
+      const way = narrWay(f), mine = [];
+      const put = (r) => { near.push({ left: r.left - gx, right: r.right + gx, top: r.top - gy, bottom: r.bottom + gy }); mine.push(r); };
       for (const e of f.el.querySelectorAll(NARR_PARTS)) {
         const r = e.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) put(shiftBox(r, dx, dy));
@@ -4835,9 +4893,10 @@
       // 몸은 몸짓(기울기·튐)이 섞이지 않게 발끝과 키로 셈한다. 가운데 70%, 폭은 넉넉히 키만큼
       const tag = f.el.querySelector(".pz-tag"), foot = (tag ? tag.getBoundingClientRect().top : er.bottom) + dy, h = heightAt(f.target[1]) * k, cx = er.left + er.width / 2 + dx;
       put({ left: cx - h * 0.35, right: cx + h * 0.35, top: foot - h, bottom: foot });
+      for (const [x, y, t] of way) for (const r of mine) pass.push({ ...shiftBox(r, (x - f.target[0]) * k, (y - f.target[1]) * k), from: t - NARR_PASS_MS, to: t + NARR_PASS_MS });
     }
     const fixed = [...document.querySelectorAll(NARR_FIXED)].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
-    return { near, fixed };
+    return { near, fixed, pass };
   }
   /** 몸 상자(화면 px): 그림 상자가 아니라 발 가운데·키로. 그림마다 폭이 달라도(음표·펼친 팔) 자리 셈이 안 바뀐다 */
   function narrBody(b) {
@@ -4864,23 +4923,25 @@
     for (let i = 1; i < n; i++) if (narrBodyHit(m, B, (b[0] - a[0]) * i / n * k, (b[1] - a[1]) * i / n * k)) return false;
     return true;
   }
-  /** 자리 p 에서 말풍선이 들어가는 쪽. 없으면 null(그 마디는 띠로) */
-  function narrSide(p, B) {
+  /** 자리 p 에서 시각 at 부터 말할 때 말풍선이 들어가는 쪽. 없으면 null(그 마디는 띠로) */
+  function narrSide(p, B, at) {
     if (S.phone) return null;
-    return NARR_SIDES.find((side) => narrFits(p, side, B, 4)) || null;
+    return NARR_SIDES.find((side) => narrFits(p, side, B, 4, at)) || null;
   }
-  function narrFits(p, side, B, g) {
+  /** at 이 있으면 그때부터 말하는 동안(NARR_TALK_MS) 지나갈 이웃도 피한다. 말하는 도중에 걷기 시작한 이웃은 안 따진다(스치고 지나간다) */
+  function narrFits(p, side, B, g, at) {
     const wr = document.getElementById("pzWrap").getBoundingClientRect(), r = narrProbe(p, side).bubble;
     return r.left >= wr.left + g && r.right <= wr.right - g && r.top >= wr.top + g && r.bottom <= wr.bottom - g
-      && !B.near.some((b) => overlap(r, b, g)) && !B.fixed.some((b) => overlap(r, b, g));
+      && !B.near.some((b) => overlap(r, b, g)) && !B.fixed.some((b) => overlap(r, b, g))
+      && !(at && B.pass.some((b) => b.to > at && b.from < at + NARR_TALK_MS && overlap(r, b, g)));
   }
   /** 다음에 갈 자리(said = 이 칸 마디를 말풍선으로 이미 말함 → 말풍선 자리를 안 따진다): 몸이 설 수 있고 길이 트인 곳 가운데 말풍선이 들어가는 곳 먼저, 가까운 NARR_NEAR 개 중 씨앗으로 하나.
       길이 트인 곳이 없는데 지금 자리가 이웃과 겹치면 가장 가까운 빈 자리로 비켜난다. 그마저 없으면 stuck(제자리) */
-  function narrChoose(about, d, k, leg, a, said) {
+  function narrChoose(about, d, k, leg, a, said, now) {
     const B = narrBoxes(), sp = NARR_SPOTS[d];
     const free = sp.map((p, i) => ({ i, p, d: Math.hypot(p[0] - a[0], p[1] - a[1]) })).filter((x) => x.d > 50 && narrStands(x.p, B)).sort((x, y) => x.d - y.d || x.i - y.i);
     const open = free.filter((x) => narrPathClear(a, x.p, B));
-    const talk = said ? [] : open.filter((x) => narrSide(x.p, B)), list = talk.length ? talk : open, long = list.filter((x) => x.d >= NARR_STEP);
+    const talk = said ? [] : open.filter((x) => narrSide(x.p, B, now + x.d / NARR_SPEED * 1000)), list = talk.length ? talk : open, long = list.filter((x) => x.d >= NARR_STEP);
     const from = (long.length ? long : list).slice(0, NARR_NEAR);
     if (from.length) return from[Math.floor(rng(`${about}~${d}~step~${k}~${leg}`)() * from.length)];
     if (narrStands(a, B)) return { i: null, p: a.slice() };
@@ -4978,7 +5039,7 @@
       st.p = [st.a[0] + (st.b[0] - st.a[0]) * f, st.a[1] + (st.b[1] - st.a[1]) * f];
       st.walking = f < 1;
       if (st.walking) return;
-      if (st.arrived === null) { st.arrived = st.start + walkMs; st.side = st.said ? null : narrSide(st.b, narrBoxes()); }
+      if (st.arrived === null) { st.arrived = st.start + walkMs; st.side = st.said ? null : narrSide(st.b, narrBoxes(), st.arrived); }
       const go = st.arrived + (st.side ? NARR_TALK_MS : NARR_REST_MS);
       if (t < go) return;
       st.said = st.said || !!st.side;   // 다 말했거나 띠로 말할 땐 또 걷는다
@@ -4987,7 +5048,7 @@
   }
   function narrLeg(st, now) {
     st.leg += 1;
-    const c = narrChoose(st.about, st.d, st.k, st.leg, st.p, st.said);
+    const c = narrChoose(st.about, st.d, st.k, st.leg, st.p, st.said, now);
     Object.assign(st, { a: st.p.slice(), b: c.p.slice(), to: c.i, stuck: !!c.stuck, start: now, arrived: null, side: null, walking: c.i !== null });
     if (Math.abs(st.b[0] - st.a[0]) > 4) st.flip = st.b[0] < st.a[0];
   }
@@ -5084,6 +5145,7 @@
 
   window.Plaza = {
     render, load,
+    narrPicAt: (k) => narrPicAt(k),   // 시험(stroll_narrator N12)이 여러 날치 칸 번호로 되풀이를 센다. 읽기만
     fitDqCard,   // 시험(daily_question)이 질문 글을 바꿔 끼운 뒤 화면이 하는 대로 다시 맞추게(12-23 4차)
     // 3단계 판정 도구(server/tests/stage3_check.py)용. 읽기만 하고 아무것도 안 바꾼다
     stats: () => ({
