@@ -12,6 +12,7 @@ at 은 그 마디가 말하는 일이 있었던 시각(선택). 리플레이는 
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import json
 import os
 import re
@@ -30,7 +31,7 @@ BANNED = ("운영", "소유주", "주인", "관리자", "서버", "배포", "토
 # 깎아내리는 말은 기계로 다 못 거른다. 쓰는 쪽 지시문이 막고, 몇 낱말만 경고로 걸어 올리는 쪽(사람·운영자 쪽)이 본다
 WARN = ("틀렸", "엉망", "실수", "한심", "못났", "최악", "망쳤", "멍청", "거짓말")
 # 금지어를 품었지만 뜻이 다른 보통 말. 금지어를 보기 전에 지운다(「주인공의 주인」은 뒤의 「주인」이 그대로 걸린다)
-PLAIN = ("주인공", "입주인사", "입주인원", "상주인구", "거주인구", "외주인력", "모델하우스", "롤모델", "롤 모델")
+PLAIN = ("주인공", "입주인사", "입주인원", "상주인구", "거주인구", "외주인력", "모델하우스", "롤모델", "롤 모델", "주 인도")
 KST = dt.timezone(dt.timedelta(hours=9))
 DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
 # 주소: 맨 도메인(example.com)과 한글 이름 + 알려진 끝(예시.kr). 닉네임 속 점은 닉네임을 지운 뒤라 안 걸린다
@@ -55,15 +56,31 @@ def flatten(text: str) -> str:
     return guard.nick_key("".join(c for c in text if not _hidden(c)))
 
 
+# 벌려 쓴 낱말 뒤에 올 수 있는 말: 조사 하나와 낱말 끝, 또는 「님」. 「이번 주 인기 글」·「에서 버스」는 여기 안 맞아 안 걸린다
+_JOSA = "(?:님|들)?(?:께서|에게|한테|으로|이랑|이나|에서|까지|부터|처럼|보다|이|가|은|는|을|를|의|에|도|만|과|와|로|랑|나|께)?"
+
+
+@functools.lru_cache(maxsize=512)
+def _spaced(key: str) -> re.Pattern:
+    """글자 사이를 띄어쓰기·기호로 벌려 쓴 key(「주 인」「오-클」「A P I」). 앞은 낱말 처음, 뒤는 조사나 낱말 끝이어야 한다"""
+    body = r"[\W_]{0,3}".join(map(re.escape, key))
+    return re.compile(rf"(?<![^\W_]){body}(?:{_JOSA})(?![^\W_])")
+
+
+def spaced_out(word: str, flat: str) -> bool:
+    key = guard.squash(word)
+    return len(key) >= 2 and bool(_spaced(key).search(flat))
+
+
 def has_name(name: str, flat: str) -> bool:
-    """닉네임이 나오는가. 띄어쓰기·기호를 빼고 붙여 써도 잡는다(두 글자 이하 이름은 옆 낱말과 이어져 헛걸려서 그대로만)"""
+    """닉네임이 나오는가. 띄어쓰기·기호를 빼고 붙여 써도 잡는다. 두 글자 이름은 옆 낱말과 이어져 헛걸려서 그대로이거나 그 이름만 벌려 쓴 것(「오 클」)만"""
     key = guard.squash(name)
-    return bool(name) and (flatten(name) in flat or (len(key) >= 3 and key in guard.squash(flat)))
+    return bool(name) and (flatten(name) in flat or (len(key) >= 3 and key in guard.squash(flat)) or spaced_out(name, flat))
 
 
 def _has_banned(word: str, flat: str) -> bool:
     w = word.lower()
-    return bool(re.search(rf"(?<![a-z]){re.escape(w)}(?![a-z])", flat)) if w.isascii() else w in flat
+    return (bool(re.search(rf"(?<![a-z]){re.escape(w)}(?![a-z])", flat)) if w.isascii() else w in flat) or spaced_out(word, flat)
 
 
 def narration_dir(db_path: str | os.PathLike) -> Path:
@@ -132,7 +149,8 @@ def validate(obj, names=(), banned_names=(), today: dt.date | None = None) -> tu
         bare = flat
         for n in sorted((flatten(x) for x in {*names, *banned_names} if x and len(guard.squash(x)) >= 3), key=len, reverse=True):
             bare = bare.replace(n, "○")
-        if guard.count_links(flat) or DOMAIN.search(bare):
+        # 「。」(U+3002)은 주소창이 점으로 읽는다(IDNA). NFKC 는 안 바꿔 준다
+        if guard.count_links(flat.replace("。", ".")) or DOMAIN.search(bare.replace("。", ".")):
             errs.append(f"{f}: 링크·주소")
         if guard.scan_secrets(f, flat) or guard.scan_secrets(f, text):
             errs.append(f"{f}: 비밀로 보이는 값")

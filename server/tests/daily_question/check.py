@@ -369,7 +369,7 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
                     geo["card"][0] >= geo["wrap"][0] and geo["card"][2] <= geo["wrap"][2] and geo["card"][1] >= geo["wrap"][1]
                     and geo["width"] <= 340.5 and geo["font"] == "14px" and geo["card"][3] <= geo["label"][1] + 0.5
                     and geo["label"][3] <= geo["thing"][1] + 0.5, geo)
-            # 12-23: 카드가 게시판 자리(여섯, x 440~) 사람의 말풍선·몸을 덮지 않는다. 화면 폭 셋(1280·1440·1920)에서 잰다.
+            # 12-23: 카드가 게시판 자리 사람의 말풍선·몸을 덮지 않는다. 화면 폭 셋(1280·1440·1920)에서 잰다.
             # 12-23 재검수: 시험 글이 짧으면(띄어쓰기 섞인 한국어) 겹침 0 이 거짓 통과였다. 실제 길이 말풍선 두 갈래로 잰다
             #  (1) 실제 자료: 띄어쓰기 없는 한국어 16자 넘는 답(A)·이모지 16자 넘는 답(B) → 말풍선 「글 “16자…”」
             #  (2) 말풍선 글을 바꿔 끼운 사본: 「글」·「재현 실패」 × 한국어 16자·이모지 16자, 그리고 인용 조각 상한(300)을 채운 가장 넓은 꼴
@@ -409,7 +409,8 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
             C.check("질문 카드가 말풍선을 안 덮음(1280·1440·1920 × 「글」·「재현 실패」 × 한국어 16자·이모지 16자·조각 상한 꼴)",
                     all(not r["over"] for rs in swaps.values() for r in rs), swaps)
             # 자 검사: 카드를 앞 판 자리·폭으로 돌리면 「덮음」 — f2a20c5(이름표 위 (20, 511), 폭 300)와 그 앞((55, 511), 폭 390).
-            # 12-23 3차에 카드가 하늘 띠로 올라가 앞 판 자리(y 511)도 함께 돌린다
+            # 12-23 3차에 카드가 하늘 띠로 올라가 앞 판 자리(y 511)도 함께 돌린다.
+            # 12-24 게시판 왼쪽 끝 말풍선 칸이 440 → 457 로 물러나 f2a20c5 꼴 카드도 40 오른쪽(60)에 놓는다: 이 검사가 보는 것은 「덮으면 잡는가」다
             PROBE_JS = """([js, left, w, kind, words]) => { const s = document.querySelector('#pzThings .pz-qsign'), q = s.querySelector('.pz-qin'), keep = [s.style.left, s.style.top, q.style.width];
               s.style.left = left + 'px'; s.style.top = '511px'; q.style.width = 'min(340px, calc(' + w + 'px * var(--pz-k, 1)))';
               const r = kind ? (0, eval)('(' + js[1] + ')')([js[0], kind, words]) : (0, eval)('(' + js[0] + ')')();
@@ -418,10 +419,10 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
             for vw, vh in ((1280, 860), (1440, 900)):
                 pg.set_viewport_size({"width": vw, "height": vh})
                 pg.wait_for_timeout(500)
-                probe[vw] = {"ko16": pg.evaluate(PROBE_JS, [[OVER_JS, SWAP_JS], 20, 300, "글", KO16])["over"],
-                             "emoji16": pg.evaluate(PROBE_JS, [[OVER_JS, SWAP_JS], 20, 300, "글", EMO16])["over"]}
+                probe[vw] = {"ko16": pg.evaluate(PROBE_JS, [[OVER_JS, SWAP_JS], 60, 300, "글", KO16])["over"],
+                             "emoji16": pg.evaluate(PROBE_JS, [[OVER_JS, SWAP_JS], 60, 300, "글", EMO16])["over"]}
             probe["old390"] = pg.evaluate(PROBE_JS, [[OVER_JS, SWAP_JS], 55, 390, None, None])["over"]
-            C.check("자 검사: 카드를 f2a20c5 자리·폭((20, 511), 300)으로 돌리면 1280·1440 에서 한국어 16자·이모지 16자 말풍선을 「덮음」",
+            C.check("자 검사: 카드를 f2a20c5 꼴((60, 511), 폭 300)로 돌리면 1280·1440 에서 한국어 16자·이모지 16자 말풍선을 「덮음」",
                     all(probe[v]["ko16"] and probe[v]["emoji16"] for v in (1280, 1440)), probe)
             C.check("자 검사: 카드를 그 앞 자리·폭((55, 511), 390)으로 돌리면 「덮음」", bool(probe["old390"]), probe["old390"])
 

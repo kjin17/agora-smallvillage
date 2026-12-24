@@ -7,7 +7,7 @@
     그 장은 다시 시도하지 않는다. 같은 파일을 고쳐 다시 두면(내용 sha256 이 바뀌면) 새 장으로 보고 한 번 더 올린다.
   - **서버까지 못 갔으면**(접속 실패·시간 초과·검사 결과가 안 옴) 「이미 한 것」으로 치지 않고 다음 회차에 다시 올린다(기록 줄에 retry: true).
 둘 다 state_dir/plaza_narration/pushed.jsonl 과 출력에 한 줄(결과·까닭)을 남기고, 이번 회차에 하나라도 실패했으면 종료 코드 1 이다.
-까닭 글에서 서버 주소·키 경로·이 기기의 경로는 가린다.
+까닭 글에서 서버 주소·계정·키 경로·이 기기의 경로는 가린다. 기록 파일에 못 읽는 줄이 있으면 그 줄만 건너뛴다.
 
     python3 ops/plaza_narration_push.py            # 잡이 부르는 모양
     python3 ops/plaza_narration_push.py --dry      # 서버 검사만(--dry-run), 기록 안 함
@@ -38,10 +38,13 @@ class Unreached(Exception):
 
 
 def redact(text: str, *secrets: str) -> str:
-    """기록에 남길 글에서 접속 정보를 뺀다: 받은 값 그대로와 그 조각(user@host 의 host), IP, 파일 경로"""
+    """기록에 남길 글에서 접속 정보를 뺀다: 받은 값 그대로와 그 조각(user@host 의 host·계정, 키 파일 이름), IP, 파일 경로"""
     parts = {p for s in secrets if s for p in (s, s.split("@")[-1])}
     for p in sorted(parts, key=len, reverse=True):
         text = text.replace(p, "<가림>")
+    # 계정·키 이름만 따로 나오는 글(「deploy: Permission denied」)도. 짧은 이름이 다른 낱말 속에서 지워지지 않게 낱말째로만
+    for w in {p for s in secrets if s for p in (s.split("@")[0] if "@" in s else "", Path(s).name)} - {""}:
+        text = re.sub(rf"(?<![A-Za-z0-9_]){re.escape(w)}(?![A-Za-z0-9_])", "<가림>", text)
     text = re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:[0-9a-fA-F]{0,4}:){3,7}[0-9a-fA-F]{0,4}", "<주소>", text)
     text = re.sub(r"[\w.+-]+@[\w.-]+", "<주소>", text)
     return re.sub(r"(?<![\w<])~?/(?:[^\s'\":,)\]/]+/)*[^\s'\":,)\]]+", "<경로>", text)
@@ -73,6 +76,29 @@ def run_admin(body: bytes, dry: bool, local_db: str | None) -> dict:
     return res
 
 
+def read_done(book: Path) -> set:
+    """이미 끝난 장의 sha256. 못 읽는 줄(깨진 글자·반쯤 쓴 줄·모양이 다른 값)은 그 줄만 건너뛴다: 한 줄 때문에 잡이 매번 죽지 않게"""
+    done = set()
+    for ln in book.read_bytes().splitlines() if book.exists() else []:
+        try:
+            r = json.loads(ln)
+        except ValueError:   # 깨진 UTF-8(UnicodeDecodeError)도 ValueError 다
+            continue
+        if isinstance(r, dict) and isinstance(r.get("sha256"), str) and not r.get("retry"):
+            done.add(r["sha256"])
+    return done
+
+
+def add_row(book: Path, row: dict) -> None:
+    """한 줄 덧붙인다. 앞 회차가 줄 끝을 못 쓰고 멈췄으면 새 줄부터(반쯤 쓴 줄에 붙으면 이 기록도 못 읽는다)"""
+    with book.open("ab+") as fp:
+        if fp.tell():
+            fp.seek(-1, 2)
+            if fp.read(1) != b"\n":
+                fp.write(b"\n")
+        fp.write((json.dumps(row, ensure_ascii=False) + "\n").encode("utf-8"))
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry", action="store_true")
@@ -84,15 +110,7 @@ def main(argv=None) -> int:
     state = (Path(a.state) if a.state else path_conf("state_dir")) / "plaza_narration"
     state.mkdir(parents=True, exist_ok=True)
     book = state / "pushed.jsonl"
-    done = set()
-    if book.exists():
-        for ln in book.read_text(encoding="utf-8").splitlines():
-            try:
-                r = json.loads(ln)
-                if not r.get("retry"):
-                    done.add(r["sha256"])
-            except (ValueError, KeyError, AttributeError):
-                pass
+    done = read_done(book)
     files = sorted(outbox.glob("*.json")) if outbox.is_dir() else []
     pushed = refused = missed = 0
     for f in files:
@@ -118,8 +136,7 @@ def main(argv=None) -> int:
             refused += 1
             log(f"🔴 이야기 {f.stem} 거절됨(고쳐 두기 전엔 다시 안 올림): {'; '.join(row['errors'])[:300]}")
         if not a.dry:
-            with book.open("a", encoding="utf-8") as fp:
-                fp.write(json.dumps(row, ensure_ascii=False) + "\n")
+            add_row(book, row)
     log(f"이야기 올리기 끝: 올림 {pushed} · 거절 {refused} · 못 올림 {missed} · 이미 본 것 {len(files) - pushed - refused - missed}")
     return 1 if refused or missed else 0
 

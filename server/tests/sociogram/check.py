@@ -18,7 +18,7 @@
  9b. 기준 글: 기본 보기에 강한 선 기준(80%·3회·5~30쌍)이 글로 적힘
  9c. 새 이웃 한 명(1회 주고받음, id 첫 글자 0~f × 조용한 상대 4명 = 64가지)이 늘어도 기존 점의 원 위 각도 이동 ≤ 한 자리(360°/이웃 수)
 10. 많은 이웃(60명·지어낸 선 결정적 생성): 그리기 시간 상한, 라벨 겹침 0, 결정성
-11. 페이지 오류 0
+11. 페이지 오류 0, 시험이 연 연결 수 상한(임시 포트를 말리지 않게)
 자 검사(검사기가 실패를 낼 수 있음을 보인다): 문턱을 없앤(100%·1회) 기대값은 화면과 「다름」, 라벨을 겹치게 옮긴 사본은 「겹침」.
 """
 from __future__ import annotations
@@ -38,6 +38,7 @@ from ..stage3_check import DET_FLAGS, REPO, Checks, before_web, plaza_site, serv
 SHARE, MIN_W, MIN_PAIRS, MAX_PAIRS, TOP = 0.8, 3, 5, 30, 5
 DESKTOP = dict(viewport={"width": 1280, "height": 1000}, device_scale_factor=1)
 PHONE = dict(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+MAX_CONNS = 1000   # 페이지를 70번 남짓 연다 × 브라우저가 한 곳에 여는 연결 6
 DRAW_MS = 250   # 60명·수백 쌍 한 번 그리기 상한 (실측 대비 넉넉히; 넘으면 배치가 이웃 수에 비해 너무 무거운 것)
 
 
@@ -433,6 +434,8 @@ def run(data: Path, work: Path) -> Checks:
         srv.shutdown()
         srv2.shutdown()
     C.check("페이지 오류", "0", not errs, "; ".join(errs[:3]))
+    # 12-24: 요청마다 새 연결이던 때 이 시험 하나가 끝난 연결 7천 개 넘게를 TIME_WAIT 로 남겨 이 기기 임시 포트(1만 6천)를 말렸다
+    C.check("연결", f"시험이 연 연결 {MAX_CONNS}개 이하(연결 이어 쓰기)", 0 < srv.accepted <= MAX_CONNS, f"{srv.accepted}개")
     return C
 
 

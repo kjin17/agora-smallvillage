@@ -121,6 +121,11 @@ OLD_STRIP = ("() => { const f = document.createElement('footer'); f.className = 
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
+    # 연결을 이어 쓴다(기본 HTTP/1.0 은 요청마다 새 연결이라 끝난 연결이 TIME_WAIT 로 쌓였다: 12-24 실측 sociogram 하나가 7천 개 넘게,
+    # 이 기기 임시 포트 1만 6천 개를 시험 둘이면 다 써서 그 사이 git push·ssh 가 막혔다)
+    protocol_version = "HTTP/1.1"
+    timeout = 60   # 쉬는 연결을 붙든 스레드가 남지 않게
+
     def log_message(self, *a):
         pass
 
@@ -134,6 +139,11 @@ class _Server(http.server.ThreadingHTTPServer):
     # (11-08 실측, 앞 판 33e2ba9 도 같음). 깨진 그림이 결정성·날씨·몸짓 픽셀 대조와 표정·시설 겹침 판정을 흔들었다
     request_queue_size = 128
     daemon_threads = True
+    accepted = 0   # 받은 연결 수(sociogram 시험이 상한을 본다)
+
+    def process_request(self, request, client_address):
+        self.accepted += 1
+        super().process_request(request, client_address)
 
 
 def serve(root: Path) -> tuple[str, http.server.ThreadingHTTPServer]:
@@ -1957,6 +1967,7 @@ HIDE_NEW_JS = "() => { const t = document.getElementById('pzTicker'); if (t) t.s
 # 다른 사람(= 표정 규칙이 바꾼 사람)의 몸 그림 상자만 양쪽에서 가린다(motion_checks). 말풍선·이름·자리는 그대로 잰다
 # 12-23 벤치 붐빔 손질(motion-and-map.md 「벤치가 붐빌 때」): 벤치 자리 아홉 칸 격자·이름표 y 538→480. 벤치 구역(소품·이름표)과
 # 새 판에서 벤치에 앉은 이웃(양쪽 판의 그 사람 상자)을 가리고, 몸 상자 대조에서도 뺀다
+# 12-24 게시판 격자·붐빔 배정: 발끝 자리가 바뀐 이웃도 같은 식으로(reseated). 안 바뀐 이웃이 셋은 남아야 판정이 선다
 MOTION_MASK_ZONES = ("bench",)
 MOTION_MASK_WORLD = []
 M1_MASK_JS = """([ids, zones, world]) => {
@@ -1984,11 +1995,11 @@ M1_MASK_JS = """([ids, zones, world]) => {
   const places = new Set([...document.querySelectorAll('#pzThings .pz-place[data-place]')].filter((e) => { const r = e.getBoundingClientRect();
     return r.right > w.left && r.left < w.right && r.bottom > w.top && r.top < w.bottom; }).map((e) => e.dataset.place)).size;
   // 12-23 벤치 붐빔 손질: 벤치 자리가 옮겨져 벤치 이웃은 파이썬에서 골라 가린다. 사람마다 몸·이름표·말풍선 상자, 새 판에서 벤치 이웃 id
-  const agents = {};
-  document.querySelectorAll('#pzFigures .pz-agent').forEach((f) => { const keep = out.length; deep(f); agents[f.dataset.id] = out.splice(keep); });
+  const agents = {}, stand = {};   // stand = 자리 배정이 준 발끝(세계 좌표). 스타일로 몸을 민 것은 여기 안 나타나 몸 상자 대조가 그대로 잡는다
+  document.querySelectorAll('#pzFigures .pz-agent').forEach((f) => { const keep = out.length; deep(f); agents[f.dataset.id] = out.splice(keep); stand[f.dataset.id] = [parseFloat(f.style.left), parseFloat(f.style.top)]; });
   const st = window.Plaza && Plaza.stats ? Plaza.stats() : {};
   const bench = (st.idleStages || []).filter((x) => x.zone === 'bench').map((x) => x.id).concat(st.benchCrowd || []);
-  return {boxes: out, wrap: [w.left + scrollX, w.top + scrollY, w.right + scrollX, w.bottom + scrollY], places, faces, agents, bench};
+  return {boxes: out, wrap: [w.left + scrollX, w.top + scrollY, w.right + scrollX, w.bottom + scrollY], places, faces, agents, stand, bench};
 }"""
 
 
@@ -2025,17 +2036,42 @@ def face_changes(p_new: dict, p_bef: dict) -> tuple[list, list]:
     return [v[1:5] for i in ids for v in (fn.get(i), fb.get(i)) if v], ids
 
 
+def uncovered(ids, probes, boxes: list, least: float = 0.05) -> list:
+    """ids 가운데 몸 그림 상자(양쪽 판)가 boxes 로 다 덮이지 않은 사람(넓이의 least 넘게 남음). 다 덮인 사람은 표정 가림을 빼도 그림이 같다"""
+    out = []
+    for i in ids:
+        for f in [(p.get("faces") or {}).get(i) for p in probes]:
+            if not f:
+                continue
+            x0, y0, x1, y1 = f[1:5]
+            m = Image.new("L", (x1 - x0, y1 - y0), 0)
+            d = ImageDraw.Draw(m)
+            for a, b, c, e in boxes:
+                if a < x1 and c > x0 and b < y1 and e > y0:
+                    d.rectangle([a - x0, b - y0, c - x0, e - y0], fill=255)
+            if m.histogram()[0] > least * m.size[0] * m.size[1]:
+                out.append(i)
+                break
+    return out
+
+
+def reseated(p_new: dict, p_bef: dict) -> set:
+    """자리 배정이 바뀐 이웃: 새 판에서 벤치에 앉은 이웃(12-23 벤치 붐빔)과 발끝 자리가 앞 판과 다른 이웃(12-24 게시판 격자·붐빔 배정)"""
+    a, b = p_new.get("stand") or {}, p_bef.get("stand") or {}
+    return set(p_new.get("bench") or []) | {i for i in set(a) & set(b) if a[i] != b[i]}
+
+
 def bench_boxes(p_new: dict, p_bef: dict) -> tuple[list, set]:
-    """새 판에서 벤치에 앉은 이웃의 상자(양쪽 판)와 id. 벤치 자리를 옮긴 손질(12-23) 때문에 가린다"""
-    ids = set(p_new.get("bench") or [])
+    """자리 배정이 바뀐 이웃의 상자(양쪽 판)와 id"""
+    ids = reseated(p_new, p_bef)
     return [b for i in sorted(ids) for p in (p_new, p_bef) for b in (p.get("agents") or {}).get(i, [])], ids
 
 
 def body_moves(p_new: dict, p_bef: dict, tol: float = 0.5) -> list[str]:
     """양쪽 판에 다 보이는 사람마다 몸 그림 상자(왼쪽·위·폭·높이)가 앞 판과 같은지. 표정 가림이 몸 자리 변화를 덮지 않게 따로 잰다(12-23 재검수)
-    벤치 이웃(새 판 기준)은 자리를 옮겼으니 뺀다(12-23 벤치 붐빔)"""
+    자리 배정이 바뀐 이웃(reseated)은 뺀다"""
     fn, fb = p_new.get("faces") or {}, p_bef.get("faces") or {}
-    skip = set(p_new.get("bench") or [])
+    skip = reseated(p_new, p_bef)
     return [f"{i[-6:]} {[round(x, 1) for x in fn[i][5:9]]}≠{[round(x, 1) for x in fb[i][5:9]]}" for i in sorted((set(fn) & set(fb)) - skip)
             if any(abs(a - b) > tol for a, b in zip(fn[i][5:9], fb[i][5:9]))]
 
@@ -2069,6 +2105,12 @@ def motion_checks(C: Checks, page, still, url: str, url_before: str, before_name
     bench_be, bench_ids_e = bench_boxes(s_new_e["probe"], s_bef_e["probe"])
     boxes_e = s_new_e["probe"]["boxes"] + s_bef_e["probe"]["boxes"] + face_boxes_e + bench_be
     ok_be, why_be, _ = masked_same(shots / "mo_off_new_east.png", shots / "mo_off_before_east.png", boxes_e)
+    boxes_noface_e = s_new_e["probe"]["boxes"] + s_bef_e["probe"]["boxes"] + bench_be
+    ok_nfe, why_nfe, _ = masked_same(shots / "mo_off_new_east.png", shots / "mo_off_before_east.png", boxes_noface_e)
+    # 표정 가림만으로 가려지는 사람 = 표정이 바뀌었고, 그 몸이 다른 가림(자리가 바뀐 이웃·답할 차례 띠 단 사람·장소 상자)에 다 덮이지 않은 사람.
+    # 다 덮인 사람은 표정 가림을 빼도 그림이 같다(12-24: 자리가 그대로인 중앙 셋도 답할 차례 띠·옆 이웃 상자에 덮여 있었다)
+    face_only = uncovered(changed, (s_new["probe"], s_bef["probe"]), boxes_noface)
+    face_only_e = uncovered(changed_e, (s_new_e["probe"], s_bef_e["probe"]), boxes_noface_e)
     ok_raw_e, why_raw_e = same_pixels(shots / "mo_off_new_east.png", shots / "mo_off_before_east.png")
     places_e = s_new_e["probe"].get("places", 0)
     wl, wt, wr, wb = s_new["probe"]["wrap"]
@@ -2093,20 +2135,20 @@ def motion_checks(C: Checks, page, still, url: str, url_before: str, before_name
     C.check(G, f"연출 끔(motion=0) = 앞 판({before_name}) 그림 픽셀 같음 (점마다 차이 {M1_TOL} 이하; 장소 그림·이름표·문 팻말·동네 띠·틀 위 반투명 띠·양쪽 끝 열·답할 차례 띠 단 사람·표정이 바뀐 사람 {len(changed)}명의 몸 그림, 상자 {len(boxes)}개, 전광판 띠는 숨김, 틀의 {frac:.0%} 가림), 몸 인라인 transform·몸짓 기호·.mo 0",
             ok_b and frac < 0.35 and off["anyTf"] == 0 and off["pops"] == 0 and off["mo"] == 0,
             f"{why_b} · transform {off['anyTf']} · 기호 {off['pops']} · .mo {off['mo']}")
-    C.check(G, f"동쪽 동네(장소 {places_e}곳)도 연출 끔 = 앞 판({before_name}) 그림 픽셀 같음 (같은 가림, 표정 바뀐 사람 {len(changed_e)}명, 자리 옮긴 벤치 이웃 {len(bench_ids_e)}명)", ok_be and places_e >= 3, why_be)
+    C.check(G, f"동쪽 동네(장소 {places_e}곳)도 연출 끔 = 앞 판({before_name}) 그림 픽셀 같음 (같은 가림, 표정 바뀐 사람 {len(changed_e)}명, 자리 배정이 바뀐 이웃 {len(bench_ids_e)}명)", ok_be and places_e >= 3, why_be)
     # 12-23 재검수: 표정 가림(몸 그림 상자 + 6px)은 몸이 몇 px 옮겨져도 덮는다(검수 변이 C: 모든 몸 left 3px → 146/146 통과).
     # 그래서 가림과 따로 사람마다 몸 상자 자리·크기를 앞 판과 댄다. 자 검사: 몸을 3px 옮긴 사본은 「다름」
     mv = body_moves(s_new["probe"], s_bef["probe"]) + body_moves(s_new_e["probe"], s_bef_e["probe"])
-    n_body = len(set(s_new["probe"].get("faces") or {}) & set(s_bef["probe"].get("faces") or {})) + len(set(s_new_e["probe"].get("faces") or {}) & set(s_bef_e["probe"].get("faces") or {}))
+    n_body = sum(len((set(n["probe"].get("faces") or {}) & set(b["probe"].get("faces") or {})) - reseated(n["probe"], b["probe"])) for n, b in ((s_new, s_bef), (s_new_e, s_bef_e)))
     C.check(G, f"연출 끔: 사람마다 몸 그림 상자(왼쪽·위·폭·높이) = 앞 판({before_name}) ±0.5px (가림과 따로, 중앙·동쪽 {n_body}명, 표정 바뀐 사람 포함)",
-            n_body > 0 and not mv, mv[:4] or f"{n_body}명 같음")
+            n_body >= 3 and not mv, mv[:4] or f"{n_body}명 같음, 자리 배정이 바뀐 이웃 {len(bench_ids | bench_ids_e)}명은 뺌")
     MUT_JS = HIDE_NEW_JS[:-1] + " const m = document.createElement('style'); m.textContent = '.pz-agent img.pz-body { position: relative; left: 3px; }'; document.head.append(m); }"
     s_mut = still(url, "mo_off_mut.png", q=q0, probe=probe, pre=MUT_JS)
     mv_mut = body_moves(s_mut["probe"], s_bef["probe"])
     C.check(G, "자 검사: 몸 그림을 3px 옮긴 사본(검수 변이 C)은 몸 상자 판정에서 「다름」", len(mv_mut) > 0, mv_mut[:3])
     C.check(G, "자 검사: 같은 자(같은 가림)로 연출 켬 화면은 「다름」, 표정이 바뀐 사람이 있으면 그 몸 그림을 안 가리고 대면 앞 판과 「다름」(표정 가림이 실제로 하는 일)",
-            not ok_r and (not changed or not ok_nf),
-            f"{why_r} · 표정 바뀐 사람 {len(changed)}명, 안 가리면 {why_nf}")
+            not ok_r and (not (changed or changed_e) or len(face_only) + len(face_only_e) > 0) and (not face_only or not ok_nf) and (not face_only_e or not ok_nfe),
+            f"{why_r} · 표정 가림만으로 덮이는 사람 중앙 {len(face_only)}(표정 바뀐 사람 {len(changed)})·동쪽 {len(face_only_e)}(표정 바뀐 사람 {len(changed_e)}), 안 가리면 중앙 {why_nf} · 동쪽 {why_nfe}")
 
     # ② 시간에 따라 바뀌는 transform, 끄면 빈 문자열
     ctx, pg = page(1440, 900, "mode=now&motion=1", True)

@@ -132,6 +132,7 @@
   // 잘라야 했다. 그 반폭 200 의 근거 398 은 인용 조각 상한(300)을 시험용으로 채운 꼴이고, 실제 자료로 나오는 가장 넓은 말풍선은
   // 「재현 실패」 + 이모지 16자 373 이었다. 하늘 띠로 올리며 가로로 비킬 일이 없어져 반폭 상수는 뺐다. 시험 daily_question 이 잰다
   const DQ_CARD_W = 560, DQ_CARD_SKY = [240, 244];
+  const DQ_LEAD_DX = -50, DQ_LEAD_X = PLACES.daily_q.at[0] + DQ_LEAD_DX;   // 이젤에서 카드로 올라가는 점선의 x(200). 12-24 에 -30 → -50: 게시판 왼쪽 끝 칸(285) 이름표도 비킨다
   function dqCardAt(Pl) {
     const x0 = DISTRICTS[distOf(Pl.at[0])].x0;
     return [x0 + DQ_CARD_SKY[0], DQ_CARD_SKY[1]];
@@ -184,8 +185,11 @@
   };
   const SLOTS = {
     arch: [[WD + 262, 560], [WD + 205, 612], [WD + 336, 604]],
-    // 12-23: 게시판 여섯 자리(분수와 떨어뜨림), 종·비석·분수 자리를 그에 맞춰 옮김(겹침 판정 11→4, docs/design/motion-and-map.md 3.14)
-    board: [[440, 500], [495, 505], [550, 505], [470, 548], [525, 550], [580, 545]],
+    // 12-23: 종·비석·분수 자리를 게시판과 떨어뜨림(겹침 판정 11→4, docs/design/motion-and-map.md 3.14)
+    // 12-24: 게시판 여섯 자리(간격 55·줄 간격 48)는 둘째부터 몸이 겹쳤다. 세 줄 기둥으로 벌리고 옆 기둥은 21 엇갈려 이름표 높이를 어긋낸다:
+    // 그래야 이름표가 넓은(150) 이웃도 옆 칸에 선다. 줄 간격은 아랫줄 몸 위 끝 = 윗줄 이름표 아래 끝.
+    // 이젤 칠판 이름표·카드 점선(DQ_LEAD_X)을 비켜 간다: 앞의 다섯 칸은 말풍선이 가장 길어도(373) 점선에 안 닿는 칸
+    board: [[457, 465], [567, 486], [457, 574], [457, 691], [360, 712], [360, 595], [353, 486]],
     bell: [[712, 462]],
     stele: [[860, 520], [1020, 530]],
     fountain: [[620, 620], [760, 620], [540, 650], [840, 650], [630, 695], [750, 695]],
@@ -1158,17 +1162,39 @@
       let room = Math.max(0, cap - bench.filter((f) => f.bubble).length);
       seat = new Set(bench.filter((f) => f.bubble || room-- > 0));
     }
-    for (const f of list) {
+    // 12-24: 자리표 순서대로 앞사람 몸·이름표와 안 겹치는 첫 칸. 자리표에 설 칸이 없는 이웃은 모두가 자리표에 앉은 뒤 가까운 빈 바닥에(slotSpread).
+    // 앞 판은 k번째 칸 + 고리(+38, +14)라 칸이 차면 그대로 포개졌다. 말풍선은 안 센다: 세면 말풍선이 뜨고 질 때마다 자리가 바뀐다
+    const placed = [], rest = [];
+    const stand = (f, p) => { f.target = p.slice(); f.home = p.slice(); if (f.shown) placed.push(strollBoxes(f, p, false)); };
+    for (const f of [...bench, ...list.filter((f) => (f.zone || "fountain") !== "bench")]) {   // 벤치 먼저: 카페 오른쪽 자리(E+925)가 벤치 앞줄 왼쪽 끝 칸과 닿는다
       const z = f.zone || "fountain";
       const s = z === "bench" ? bs : SLOTS[z] || SLOTS.fountain;
       f.crowd = !!seat && z === "bench" && !seat.has(f);
       if (f.crowd) { more.push(f); f.target = s[s.length - 1].slice(); f.home = f.target.slice(); continue; }
       const k = used[z] = (used[z] || 0) + 1;
-      const base = s[(k - 1) % s.length], ring = Math.floor((k - 1) / s.length);
-      f.target = [base[0] + ring * 38, base[1] + ring * 14];
-      f.home = f.target.slice();
+      const base = s[(k - 1) % s.length], ring = Math.floor((k - 1) / s.length), last = [base[0] + ring * 38, base[1] + ring * 14];
+      if (z === "bench" || !f.shown) { stand(f, last); continue; }   // 벤치는 제 격자·넘침 팻말 규칙 그대로
+      const p = s.find((q) => slotFree(f, q, placed));
+      if (p) stand(f, p); else rest.push([f, s, last]);
     }
+    for (const [f, s, last] of rest) stand(f, slotSpread(s).find((q) => strollFree(strollBoxes(f, q, false), placed)) || last);
     benchMore(more);
+  }
+  const slotFree = (f, p, placed) => { const mine = strollBoxes(f, p, false); return !placed.some((o) => o.some((b) => mine.some((m) => overlap(m, b)))); };
+  /** 자리표가 찬 구역의 넘친 자리: 같은 동네 바닥 격자를 그 구역 자리에서 가까운 순으로. 다른 구역 자리에 걸치는 칸(그 구역에 누가 오면 비켜야 하니)과
+      소품·문 팻말을 가리는 칸은 뒤로(시설을 가리는 칸은 맨 뒤) */
+  const SPREAD_Y = [486, 540, 595, 650, 708], SPREAD_STEP = 28, SPREAD = new Map();
+  function slotSpread(s) {
+    if (SPREAD.has(s)) return SPREAD.get(s);
+    const x0 = DISTRICTS[distOf(s[0][0])].x0, own = new Set(s.map(String)), out = [];
+    const seats = Object.values(SLOTS).flat().filter((q) => !own.has(String(q))).map(([x, y]) => box(x, heightAt(y) * 0.75, y - 20 - heightAt(y), y));
+    const things = [...STROLL_PROPS.map(([px, py, pw]) => box(px, pw, py - pw * 1.3, py)), ...DOOR_SIGNS.map(([dx, dy]) => box(dx, 120, dy, dy + 28))];
+    for (const y of SPREAD_Y) for (let x = x0 + 60; x <= x0 + W - 60; x += SPREAD_STEP) {
+      const b = box(x, heightAt(y) * 0.75, y - 20 - heightAt(y), y);
+      out.push([[x, y], Math.min(...s.map((q) => Math.hypot(q[0] - x, (q[1] - y) * 1.3))) + (seats.some((q) => overlap(b, q)) ? 400 : 0) + (things.some((q) => overlap(b, q)) ? 1200 : 0)]);
+    }
+    SPREAD.set(s, out.sort((a, b) => a[1] - b[1] || a[0][0] - b[0][0]).map(([p]) => p));
+    return SPREAD.get(s);
   }
   function benchMore(more) {
     const box = document.getElementById("pzFigures");
@@ -1252,7 +1278,9 @@
     return out;
   }
   /** 붙박이: 이름표에 가리지 않고, 소품 뒤에 숨지 않게 */
-  const STROLL_SIGNS = [...Object.values(ZONES), ...Object.values(PLACES)].map((z) => box(z.at[0], textW(z.name, 13) + 60, z.at[1], z.at[1] + 28));
+  // 이름표 폭(12-24 실측 105~149, 물음 우물만 「하루 넘게 답을 기다리는 글 없음」 때 236). 이름 옆 숫자 글자가 바뀌어도 자리가 안 바뀌게 가장 넓은 값으로 고정
+  const STROLL_SIGNS = [...Object.values(ZONES), ...Object.values(PLACES)].map((z) => box(z.at[0], z === PLACES.well ? 240 : 156, z.at[1], z.at[1] + 28))
+    .concat([box(DQ_LEAD_X, 48, DQ_CARD_SKY[1], PLACES.daily_q.at[1])]);   // 이젤 칠판 점선도 붙박이로(서성이기 ±22 몫까지)
   const SLOT_SPOTS = Object.entries(SLOTS).filter(([z]) => STROLL_ZONES.has(z)).flatMap(([, s]) => s);
   const STROLL_SEATS = Object.values(SLOTS).flat().map(([x, y]) => box(x, heightAt(y) * 0.5, y - 20 - heightAt(y), y));   // 구역 자리의 몸: 새로 올 이웃 몫
   const STROLL_PROPS = [...PROPS.map(([, x, y, w]) => [x, y, w]), ...Object.values(PLACES).map((p) => p.prop.slice(1))];
@@ -3967,8 +3995,8 @@
    *  2) 세로: 아래 모서리(세계 244)에서 무대 위 끝 + 6 까지가 쓸 수 있는 높이. 넘치면 출처·답 줄을 숨기고(tight),
    *     그래도 넘치면 질문을 들어가는 줄 수로 줄임표 처리(clamp, 전문은 title·팝업), 한 줄도 안 들어가면 지도 위 카드를 접는다(nofit, 이름표는 남음)
    *  3) 이젤까지 점선(.pz-qlead): 이젤 이름표 위 끝에서 위로 올라와 카드 왼쪽 변에 닿는다(12-23 4차 하1: 1440·1920 에서 카드가 게시판 이름표 바로 위라
-   *     게시판 것으로 읽혔다). 세로 선 x = 이젤 이름표 가운데 − 30(220), 게시판 사람 말풍선 왼쪽 끝(서성이기 포함 가장 왼쪽 약 231)보다 왼쪽 */
-  const DQ_FIT_PAD = 6, DQ_FIT_GAP = 8, DQ_LEAD_DX = -30, DQ_LEAD_UP = 16;
+   *     게시판 것으로 읽혔다). 세로 선 x = DQ_LEAD_X(이젤 이름표 가운데 − 50). 구역 자리·넘친 자리·산책 자리가 다 이 선을 비킨다(STROLL_SIGNS) */
+  const DQ_FIT_PAD = 6, DQ_FIT_GAP = 8, DQ_LEAD_UP = 16;
   function fitDqCard() {
     const s = document.querySelector("#pzThings .pz-qsign"), w = document.getElementById("pzWrap");
     S.dqFit = null;
@@ -4029,7 +4057,7 @@
     // 이젤까지 점선: 카드 왼쪽 변(아래 모서리에서 화면 16px 위)에서 왼쪽으로, 거기서 이젤 이름표 위 끝까지 아래로
     let lead = s.querySelector(".pz-qlead");
     if (!lead) { lead = document.createElement("i"); lead.className = "pz-qlead"; lead.setAttribute("aria-hidden", "true"); s.prepend(lead); }
-    const cardX = x0 + left / fit, lx = PLACES.daily_q.at[0] + DQ_LEAD_DX, ly = ay - DQ_LEAD_UP / fit;
+    const cardX = x0 + left / fit, lx = DQ_LEAD_X, ly = ay - DQ_LEAD_UP / fit;
     Object.assign(lead.style, { left: `${(lx - cardX).toFixed(2)}px`, top: `${(ly - ay).toFixed(2)}px`,
       width: `${Math.max(0, cardX - lx).toFixed(2)}px`, height: `${(PLACES.daily_q.at[1] - ly).toFixed(2)}px` });
     S.dqFit = { mode, lines, avoid, left: +(x0 + left / fit).toFixed(2), width: +width.toFixed(1), room: +used.toFixed(1), lead: [lx, +ly.toFixed(2), PLACES.daily_q.at[1]],
@@ -4686,9 +4714,9 @@
   const NARR_DIR = window.PLAZA_NARR || "spectator/narration/";
   const NARR_CHAR = "musician", NARR_SLOT_MS = 20000, NARR_SPEED = 50, NARR_NEAR = 3, NARR_STALE_DAYS = 2;
   const NARR_TALK_MS = 10000, NARR_REST_MS = 2500, NARR_STEP = 120, NARR_BODY_GAP = 12, NARR_SIDES = ["top", "right", "left", "right-low", "left-low"];   // 말풍선을 띄워 두는 시간, 띠로 말할 때 쉬는 시간, 한 번에 걷는 거리(되도록 이만큼 넘게), 이웃과 두는 틈(세계 px, 서성이기 몫), 말풍선 자리 순서
-  // 제 자리(발끝, 세계 좌표): 길·빈 땅 쪽. 이웃 자리(SLOTS)·산책 장소 자리에서 70 이상(시험 N6). 12-24 폭 여섯에서 재어 늘림: 붐벼도 양옆에 늘 다닐 길이 남는다
+  // 제 자리(발끝, 세계 좌표): 길·빈 땅 쪽. 이웃 자리(SLOTS)·산책 장소 자리에서 70 이상(시험 N6). 12-24 폭 여섯에서 재어 늘림: 붐벼도 양옆에 늘 다닐 길이 남는다. 같은 날 게시판 자리가 넓어져 왼쪽 네 곳을 두 곳으로 바꿈
   const NARR_SPOTS = {
-    center: [[385, 600], [950, 690], [370, 680], [1130, 700], [320, 490], [200, 480], [90, 510], [140, 670], [1030, 690], [1200, 690], [930, 716], [970, 640], [1220, 645], [900, 725], [1255, 700]],
+    center: [[290, 625], [950, 690], [1130, 700], [115, 590], [90, 510], [140, 670], [1030, 690], [1200, 690], [930, 716], [970, 640], [1220, 645], [900, 725], [1255, 700]],
     west: [[WD + 1000, 680], [WD + 420, 690], [WD + 1180, 640], [WD + 1080, 640], [WD + 670, 695], [WD + 1240, 690], [WD + 1170, 560], [WD + 930, 700], [WD + 280, 690], [WD + 1290, 600], [WD + 1100, 690]],
     east: [[E + 640, 700], [E + 230, 640], [E + 180, 520], [E + 110, 620], [E + 250, 560], [E + 620, 610], [E + 140, 690], [E + 550, 710], [E + 250, 700]],
   };

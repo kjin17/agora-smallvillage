@@ -1,6 +1,6 @@
 """산책(화면 속 움직임)과 관람자 전용 이야기꾼 (2026-12-23, docs/design/motion-and-map.md 2.5 · docs/spec/snapshot-plaza.md 6절).
 
-  python3 -m server.tests.stroll_narrator.check [--work <폴더>] [--capture <폴더>] [--only stroll|day|narrator|server|push] [--real <공개 자료 폴더>]
+  python3 -m server.tests.stroll_narrator.check [--work <폴더>] [--capture <폴더>] [--only stroll|day|crowd|narrator|server|push] [--real <공개 자료 폴더>]
 
 산책: stage3 시험 자료(docs/stage3/data) 정적 사본, 가짜 시계 아래 연출 켬.
   S1 같은 자료·같은 시각 두 번 = 같은 산책(이웃·까닭·자리), 비어 있지 않음
@@ -11,8 +11,11 @@
 하루 훑기(12-24 검수): 07~23시 「지금」 480칸(2분)과 리플레이 48칸(20분)의 정해진 자리를 전부 잰다. 상자는 DOM 에서 잰 이름표·키로 이 파일이 따로 셈한다
   S5 같은 자리에 둘 0, 산책하는 이웃이 낀 몸·이름표 겹침 0, 겹친 쌍 수가 산책 없는 사본(= 앞 판 자리)보다 어느 칸에서도 안 늘어남
   S6 훑은 모든 칸에서 말풍선 이웃·벤치 이웃은 산책 안 함, 벤치·쉬는 짝 곁으로 안 감, 짝 관계는 그 시각 전에 생긴 선만(리플레이)
-  자 검사: 피하기 끔·말풍선 이웃도 산책·벤치 짝 곁으로·미래의 짝 관계를 쓰는 사본이 각각 잡힌다
+  S7 훑은 모든 칸에서 산책하는 이웃이 남의 말풍선(「지금」)·구역/장소 이름표에 가리거나 소품 뒤에 숨은 것 0
+  자 검사: 말풍선·소품·이름표 피하기를 하나씩 끔·피하기 끔·말풍선 이웃도 산책·벤치 짝 곁으로·미래의 짝 관계를 쓰는 사본이 각각 잡힌다
   --real <폴더>: 실제 공개 자료(snapshot.json·replay/)로 S5·S6 을 한 번 더(「지금」 = 스냅샷 날짜, 리플레이 = 있는 날 전부)
+자리 붐빔(12-24): C1 구역 아홉에 3·6·9·11명을 몰아도 선 이웃끼리 겹침 0, C2 게시판 아홉은 자리표 안, C3 넘쳐서 바닥에 선 이웃은 이름표·소품에 안 가림.
+  자 검사: 앞 판 자리표·배정, 넘칠 때만 앞 판 배정
 이야기꾼(서버): 하네스 서버(임시 DB)에 관리 명령으로 올린다.
   N1 검사: 좋은 장은 통과·저장(DB 옆 narration/, 공개 자료 칸 밖), 나쁜 장 아홉 가지는 거절. 원장 행이 안 생긴다
   N2 /spectator/narration/ 두 주소: 목록·같은 마디, noindex, 없는 날 404
@@ -32,7 +35,7 @@
   N9 폰 390: 무대 아래 띠(화면 안, 가로 넘침 0), 띠 글 = 지금 마디, 칸이 바뀌면 띠도 바뀜
   자 검사 아홉: 무작위 자리· 몸 피하기 뺌·말풍선 피하기 뺌·서 있기만·없을 때 숨음·PC 띠 없음·칸마다 뜀·되풀이 막기 뺌·.pz-agent 로 그림
   N10 마디에 든 HTML 은 글자로만 보인다(요소 0·onerror 안 돎). innerHTML 로 넣은 사본 둘(말풍선·띠)은 잡힌다
-  N11 띠 높이가 마디가 바뀌어도 그대로(폰·PC)
+  N11 띠 높이가 마디가 바뀌어도 그대로(폰·PC, 마디 길이 8~70자). 자 검사: 높이 고정을 뺀 사본은 폰에서 틀림
 올리기 잡(ops/plaza_narration_push.py): 접속 실패·시간 초과는 다음 회차에 다시·종료 코드 1, 내용 거절은 한 번만·종료 코드 1, 기록과 출력에 주소·키 경로 0
 그 밖: 악사(musician)는 가입 목록에서 빠짐(예약), 그 캐릭터로 가입은 400, 시험 자료 리플레이에 악사 이웃 0
 """
@@ -322,8 +325,12 @@ STROLL_MUTANTS = {
 DAY_JS = """() => { const st = Plaza.stats(), g = document.getElementById('pzStage'), k = g.getBoundingClientRect().width / g.offsetWidth, rel = {};
   for (const el of document.querySelectorAll('#pzFigures .pz-agent:not([hidden])')) {
     const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, R = (e) => { const q = e.getBoundingClientRect(); return [(q.left - cx) / k, (q.top - r.bottom) / k, (q.right - cx) / k, (q.bottom - r.bottom) / k]; };
-    rel[el.dataset.id] = {tags: [...el.querySelectorAll('.pz-tag, .pz-sub, .pz-owe')].map(R), face: el.querySelector('.pz-body').classList.contains('pz-face')}; }
-  return {stands: st.stands.filter((s) => !s.crowd), rel, strolls: st.strolls, wants: st.strollWants, st: Object.fromEntries(st.idleStages.map((x) => [x.id, x])), t: st.mode === 'replay' ? st.t : Date.now(), mode: st.mode}; }"""
+    rel[el.dataset.id] = {tags: [...el.querySelectorAll('.pz-tag, .pz-sub, .pz-owe')].map(R), bub: [...el.querySelectorAll('.pz-bubble, .pz-typetag')].map(R), face: el.querySelector('.pz-body').classList.contains('pz-face')}; }
+  const a0 = document.querySelector('#pzFigures .pz-agent:not([hidden])'), r0 = a0 && a0.getBoundingClientRect(), ox = a0 ? r0.left + r0.width / 2 - parseFloat(a0.style.left) * k : 0, oy = a0 ? r0.bottom - parseFloat(a0.style.top) * k : 0;
+  const Wd = (e) => { const q = e.getBoundingClientRect(); return [(q.left - ox) / k, (q.top - oy) / k, (q.right - ox) / k, (q.bottom - oy) / k]; };
+  const signs = [...document.querySelectorAll('#pzThings .pz-zone, #pzThings .pz-place')].filter((e) => !e.querySelector('img') && e.tagName !== 'IMG').map((e) => ({k: e.dataset.zone || e.dataset.place, box: Wd(e)}));
+  const props = [...document.querySelectorAll('#pzThings .pz-thing')].map((e) => ({k: e.dataset.zone || e.dataset.place || '', box: Wd(e)}));
+  return {signs, props, stands: st.stands.filter((s) => !s.crowd), rel, strolls: st.strolls, wants: st.strollWants, st: Object.fromEntries(st.idleStages.map((x) => [x.id, x])), t: st.mode === 'replay' ? st.t : Date.now(), mode: st.mode}; }"""
 # 칸을 빨리 넘기면 1분마다 새로 읽는 요청과 다시 그리는 그림이 이 기기의 임시 포트를 다 쓴다.
 # 자료는 한 번 받은 응답을 페이지 안에서 다시 쓰고, 그림은 1px 로 대신한다(상자는 키로 셈하니 그림 크기를 안 쓴다)
 CACHE_JS = """() => { const real = window.fetch.bind(window), m = new Map(); window.fetch = async (u, o) => { const k = String(u);
@@ -339,7 +346,7 @@ def day_quiet_net(P):
 
 def day_snapshot(snap: dict):
     """하루 훑기용 「지금」: 깨어 있는 이웃의 마지막 행을 06:30 으로(07시부터 산책), 둘은 말풍선을 남기고,
-    모두가 한 이웃(호두)과 가장 친하게(같은 짝에 몰림), 둘은 벤치 이웃과 더 친하게, 둘은 리플레이 날 뒤에 생긴 선으로 가장 친하게"""
+    모두가 한 이웃(호두, 카페 뒤쪽 자리)과 가장 친하게(같은 짝에 몰림), 둘은 벤치 이웃과 더 친하게, 둘은 리플레이 날 뒤에 생긴 선으로 가장 친하게"""
     P = snap["plaza"]
     awake = [r for r in P["residents"] if not r.get("dim") and r.get("zone") not in ("bench", "arch")]
     bench = [r["id"] for r in P["residents"] if r.get("zone") == "bench"]
@@ -348,6 +355,10 @@ def day_snapshot(snap: dict):
         if i not in (1, 4):
             r["bubble"] = None
     hub = next(r["id"] for r in awake if r["nickname"] == "호두")
+    # 호두를 카페 셋째 자리(카페 그림 뒤쪽)에: 곁으로 가는 이웃이 소품을 안 피하면 카페 뒤에 숨는다. 그 앞 두 자리는 다른 둘이 채운다
+    P["residents"].sort(key=lambda r: r["id"] == hub)
+    for r in [r for r in awake if r["id"] != hub][2:4] + [r for r in awake if r["id"] == hub]:
+        r["zone"] = "cafe"
     ids = [r["id"] for r in awake if r["id"] != hub]
 
     def edge(a, b, w, first):
@@ -355,6 +366,18 @@ def day_snapshot(snap: dict):
     P["sociogram"]["edges"] = [edge(a, hub, 6, "2026-09-20T10:00:00+09:00") for a in ids] \
         + [edge(a, b, 9, "2026-09-20T11:00:00+09:00") for a in ids[:2] for b in bench] \
         + [edge(ids[-1], ids[-2], 40, "2026-09-25T11:00:00+09:00")]
+
+
+def props_snapshot(snap: dict):
+    """소품 피하기 자 검사용: 모두의 짝인 호두를 게시판 둘째 자리(567, 486, 분수대 왼쪽 뒤)에, 첫 자리는 다른 하나, 둘레(종·분수·게시판)의 나머지는 노점으로.
+    곁자리(623~655, 496)가 분수대 그림 뒤라 소품을 안 피하면 숨는다(12-24: 앞 자료의 카페 뒤쪽은 자리 배정이 시설을 비켜 가며 전제가 깨져 이 변이를 못 잡았다)"""
+    day_snapshot(snap)
+    awake = [r for r in snap["plaza"]["residents"] if not r.get("dim") and r.get("zone") not in ("bench", "arch")]
+    for r in awake:
+        if r["zone"] in ("bell", "fountain", "board"):
+            r["zone"] = "market"
+    hub = next(r for r in awake if r["nickname"] == "호두")      # 목록 맨 끝(day_snapshot 이 옮겨 둠)이라 앞사람이 첫 자리
+    next(r for r in awake if r is not hub)["zone"] = hub["zone"] = "board"
 
 
 def day_boxes(s: dict, rel: dict):
@@ -383,6 +406,31 @@ def day_pairs(m: dict) -> list:
         if any(hit(ba, q) for q in tb) or any(hit(bb, q) for q in ta):
             out.append(("몸이 이름표를", a, b, go))
     return out
+
+
+def day_hidden(m: dict, only=lambda s: s["stroll"]) -> list:
+    """산책하는(또는 only 로 고른) 이웃이 가려지거나 가리는 것: 남의 말풍선(「지금」만), 구역·장소 이름표, 앞에 선 소품. [(종류, 이웃, 무엇)…]"""
+    def hit(a, b, e=0.5):
+        return a[0] < b[2] - e and b[0] < a[2] - e and a[1] < b[3] - e and b[1] < a[3] - e
+    out, at = [], {s["id"]: s for s in m["stands"] if s["id"] in m["rel"]}
+    for i, s in at.items():
+        if not only(s):
+            continue
+        body, tags = day_boxes(s, m["rel"][i])
+        mine = [body, *tags]
+        for j, o in at.items():
+            if j == i or m["mode"] == "replay":
+                continue
+            x, y = o["at"]
+            if any(hit([x + a, y + b, x + c, y + d], q) for a, b, c, d in m["rel"][j]["bub"] for q in mine):
+                out.append(("말풍선에", i, j))
+        out += [("이름표에", i, g["k"]) for g in m["signs"] if any(hit(g["box"], q) for q in mine)]
+        out += [("소품에", i, p["k"]) for p in m["props"] if p["box"][3] >= s["at"][1] and hit(p["box"], body)]
+    return out
+
+
+def day_hidden_bad(ms: list) -> list:
+    return [f"{k} 가림: 칸 {i} {a[-4:]} ↔ {b[-4:]}" for i, m in enumerate(ms) for k, a, b in day_hidden(m)]
 
 
 def day_sweep(browser, site: Path, now_date: str | None, rp_dates: list) -> dict:
@@ -463,6 +511,9 @@ def day_rule_bad(ms: list, edges: list) -> list:
 
 NO_STROLL = [("const H = S.motion && !isNight(t) ?", "const H = false ?")]
 DAY_MUTANTS = {
+    "말풍선 피하기 끔": ([('bub = kind === "now";', "bub = false;")], "now", "말풍선에 가림"),
+    "소품 피하기 끔": ([("if (STROLL_PROPS.some(", "if (false && STROLL_PROPS.some(")], "now", "소품에 가림"),
+    "구역·장소 이름표 피하기 끔": ([("if (STROLL_SIGNS.some(", "if (false && STROLL_SIGNS.some(")], "now", "이름표에 가림"),
     "피하기 끔": ([("    return !others.some((o) =>", "    return true || !others.some((o) =>")], "now", "S5"),
     "말풍선 이웃도 산책": ([("f.shown && !f.crowd && !f.bubble && !f.typeTag", "f.shown && !f.crowd && !f.typeTag")], "now", "말풍선 이웃 산책"),
     "벤치 짝 곁으로 산책": ([('!byId.get(o).crowd && byId.get(o).zone !== "bench" && !byId.get(o).dim && !byId.get(o).rest', "!byId.get(o).crowd")], "both", "벤치 짝 곁으로"),
@@ -483,19 +534,27 @@ def day_checks(C, browser, work: Path, real: Path | None) -> None:
             mates = sum(1 for m in a[key] for s in m["strolls"] if s["kind"] == "mate")
             C.check(G, f"S5 {name}: 같은 자리 0, 산책하는 이웃이 낀 겹침 0, 겹친 쌍이 산책 없는 판보다 안 늘어남", not bad and n > 0,
                     (f"어김 {len(bad)} {bad[:3]} · " if bad else "") + f"산책 {n}번(짝 곁 {mates}) · 산책 없는 판 {day_count(b[key])} → {day_count(a[key])}")
+        bad = day_hidden_bad(a["now"] + a["rp"])
+        C.check(G, "S7 모든 칸: 산책하는 이웃이 남의 말풍선(지금)·구역/장소 이름표에 가리거나 소품 뒤에 숨은 것 0", not bad and all(m["signs"] and m["props"] for m in a["now"] + a["rp"]),
+                bad[:3] or f"이름표 {len(a['now'][0]['signs'])}·소품 {len(a['now'][0]['props'])}, 말풍선 뜬 칸 {sum(any(r['bub'] for r in m['rel'].values()) for m in a['now'])}")
         bad = day_rule_bad(a["now"] + a["rp"], edges)
         C.check(G, "S6 모든 칸: 말풍선·벤치 이웃 산책 0, 벤치 짝 곁 0, 아직 없는 짝 관계 0", not bad, bad[:3])
         C.check(G, "하루 훑기: 페이지 오류 0", not a["errs"] and not b["errs"], (a["errs"] + b["errs"])[:2])
         return b, edges
 
-    def mk(name, sub):
-        site = make_site(work, name, js_sub=sub, snap_fn=day_snapshot)
+    def mk(name, sub, snap_fn=day_snapshot):
+        site = make_site(work, name, js_sub=sub, snap_fn=snap_fn)
         bench_haunts(site)
         return site
     base, edges = group("산책 (하루 훑기)", mk, date, [RP_DATE])
     for i, (name, (sub, mode, want)) in enumerate(DAY_MUTANTS.items()):
+        if want == "소품에 가림":
+            ok_, m = (day_sweep(browser, mk(f"day_m{i}_{len(x)}", x, props_snapshot), date, []) for x in ((), sub))
+            bad0, bad = ([x for x in day_hidden_bad(q["now"]) if x.startswith(want)] for q in (ok_, m))
+            C.check("산책 (하루 훑기 자 검사)", f"{name} 사본 → 판정 틀림(같은 자료의 지금 판은 0)", not bad0 and bool(bad), f"지금 판 {len(bad0)} · 사본 {len(bad)} {bad[:2]}")
+            continue
         m = day_sweep(browser, mk(f"day_m{i}", sub), date if mode != "rp" else None, [] if mode == "now" else [RP_DATE])
-        bad = day_overlap_bad(m["now"], base["now"]) if want == "S5" else [x for x in day_rule_bad(m["now"] + m["rp"], edges) if x.startswith(want)]
+        bad = day_overlap_bad(m["now"], base["now"]) if want == "S5" else [x for x in day_rule_bad(m["now"] + m["rp"], edges) + day_hidden_bad(m["now"] + m["rp"]) if x.startswith(want)]
         C.check("산책 (하루 훑기 자 검사)", f"{name} 사본 → 판정 틀림", bool(bad), f"어김 {len(bad)} {bad[:2]}")
     if real:
         keep, DATA = DATA, real
@@ -510,7 +569,133 @@ def day_checks(C, browser, work: Path, real: Path | None) -> None:
             DATA = keep
 
 
+# ───────────────────────── 자리 붐빔 (12-24) ─────────────────────────
+BOARD = "board: [[457, 465], [567, 486], [457, 574], [457, 691], [360, 712], [360, 595], [353, 486]],"
+OLD_BOARD = (BOARD, "board: [[440, 500], [495, 505], [550, 505], [470, 548], [525, 550], [580, 545]],")
+# 12-24 첫 시안: 간격 86 격자 아홉. 겹침은 0 이지만 왼쪽 두 칸(285·199)이 이젤 칠판 점선을 가렸다(실제 자료 「지금」 480칸 중 342칸)
+GRID9 = (BOARD, "board: [[457, 486], [543, 486], [371, 486], [457, 595], [285, 486], [371, 595], [199, 486], [457, 712], [371, 712]],")
+LEAD_BOX = (200, 251, 203, 534)   # 이젤 이름표 위 끝(534)에서 질문 카드(아래 모서리 244)로 오르는 점선. 세계 좌표를 여기 따로 적는다
+RING = ("if (p) stand(f, p); else rest.push([f, s, last]);", "stand(f, last);")
+CROWD_ZONES = ("board", "fountain", "cafe", "market", "stage", "stele", "spring", "bell", "arch")
+
+
+def crowd_snapshot(zone: str, n: int):
+    """깨어 있는 이웃부터 n 명을 한 구역에, 나머지는 벤치에"""
+    def fn(snap):
+        rs = sorted(snap["plaza"]["residents"], key=lambda r: bool(r.get("dim")))
+        for i, r in enumerate(rs):
+            r.update(bubble=None, zone=zone if i < n else "bench", last_action={"kind": "post_created", "at": snap["generated"], "event_id": "ev_quiet"})
+            if i < n:
+                r["dim"] = False
+    return fn
+
+
+def on_lead(s: dict, rel: dict) -> bool:
+    """몸(서성이기 가로 ±22·세로 ±7 포함)이나 이름표가 이젤 점선에 걸치나"""
+    body, tags = day_boxes(s, rel)
+    a = LEAD_BOX
+    return any(b[0] < a[2] and b[2] > a[0] and b[1] < a[3] and b[3] > a[1] for b in [(body[0] - 22, body[1] - 7, body[2] + 22, body[3] + 7), *tags])
+
+
+def crowd_run(browser, work: Path, zones, ns, sub=()) -> dict:
+    """(구역, 수) → {n, pairs(그 구역 이웃이 낀 겹친 쌍 종류별), off(자리표 밖에 선 이웃), hid(그 이웃이 이름표·소품에 가린 것), lead(이젤 점선을 가린 이웃)}"""
+    out = {}
+    for z in zones:
+        for n in ns:
+            site = make_site(work, "crowd", js_sub=sub, snap_fn=crowd_snapshot(z, n))
+            url, srv = serve(site)
+            try:
+                P = Page(browser, url + "/?mode=now&motion=0", NOW_WALL, motion=False)
+                until(P.pg, "Plaza.stats().stands.length > 0", tries=100)
+                P.run(400)
+                m, slots = P.ev(DAY_JS), P.ev("Plaza.stats().slots")
+                at = {s["id"]: s for s in m["stands"]}
+                k = {}
+                for kind, a, b, _ in day_pairs(m):
+                    if z in (at[a]["zone"], at[b]["zone"]):
+                        k[kind] = k.get(kind, 0) + 1
+                off = {i for i, s in at.items() if s["zone"] == z and s["at"] not in slots[z]}
+                out[z, n] = {"n": sum(s["zone"] == z for s in at.values()), "pairs": k, "off": len(off),
+                             "lead": [i[-4:] for i, s in at.items() if s["zone"] == z and i in m["rel"] and on_lead(s, m["rel"][i])],
+                             "hid": [x for x in day_hidden(m, lambda s: s["id"] in off) if x[0] != "말풍선에"], "errs": P.errs}
+                P.close()
+            finally:
+                srv.shutdown()
+    return out
+
+
+def crowd_checks(C, browser, work: Path) -> None:
+    G = "자리 붐빔"
+    R = crowd_run(browser, work, CROWD_ZONES, (3, 6, 9, 11))
+    bad = {k: v["pairs"] for k, v in R.items() if v["pairs"]}
+    C.check(G, "C1 구역 아홉 × 3·6·9·11명: 선 이웃끼리 몸·이름표 겹침 0", not bad and all(v["n"] == k[1] for k, v in R.items()), bad or f"{len(R)}판")
+    C.check(G, "C2 게시판 여섯 명은 모두 자리표(일곱 칸) 안에 선다", R["board", 6]["off"] <= 1, f"자리표 밖 {R['board', 6]['off']} (운영자 표시 이웃은 아랫줄이 있어 한 칸 비킬 수 있다)")
+    lead = {k: v["lead"] for k, v in R.items() if v["lead"]}
+    C.check(G, "C4 어느 구역이 붐벼도 이젤 칠판 점선을 몸·이름표로 안 가림", not lead, lead)
+    hid = {k: v["hid"] for k, v in R.items() if v["hid"]}
+    C.check(G, "C3 자리표가 차서 가까운 바닥에 선 이웃은 구역·장소 이름표나 소품에 안 가림", not hid and sum(v["off"] for v in R.values()) > 0, hid or f"자리표 밖 {sum(v['off'] for v in R.values())}명")
+    C.check(G, "페이지 오류 0", not any(v["errs"] for v in R.values()), "")
+    m = crowd_run(browser, work, ("board",), (3, 9), (OLD_BOARD, RING))
+    C.check("자리 붐빔 (자 검사)", "앞 판 자리표·배정(간격 55, 넘치면 +38 +14) → C1 틀림(3명·9명 다)", all(v["pairs"] for v in m.values()), {k[1]: v["pairs"] for k, v in m.items()})
+    m = crowd_run(browser, work, ("board",), (9,), (GRID9,))
+    C.check("자리 붐빔 (자 검사)", "간격 86 격자 아홉(12-24 첫 시안) → C4 틀림", bool(m["board", 9]["lead"]), m["board", 9]["lead"])
+    m = crowd_run(browser, work, ("board", "cafe"), (11,), (RING,))
+    C.check("자리 붐빔 (자 검사)", "넘칠 때만 앞 판처럼 +38 +14 → C1 틀림", all(v["pairs"] for v in m.values()), {k[0]: v["pairs"] for k, v in m.items()})
+
+
 # ───────────────────────── 이야기꾼: 서버 ─────────────────────────
+def narration_unit(C, G: str) -> None:
+    """검사기를 직접 불러, 한 가지만 어긴 장이 바로 그 오류 하나로 거절되는지 본다.
+    12-24 검수: 관리 명령으로 넣은 나쁜 장은 다른 규칙에도 같이 걸려, 규칙 하나를 빼도 거절돼서 시험이 못 잡았다"""
+    from ...plaza import narration as N
+    base = narr_file("2026-09-25", ["달빛 우체부가 아침 일찍 새 글을 올렸어요", "모래 시계공은 분수 앞에서 한마디를 남겼어요", "점심 무렵 이웃 둘이 동의를 주고받았어요",
+                                    "오후에는 카페에서 이야기가 길게 이어졌어요", "밤이 되자 광장이 조용해졌어요"], written="2026-09-26T07:40:00+09:00")
+
+    def errs(text=None, now=None, **kw):
+        o = copy.deepcopy(base)
+        o.update(kw)
+        if text:
+            o["lines"][0]["text"] = text
+        keep = N.util.now
+        if now:
+            N.util.now = lambda: dt.datetime.fromisoformat(now)
+        try:
+            return N.validate(o, names=["달빛 우체부", "모래 시계공"], banned_names=["늦은 등불", "소리"])[1]
+        finally:
+            N.util.now = keep
+    # 날짜: at 이 없는 장이라 「앞날」 검사 말고는 걸릴 데가 없다. 시계는 KST 와 UTC 의 날짜가 갈리는 때(KST 09-26 00:30 = UTC 09-25 15:30)
+    now = "2026-09-25T15:30:00+00:00"
+    got = {d: errs(now=now, about=d) for d in ("2026-09-25", "2026-09-26", "2026-09-27")}
+    judge = lambda g: not g["2026-09-25"] and not g["2026-09-26"] and [("아직 오지 않은" in e) for e in g["2026-09-27"]] == [True]   # noqa: E731
+    C.check(G, "N1 날짜는 KST 로 센다: KST 자정 30분 뒤(UTC 로는 앞날)에 오늘 장은 통과, 내일 장은 「앞날」 하나로 거절", judge(got), got)
+    keep = N.KST
+    try:
+        N.KST = dt.timezone.utc
+        mut = {d: errs(now=now, about=d) for d in got}
+    finally:
+        N.KST = keep
+    C.check(G, "자 검사: 검사기의 시간대를 UTC 로 바꾸면 위 판정이 틀림", not judge(mut), mut["2026-09-26"])
+    o = copy.deepcopy(base)
+    o["lines"][0]["at"] = "2026-09-25T00:10:00+00:00"
+    clean = N.validate(o)[0]
+    C.check(G, "N1 다른 시간대로 적은 at·written_at 은 KST(+09:00)로 저장", bool(clean) and clean["lines"][0]["at"] == "2026-09-25T09:10:00+09:00" and clean["written_at"].endswith("+09:00"), clean and clean["lines"][0])
+    hidden = {f"U+{ord(c):04X}": errs(f"달빛 우체부가 아침{c} 일찍 새 글을 올렸어요") for c in "\u200b\u200d\u202e\u2060\ufeff\u3164\u00ad"}
+    C.check(G, "N1 보통 글에 안 보이는 글자 하나만 끼워도 그 까닭 하나로 거절(일곱 가지)", all(len(e) == 1 and "보이지 않는" in e[0] for e in hidden.values()), {k: e for k, e in hidden.items() if len(e) != 1})
+    keep = N._hidden
+    try:
+        N._hidden = lambda c: False
+        mut = errs("달빛 우체부가 아침\u200b 일찍 새 글을 올렸어요")
+    finally:
+        N._hidden = keep
+    C.check(G, "자 검사: 안 보이는 글자 검사를 빼면 위 장이 통과해 버린다", mut == [], mut)
+    bad = {t: errs(t) for t in ("이날은 주 인이 다녀갔어요 광장에", "주 인님이 웃었어요 그날 저녁", "서 버가 잠깐 쉬었어요 그날", "비밀 번호를 바꿨어요 다들", "운.영 쪽에서 왔어요 그날", "A P I 이야기를 나눴어요",
+                                "소 리가 답을 남겼어요 저녁에", "소-리 다녀감 그날 저녁에", "늦은 등 불이 왔어요 그날", "자세한 건 example。com 에 있어요", "예시。kr 에 가 보세요 이웃들")}
+    C.check(G, "N1 벌려 쓴 금지어·두 글자 이름, 「。」로 쓴 주소 거절", all(len(e) == 1 for e in bad.values()), {t: e for t, e in bad.items() if len(e) != 1})
+    ok = {t: errs(t) for t in ("이번 주 인기 글은 캐럴 이야기였어요", "광장에서 버스 이야기를 나눴어요", "네모 델타 이야기로 웃었어요 다들", "행운 영수증을 모으는 이웃이 있었어요", "한 주 인사를 나누며 마무리했어요",
+                               "다음 주 인도 여행 이야기를 했어요", "소 리본을 단 이웃이 다녀갔어요", "이웃 다섯이 모였어요。분수 앞에서요")}
+    C.check(G, "N1 낱말 경계가 우연히 이어진 보통 글은 통과", not any(ok.values()), {t: e for t, e in ok.items() if e})
+
+
 def admin(S, *args, stdin: str | None = None) -> tuple[int, dict]:
     out = subprocess.run([sys.executable, "-m", "server.plaza.admin", "--db", str(S.db), *args], cwd=REPO, input=stdin,
                          capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(REPO), PLAZA_CLOCK_FILE=str(S.clock)))
@@ -535,6 +720,7 @@ def server_checks(C) -> None:
     from ..scenario import jrid
     from ...plaza import narration as N
     G = "이야기꾼 (서버)"
+    narration_unit(C, G)
     S = Server().start()
     try:
         chars = S.get("/api/v1/characters").json["items"]
@@ -677,6 +863,7 @@ echo x >> '{d}/calls'
 case "$FAKE" in
   down) echo "ssh: connect to host 203.0.113.77 port 22: Operation timed out" >&2; echo "Load key \\"{key}\\": No such file; {host}: Permission denied (publickey)." >&2; exit 255;;
   hang) exec sleep 30;;
+  acct) echo "tester: Permission denied; Load key id_test: invalid format" >&2; exit 255;;
   junk) echo "Error response from daemon: No such container"; exit 1;;
   no) echo '{{"ok": false, "errors": ["lines[0]: 링크·주소"], "warnings": []}}'; exit 1;;
   *) echo '{{"ok": true, "about": "2026-09-25", "lines": 5, "warnings": []}}';;
@@ -703,7 +890,17 @@ esac
     f.write_text('{"fixed": 1}', encoding="utf-8")
     seq.append(job("ok", "st2"))
     C.check(G, "내용 거절은 종료 코드 1, 다시 안 올림, 파일을 고치면 다시 올림", seq == [(1, 1), (0, 0), (0, 1)], seq)
-    rows = "".join((d / s / "plaza_narration" / "pushed.jsonl").read_text(encoding="utf-8") for s in ("st", "st2"))
+    # 기록 파일에 못 읽는 줄: 깨진 UTF-8, sha256 이 목록·없음, 목록 줄, 줄 끝 없이 멈춘 반쪽 줄
+    book = d / "st3" / "plaza_narration" / "pushed.jsonl"
+    book.parent.mkdir(parents=True)
+    broken = b'{"sha256": "\xff\xfe"}\n{"sha256": ["a", "b"]}\n{"ok": true}\n[1, 2]\n3\n\n{"at": "2026-09-2'
+    book.write_bytes(broken)
+    seq = [job("ok", "st3"), job("ok", "st3")]
+    last = book.read_bytes().splitlines()[-1]
+    C.check(G, "기록 파일에 깨진 글자·목록 sha256·반쪽 줄이 있어도 죽지 않고 올리며, 새 기록은 제 줄에 남아 다음엔 안 올림",
+            seq == [(0, 1), (0, 0)] and book.read_bytes().startswith(broken + b"\n") and json.loads(last)["ok"] is True, f"{seq} {text[-2][-160:]}")
+    job("acct", "st2b")
+    rows = "".join((d / s / "plaza_narration" / "pushed.jsonl").read_text(encoding="utf-8") for s in ("st", "st2", "st2b"))
     hid = [w for w in ("203.0.113.77", "tester", "secret_dir", "id_test", str(Path.home())) if w in rows + "".join(text)]
     C.check(G, "기록과 출력에 서버 주소·계정·키 경로·이 기기 경로 0", not hid and "서버까지 못 감" in rows and "<가림>" in rows, hid or rows.splitlines()[0][:230])
 
@@ -852,6 +1049,15 @@ def go_district(P, d: str):
     P.pg.clock.run_for(1500)
 
 
+def spots_seq(w: list) -> list:
+    return list(dict.fromkeys((x["n"]["slot"], x["n"]["leg"], x["n"]["spot"]) for x in w))
+
+
+def seq_odd(two: list) -> list:
+    """두 판의 걸음 순서에서 한쪽에만 있는 것(양끝 하나씩은 시계 차이 몫으로 봐준다)"""
+    return [x for a, b in (two, two[::-1]) for x in a[1:-1] if x not in b]
+
+
 def narrator_screen(C, browser, work: Path, cap: Path | None) -> None:
     G = "이야기꾼 (화면)"
     narr = {"2026-09-26": narr_file("2026-09-26", LINES_NOW, "evening"), RP_DATE: narr_file(RP_DATE, LINES_RP)}
@@ -893,6 +1099,14 @@ def narrator_screen(C, browser, work: Path, cap: Path | None) -> None:
         gap = max(abs(a["at"] - b["at"]) for a, b in zip(*runs))
         C.check(G, "N5 같은 자료·같은 시각에 연 두 번 = 고른 마디·자리·말풍선 쪽 순서가 같고, 시계 차이 몫을 뺀 자리 차이 4px 안(170초)", not odd and far <= 4,
                 f"다른 것 {odd[:3]} · 걸음 {len(picks[0])}번 · 말풍선 {len(sides[0])}번 · 시계 차이 최대 {gap}ms · 그 몫을 뺀 자리 차이 최대 {far:.1f}px")
+        west = []
+        for _ in range(2):
+            P = open_page(browser, url, "now", 1440, 900)
+            go_district(P, "west")
+            west.append(spots_seq(watch(P, 90)))
+            errs += P.errs
+            P.close()
+        C.check(G, "N5 고를 자리가 여럿인 빈 동네(시장)에서도 두 번의 걸음 순서가 같다(90초)", not seq_odd(west) and len(west[0]) >= 6, seq_odd(west)[:3] or f"걸음 {len(west[0])}번")
         seq = []
         for x in w:
             if not seq or seq[-1][0] != x["n"]["slot"]:
@@ -983,8 +1197,13 @@ def narrator_screen(C, browser, work: Path, cap: Path | None) -> None:
         P.close()
         C.check(G, "N9 폰 390: 무대 아래 띠가 화면 안·가로 넘침 0, 띠 글 = 지금 마디, 다음 칸에 바뀜",
                 not ph["hidden"] and ph["l"] >= 0 and ph["r"] <= 390 and ph["sw"] <= 390 and ph["text"] == LINES_NOW[ph["line"]] and t2 != ph["text"], {k: ph[k] for k in ("l", "r", "sw")})
-        h = strip_heights(browser, url)
-        C.check(G, "N11 띠 높이가 마디마다 같다(폰 390·PC 1280, 마디 일곱을 다 돌며)", all(len(v) == 1 for v in h.values()), h)
+        lurl, lsrv = serve(make_site(work, "narr_long", narr=LONG_NARR))
+        murl, msrv = serve(make_site(work, "narr_long_m", narr=LONG_NARR, js_sub=[STRIP_FREE]))
+        h, hm = strip_heights(browser, lurl), strip_heights(browser, murl)
+        lsrv.shutdown()
+        msrv.shutdown()
+        C.check(G, "N11 띠 높이가 마디마다 같다(폰 390·PC 1280, 마디 일곱을 다 돌며, 마디 길이 8~70자)", all(len(v) == 1 for v in h.values()), h)
+        C.check(G, "자 검사: 띠 높이 고정을 뺀 사본은 폰에서 마디마다 높이가 달라져 N11 이 틀림", len(hm[390]) > 1 and 0 not in hm[390], hm)
         x = html_probe(browser, make_site(work, "narr_html", narr=HTML_NARR))
         C.check(G, "N10 HTML 이 든 마디는 글자 그대로(말풍선·띠 안 요소 0, onerror 안 돎)", html_ok(x), x)
         C.check(G, "이야기꾼: 페이지 오류 0", not errs, errs[:2])
@@ -995,6 +1214,11 @@ def narrator_screen(C, browser, work: Path, cap: Path | None) -> None:
 
 HTML_TEXT = '<img src=x onerror="window.__hit=1"> <b>굵은</b> 글자를 그대로 적었어요'
 HTML_NARR = {"2026-09-26": narr_file("2026-09-26", [f"{HTML_TEXT} {i}" for i in "가나다라마"], "evening")}
+
+
+LONG_NARR = {"2026-09-26": narr_file("2026-09-26", [("분수 앞이 붐볐어요 이웃 여럿이 모여 앉아 캐럴 이야기를 길게 나누다가 저마다 좋아하는 노래를 하나씩 꺼내 놓고 웃었어요 그날 저녁에요 정말로"[:n - 1] + str(i))
+                                                       for i, n in enumerate((11, 70, 24, 45, 12, 68, 35))], "evening")}
+STRIP_FREE = ("strip.style.minHeight = `${Math.ceil(h)}px`;", "")
 
 
 def html_probe(browser, site: Path) -> dict:
@@ -1055,8 +1279,9 @@ def narrator_mutants(C, browser, work: Path) -> None:
     C.check(G, "말풍선이 없을 때 숨는 사본: N6 「숨지 않음」이 잡는다", j["hidden"] > 0, f"숨음 {j['hidden']}표본")
     # 씨앗 대신 무작위로 고르는 사본: N5 결정성이 잡는다
     sub = [("from[Math.floor(rng(`${about}~${d}~step~${k}~${leg}`)() * from.length)]", "from[Math.floor(Math.random() * from.length)]")]
-    two_runs = [list(dict.fromkeys((x["n"]["slot"], x["n"]["leg"], x["n"]["spot"]) for x in run("m_random", sub, vw=1440, vh=900))) for _ in range(2)]
-    C.check(G, "자리를 무작위로 고르는 사본: N5 「고른 순서가 같음」이 잡는다", any(x not in two_runs[1] for x in two_runs[0][1:-1]), [r[:3] for r in two_runs])
+    # 시장(빈 동네)에서 잰다: 붐비는 중앙은 갈 수 있는 자리가 하나뿐일 때가 많아 무작위로 골라도 같은 길이다(12-24 다섯 판이 다 같았다)
+    two_runs = [spots_seq(run("m_random", sub, vw=1440, vh=900, secs=90, district="west")) for _ in range(2)]
+    C.check(G, "자리를 무작위로 고르는 사본: N5 「고른 순서가 같음」이 잡는다", bool(seq_odd(two_runs)), [r[:4] for r in two_runs])
     j = judge_watch(run("m_nostrip", [("      strip.hidden = false;\n", "      strip.hidden = !S.phone;\n")]))
     C.check(G, "PC 띠를 없앤 사본: N6 「마디가 늘 보임」이 잡는다", bool(j["unread"]), f"안 보임 {len(j['unread'])}표본")
     j = judge_watch(run("m_jump", [("      let at = st && st.p;", "      let at = null;")], secs=100, district="west"))
@@ -1093,7 +1318,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--work")
     ap.add_argument("--capture")
-    ap.add_argument("--only", choices=("stroll", "day", "narrator", "server", "push"))
+    ap.add_argument("--only", choices=("stroll", "day", "crowd", "narrator", "server", "push"))
     ap.add_argument("--real", help="실제 공개 자료 폴더(snapshot.json·replay/)로 하루 훑기를 한 번 더")
     a = ap.parse_args(argv)
     work = Path(a.work).expanduser() if a.work else Path(tempfile.mkdtemp(prefix="plaza-stroll-"))
@@ -1123,7 +1348,7 @@ def main(argv=None) -> int:
         server_checks(C)
     if a.only in (None, "push"):
         push_checks(C, work)
-    if a.only in (None, "stroll", "day", "narrator"):
+    if a.only in (None, "stroll", "day", "crowd", "narrator"):
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
             br = p.chromium.launch(args=DET_FLAGS)
@@ -1143,6 +1368,8 @@ def main(argv=None) -> int:
                         C.check("산책 (자 검사)", f"{name} 변이 → 「{judge.split(' ')[0]} …」 판정 틀림", not ok, d)
                 if a.only in (None, "day"):
                     day_checks(C, br, work, Path(a.real).expanduser() if a.real else None)
+                if a.only in (None, "crowd"):
+                    crowd_checks(C, br, work)
                 if a.only in (None, "narrator"):
                     narrator_screen(C, br, work, cap)
                     narrator_mutants(C, br, work)
