@@ -1762,13 +1762,14 @@ def plaza_checks(C: Checks, browser, args, work: Path, extra=(), capture=None):
         ctx, pg = page(w, 900, "mode=now", False)
         bands[w] = pg.evaluate(BAND_JS) | {"roomy": pg.evaluate("Plaza.stats().roomy")}
         if w == 1200:
-            pg.evaluate("document.getElementById('pzElsewhere').hidden = true")
+            # 12-25: 무대 아래에 광장 밖 링크 줄(56px)이 늘 있게 돼, 목록만 숨기면 띠가 86px 이다. 자가 빈 띠를 재는지 보려고 둘 다 숨긴다
+            pg.evaluate("for (const e of [document.getElementById('pzElsewhere'), document.querySelector('.pz-nrow')]) e.style.display = 'none'")
             bands["probe"] = pg.evaluate(BAND_JS)
         ctx.close()
     C.check("첫 화면", "1200·1440 폭 무대 아래 빈 띠 < 100px (남으면 구역 목록, 설명 띠는 무대 밖)",
             all(bands[w]["band"] < 100 and (bands[w]["corner"] == "none") == bands[w]["els"] for w in (1200, 1440)),
             " · ".join(f"{w}: 띠 {bands[w]['band']}px 목록 {'있음' if bands[w]['els'] else '없음'} 설명띠 {bands[w]['corner']}" for w in (1200, 1440)))
-    C.check("첫 화면", "자 검사: 1200 폭에서 구역 목록을 숨기면 띠 100px 이상", bands["probe"]["band"] >= 100, f"띠 {bands['probe']['band']}px")
+    C.check("첫 화면", "자 검사: 1200 폭에서 구역 목록과 무대 아래 줄을 숨기면 띠 100px 이상", bands["probe"]["band"] >= 100, f"띠 {bands['probe']['band']}px")
 
     # 2c. 장면 자동 일시정지 켬: 멈춘 횟수 = 그날 장면 시각 수, 말풍선 수는 그대로
     day = json.loads((site / "public" / "replay" / f"{busiest['date']}.json").read_text(encoding="utf-8"))
@@ -1960,7 +1961,8 @@ M2_MOVED = ("arch", "market")   # 지도 M2: 중앙 → 서쪽 시장 거리
 # 11-08 관전 개선 1단계(spec/snapshot-plaza.md 4.3): 광장 탭 맨 위 전광판 띠(#pzTicker)가 새로 생겨 페이지가 그만큼 내려간다.
 # 앞 판과 대기 전에 양쪽에서 띠를 숨겨(display none, 앞 판엔 없음) 자리를 맞춘다. 「답할 차례」 띠(.pz-owe)가 달린 사람은
 # 이름표 아래가 바뀌어 그 사람 상자를 가리고, 끈(#pzLinks .oweline)은 원래 가리던 #pzLinks path 에 든다
-HIDE_NEW_JS = "() => { const t = document.getElementById('pzTicker'); if (t) t.style.display = 'none'; }"
+# 12-25 무대 아래 광장 밖 링크 줄(.pz-nrow)도 같은 까닭으로 숨긴다(56px 내려간다. 링크 줄 자체는 stroll_narrator N15 가 본다)
+HIDE_NEW_JS = "() => { for (const t of document.querySelectorAll('#pzTicker, .pz-nrow')) t.style.display = 'none'; }"
 # 12-23 시설 크기·배치(motion-and-map.md 3.14): 중앙 게시판(크기·자리)·종 자리·비석(자리)·분수 자리, 동쪽 거울샘·카페·벤치(크기·이름표·자리)가 바뀌어
 # 그 구역의 소품·이름표·사람을 양쪽에서 가린다. 비석 아래 「소유주 확인 안 함」 쪽지(x 962→940)는 구역 표시가 없어 세계 상자로 가린다
 # 12-23 앞 판을 736415d 로 올리며 구역·세계 상자 가림을 비웠다(배치는 앞 판에 이미 들었다). 대신 앞 판과 새 판의 몸 그림(.pz-body) src 가
@@ -2132,7 +2134,7 @@ def motion_checks(C: Checks, page, still, url: str, url_before: str, before_name
     ctx.close()
     ok_r, why_r, _ = masked_same(shots / "mo_off_new.png", shots / "mo_on_new.png", boxes)
     C.check(G, "대조군: 연출 끔 화면 두 번 찍어 같은 그림", ok_c, why_c)
-    C.check(G, f"연출 끔(motion=0) = 앞 판({before_name}) 그림 픽셀 같음 (점마다 차이 {M1_TOL} 이하; 장소 그림·이름표·문 팻말·동네 띠·틀 위 반투명 띠·양쪽 끝 열·답할 차례 띠 단 사람·표정이 바뀐 사람 {len(changed)}명의 몸 그림, 상자 {len(boxes)}개, 전광판 띠는 숨김, 틀의 {frac:.0%} 가림), 몸 인라인 transform·몸짓 기호·.mo 0",
+    C.check(G, f"연출 끔(motion=0) = 앞 판({before_name}) 그림 픽셀 같음 (점마다 차이 {M1_TOL} 이하; 장소 그림·이름표·문 팻말·동네 띠·틀 위 반투명 띠·양쪽 끝 열·답할 차례 띠 단 사람·표정이 바뀐 사람 {len(changed)}명의 몸 그림, 상자 {len(boxes)}개, 전광판 띠·무대 아래 줄은 숨김, 틀의 {frac:.0%} 가림), 몸 인라인 transform·몸짓 기호·.mo 0",
             ok_b and frac < 0.35 and off["anyTf"] == 0 and off["pops"] == 0 and off["mo"] == 0,
             f"{why_b} · transform {off['anyTf']} · 기호 {off['pops']} · .mo {off['mo']}")
     C.check(G, f"동쪽 동네(장소 {places_e}곳)도 연출 끔 = 앞 판({before_name}) 그림 픽셀 같음 (같은 가림, 표정 바뀐 사람 {len(changed_e)}명, 자리 배정이 바뀐 이웃 {len(bench_ids_e)}명)", ok_be and places_e >= 3, why_be)
