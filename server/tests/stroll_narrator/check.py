@@ -2235,7 +2235,7 @@ def narrator_mutants(C, browser, work: Path) -> None:
         res[name] = (sum(1 for a, b in pairs if a[1] == b[1]), len(pairs))
     C.check(G, "되풀이 막기를 뺀 사본(마디 둘, 24칸): 바로 앞 마디 되풀이가 생긴다(지금 판 0)", res["지금 판"][0] == 0 and res["변이"][0] > 0 and res["지금 판"][1] >= 20, res)
     for name, sub in (("말풍선", [("if (n.textContent !== text) n.textContent = text;", "if (n.textContent !== text) n.innerHTML = text;")]),
-                      ("띠", [("if (s && s.textContent !== text) s.textContent = text;", "if (s && s.textContent !== text) s.innerHTML = text;")])):
+                      ("띠", [("if (e && e.textContent !== t) e.textContent = t;", "if (e && e.textContent !== t) e.innerHTML = t;")])):
         x = html_probe(browser, make_site(work, f"m_html_{len(name)}", narr=HTML_NARR, js_sub=sub))
         C.check(G, f"{name} 글을 innerHTML 로 넣은 사본: N10 이 잡는다", not html_ok(x), {k: x[k] for k in ("kids", "hit")})
     w = run("m_agent", [('const el = node("div", "pz-narr");', 'const el = node("div", "pz-narr pz-agent");')], secs=3)

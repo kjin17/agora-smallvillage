@@ -5,7 +5,7 @@
 서버: 짝 해시가 지금 글과 같은 것만 받고·싣고·낸다, 크기·형식·길이·마디 시각·이름, 글이 바뀌면 앞 음성 삭제, 60일 정리, Range, noindex.
 잡: 가짜 합성 서버와 시험 DB 로 진짜 올리기 잡을 돌린다. 글이 먼저 올라가고, 음성이 무엇으로 실패해도 글·종료 코드는 그대로, 같은 글은 안 만듦,
     남은 양·글자 상한, 올리기만 실패하면 다시 만들지 않음, 키가 출력·기록 어디에도 없음.
-화면: 누르기 전 소리 요청 0·소리 0, 재생·멈춤·이어 듣기, 읽는 마디가 띠에, 다른 판·다른 날짜면 안 틀음, 음악은 듣는 동안 작게·탭 가리면 멈춤, 크기·자판·이름.
+화면: 누르기 전 소리 요청 0·소리 0, 재생·멈춤·이어서 듣기, 읽는 마디가 띠에, 다른 판·다른 날짜면 안 틀음, 음악은 듣는 동안 작게·탭 가리면 멈춤, 크기·자판·이름.
 real: 리포 밖의 진짜 m4a 를 진짜 크롬(AAC)으로. 파일은 인자로 받는다.
 """
 from __future__ import annotations
@@ -304,7 +304,7 @@ SOUND = "(() => ({...Plaza.stats().sound, ...{narr: Plaza.stats().narrator}}))()
 UI = """() => { const g = (id) => document.getElementById(id), R = (e) => { const r = e.getBoundingClientRect(); return {l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height, on: r.width > 0}; };
   const h = g('pzHear'), m = g('pzMusic'), s = g('pzNarrStrip');
   return {hear: {...R(h), label: h.querySelector('.pz-sl').textContent, name: h.getAttribute('aria-label'), icon: h.dataset.icon, small: R(h.querySelector('small')).on ? h.querySelector('small').textContent : null},
-    music: {...R(m), label: m.textContent.trim(), pressed: m.getAttribute('aria-pressed'), icon: m.dataset.icon}, link: R(g('pzOutLink')), wrap: R(g('pzWrap')), row: R(document.querySelector('.pz-nrow')),
+    music: {...R(m), label: m.textContent.trim(), lit: m.classList.contains('on'), pressed: m.getAttribute('aria-pressed'), icon: m.dataset.icon}, link: R(g('pzOutLink')), wrap: R(g('pzWrap')), row: R(document.querySelector('.pz-nrow')),
     strip: {...R(s), text: s.querySelector('.pz-nst').textContent, small: s.querySelector('small').textContent, day: s.querySelector('.pz-nday').textContent}, bubble: !!document.querySelector('#pzNarr:not([hidden]) .pz-nbubble.on'),
     live: g('pzSoundLive').textContent, sw: document.documentElement.scrollWidth, vw: innerWidth}; }"""
 
@@ -442,17 +442,17 @@ def screen_checks(C, browser, work: Path, cap: Path | None) -> None:
     n = len(K.LINES_NOW)
     lines = list(dict.fromkeys(x["line"] for x in w if x["state"] == "playing"))
     bad = sync_bad(w, K.LINES_NOW)
-    C.check(G, "「이야기 듣기」: 그 음성만 불러 틀고, 단추는 「멈춤」, 띠에 「AI 음성으로 읽는 중」, 무대 말풍선은 접음", ok and v.files() == [f"{NOW_DAY}-{text_key(K.LINES_NOW)}.wav"] * len(v.files()) and v.files() and u["hear"]["label"] == "멈춤" and u["hear"]["icon"] == "stop"
+    C.check(G, "「이야기 듣기」: 그 음성만 불러 틀고, 단추는 「이야기 멈춤」, 띠에 「AI 음성으로 읽는 중」, 무대 말풍선은 접음", ok and v.files() == [f"{NOW_DAY}-{text_key(K.LINES_NOW)}.wav"] * len(v.files()) and v.files() and u["hear"]["label"] == "이야기 멈춤" and u["hear"]["icon"] == "stop"
             and u["strip"]["small"].startswith("AI 음성으로 읽는 중 · 1/7") and not u["bubble"], (v.files(), u["hear"]["label"], u["strip"]["small"]))
     C.check(G, "읽는 마디가 처음부터 끝까지 차례로 띠에 보인다(소리 자리와 0.45초 안)", not bad and lines == list(range(n)), bad[:3] or lines)
     v.P.run(1500)
     u = v.ui()
     C.check(G, "다 읽으면 「이야기 듣기」로 돌아오고 띠도 평소 이야기로", v.s()["state"] == "idle" and u["hear"]["label"] == "이야기 듣기" and "AI 음성" not in u["strip"]["small"], u["strip"])
-    # 멈춤·이어 듣기
+    # 멈춤·이어서 듣기
     v.pg.click("#pzHear"); v.wait("s.at > 3 && s.state === 'playing'"); v.pg.click("#pzHear"); v.pg.wait_for_timeout(200)
     a = v.s(); v.pg.wait_for_timeout(700); b = v.s(); u = v.ui()
     v.pg.click("#pzHear"); v.wait("s.state === 'playing'"); c = v.s()
-    C.check(G, "멈추면 그 자리에 서고 「이어 듣기」, 다시 누르면 그 자리부터", a["state"] == "paused" and a["at"] == b["at"] > 3 and u["hear"]["label"] == "이어 듣기" and a["at"] <= c["at"] < a["at"] + 0.6, (a["at"], b["at"], c["at"], u["hear"]["label"]))
+    C.check(G, "멈추면 그 자리에 서고 「이어서 듣기」, 다시 누르면 그 자리부터", a["state"] == "paused" and a["at"] == b["at"] > 3 and u["hear"]["label"] == "이어서 듣기" and a["at"] <= c["at"] < a["at"] + 0.6, (a["at"], b["at"], c["at"], u["hear"]["label"]))
     # 듣는 중에 다른 날로
     v.pg.evaluate(f"Plaza.replay({{date: '{K.RP_DATE}', speed: 1}})")
     v.wait(f"s.voice && s.voice.startsWith('{K.RP_DATE}')", tries=80)
@@ -479,9 +479,9 @@ def screen_checks(C, browser, work: Path, cap: Path | None) -> None:
     v = View(browser, site)
     v.pg.focus("#pzHear"); v.pg.keyboard.press("Enter"); k1 = v.wait("s.state === 'playing'"); v.pg.keyboard.press("Space"); k2 = v.wait("s.state === 'paused'")
     v.pg.keyboard.press("Tab"); at = v.pg.evaluate("document.activeElement.id"); v.pg.keyboard.press("Space"); k3 = v.wait("s.music && s.gain > 0.3")
-    names = [v.pg.get_by_role("button", name=q).count() for q in ("이야기 이어 듣기 (AI 음성)", "배경 음악")] + [v.pg.get_by_role("group", name="소리 (누를 때만 나요)").count()]
+    names = [v.pg.get_by_role("button", name=q).count() for q in ("이야기 이어서 듣기 (AI 음성)", "음악 끄기")] + [v.pg.get_by_role("group", name="소리 (누를 때만 나요)").count()]
     ring = v.pg.evaluate("(() => { const e = document.activeElement, c = getComputedStyle(e); return c.outlineStyle !== 'none' && parseFloat(c.outlineWidth) > 0; })()")
-    C.check(G, "자판만으로: Enter·Space 로 틀고 멈춤, Tab 으로 음악, 초점 테두리, 읽기 도구 이름", k1 and k2 and k3 and at == "pzMusic" and names == [1, 1, 1] and ring and v.ui()["music"]["pressed"] == "true", (k1, k2, k3, at, names, ring))
+    C.check(G, "자판만으로: Enter·Space 로 틀고 멈춤, Tab 으로 음악, 초점 테두리, 읽기 도구 이름", k1 and k2 and k3 and at == "pzMusic" and names == [1, 1, 1] and ring and v.ui()["music"]["lit"] and v.ui()["music"]["pressed"] is None, (k1, k2, k3, at, names, ring))
     v.pg.reload(); v.pg.wait_for_load_state("load"); v.reqs.clear()
     until(v.pg, "!!(window.Plaza && Plaza.stats().narrator)", tries=80); v.P.run(4000)
     C.check(G, "켜 두고 새로 고쳐도 저절로 안 난다", not quiet_bad(v), quiet_bad(v))
@@ -503,15 +503,38 @@ def screen_checks(C, browser, work: Path, cap: Path | None) -> None:
     v = View(browser, sound_site(work, "snd_broken", broken=True)); seen = []
     for b in ("#pzHear", "#pzMusic"):
         v.pg.click(b); until(v.pg, "document.getElementById('pzSoundLive').textContent !== ''", tries=40)
-        x = v.ui(); seen.append((x["live"], x["hear"]["label"], x["music"]["label"], x["music"]["pressed"], v.s()["state"])); v.P.run(6000)
+        x = v.ui(); seen.append((x["live"], x["hear"]["label"], x["music"]["label"], x["music"]["lit"], v.s()["state"])); v.P.run(6000)
     x = v.ui()
-    C.check(G, "파일을 못 읽으면 못 틀었다고 알리고(읽기 도구에도) 단추가 처음으로", seen[0][:2] == ("이야기 음성을 못 틀었어요", "재생 실패") and seen[1][0] == "배경 음악을 못 틀었어요" and seen[1][2:4] == ("재생 실패", "false") and x["hear"]["label"] == "이야기 듣기" and x["live"] == "", seen)
+    C.check(G, "파일을 못 읽으면 못 틀었다고 알리고(읽기 도구에도) 단추가 처음으로", seen[0][:2] == ("이야기 음성을 못 틀었어요", "재생 실패") and seen[1][0] == "배경 음악을 못 틀었어요" and seen[1][2:4] == ("재생 실패", False) and x["hear"]["label"] == "이야기 듣기" and x["music"]["label"] == "음악 켜기" and x["live"] == "", seen)
     errs += v.close()
     # 연출 끔
     v = View(browser, site, "/?mode=now&motion=0", motion=False)
     v.pg.click("#pzHear"); v.wait("s.state === 'playing'"); w = listen(v, 12)
     C.check(G, "연출을 꺼도 읽는 마디가 띠에 따라온다", not sync_bad(w, K.LINES_NOW) and len({x["line"] for x in w}) >= n, sync_bad(w, K.LINES_NOW)[:3])
     errs += v.close()
+    # 상태마다 글자·그림·폭 (12-25 디자인 의견): 불러오는 중은 음성 요청을 붙들어 만든다
+    looks, wide = {}, {}
+    for vw, vh in ((1440, 900), (390, 844)):
+        v = View(browser, site, vw=vw, vh=vh); held, rows = [], {}
+        def put(k):
+            u = v.ui(); rows[k] = (u["hear"]["label"], u["hear"]["icon"], u["music"]["label"], u["music"]["icon"], u["music"]["lit"]); wide.setdefault(vw, {})[k] = (round(u["hear"]["w"], 1), round(u["music"]["w"], 1), round(u["strip"]["w"], 1))
+            if cap:
+                v.pg.evaluate("document.querySelector('.pz-nrow').scrollIntoView({block: 'end'})")
+                v.pg.locator(".pz-nrow").screenshot(path=str(cap / f"state-{vw}-{len(rows)}.png"))
+        put("꺼짐")
+        v.pg.route("**/spectator/sound/2026*.wav", held.append)
+        v.pg.click("#pzHear"); until(v.pg, "Plaza.stats().sound.state === 'loading'"); v.pg.wait_for_timeout(200); put("불러오는 중")
+        v.pg.unroute("**/spectator/sound/2026*.wav"); [r.continue_() for r in held]
+        v.wait("s.state === 'playing'"); put("이야기만")
+        v.pg.click("#pzMusic"); v.wait("s.gain > 0.05"); put("둘 다")
+        v.pg.click("#pzHear"); v.wait("s.state === 'paused'"); put("멈춰 둠 + 음악")
+        v.pg.click("#pzMusic"); v.pg.wait_for_timeout(200); put("음악 끔")
+        looks[vw] = rows
+        errs += v.close()
+    want = {"꺼짐": ("이야기 듣기", "play", "음악 켜기", "note", False), "불러오는 중": ("불러오는 중", "stop", "음악 켜기", "note", False), "이야기만": ("이야기 멈춤", "stop", "음악 켜기", "note", False),
+            "둘 다": ("이야기 멈춤", "stop", "음악 끄기", "note", True), "멈춰 둠 + 음악": ("이어서 듣기", "play", "음악 끄기", "note", True), "음악 끔": ("이어서 듣기", "play", "음악 켜기", "note", False)}
+    C.check(G, "상태 여섯 × PC·폰: 단추 글자가 할 일을 말하고, 멈춤 그림은 이야기 단추에만, 음악은 늘 음표", all(r == want for r in looks.values()), {vw: {k: x for k, x in r.items() if x != want[k]} for vw, r in looks.items()})
+    C.check(G, "상태가 바뀌어도 단추 둘과 띠의 폭이 그대로(0.5px 안)", all(max(x[i] for x in w.values()) - min(x[i] for x in w.values()) <= 0.5 for w in wide.values() for i in range(3)), wide)
     # 크기
     size, bad = {}, {}
     for vw, vh in ((1920, 1080), (1440, 900), (1280, 800), (1101, 800), (800, 900), (390, 844), (320, 640)):
@@ -529,7 +552,7 @@ def screen_checks(C, browser, work: Path, cap: Path | None) -> None:
             H, M, L, W, T = u["hear"], u["music"], u["link"], u["wrap"], u["strip"]
             least = 44 if vw <= 700 else 32
             x = [k for k, no in {"높이": min(H["h"], M["h"]) < least, "무대 위": H["t"] < W["b"] - 1, "서로 겹침": H["r"] > M["l"] + 0.5 or K.ov(H, L) or K.ov(M, L) or K.ov(H, T) or K.ov(M, T), "화면 밖": H["l"] < 0 or M["r"] > u["vw"] or u["sw"] > u["vw"],
-                                 "띠 폭": T["w"] < W["w"] / 2, "줄 높이가 바뀜": abs(u["row"]["h"] - h0["row"]["h"]) > 1, "띠 폭이 바뀜": abs(T["w"] - h0["strip"]["w"]) > 1, "AI 음성": H["small"] != "AI 음성"}.items() if no]
+                                 "띠 폭": T["w"] < W["w"] / 2, "줄 높이가 바뀜": abs(u["row"]["h"] - h0["row"]["h"]) > 1, "띠 폭이 바뀜": abs(T["w"] - h0["strip"]["w"]) > 1, "폰 링크가 띠와 다른 폭": vw <= 700 and abs(L["w"] - T["w"]) > 1, "AI 음성": H["small"] != "AI 음성"}.items() if no]
             size[f"{vw}{' 켬' if hearing else ''}"] = f"{H['w']:.0f}+{M['w']:.0f}x{H['h']:.0f} 띠 {T['w'] / W['w']:.2f} 줄 {u['row']['h']:.0f}"
             if x:
                 bad[f"{vw}{' 켬' if hearing else ''}"] = x

@@ -305,7 +305,7 @@
               <div><b>📜 이야기꾼</b><i class="pz-nday"></i><small>${NARR_NOTE}</small><span class="pz-nst"></span></div></div>
               <div class="pz-nside"><div class="pz-sounds" id="pzSounds" role="group" aria-label="소리 (누를 때만 나요)" hidden>
                 <button type="button" class="pz-snd" id="pzHear" hidden>${SND_ICON}<span class="pz-sl">이야기 듣기</span><small>AI 음성</small></button>
-                <button type="button" class="pz-snd" id="pzMusic" aria-pressed="false" hidden>${SND_ICON}<span class="pz-sl">배경 음악</span></button></div>
+                <button type="button" class="pz-snd" id="pzMusic" hidden>${SND_ICON}<span class="pz-sl">음악 켜기</span></button></div>
               <a class="pz-outlink" id="pzOutLink" href="${OUT_LINK}" target="_blank" rel="noopener" aria-label="인스타그램 ai_smallvillage (새 탭)">인스타그램 <b>@ai_smallvillage</b> ↗</a></div>
               <span class="pz-sr" id="pzSoundLive" aria-live="polite"></span></div>
             <div class="pz-elsewhere" id="pzElsewhere" hidden></div>
@@ -5280,7 +5280,7 @@
     }
     if (SD.node) to(SD.state === "playing" || SD.state === "loading" ? MUSIC_UNDER : MUSIC_GAIN, 0.2);
   }
-  /** 다른 보기(명단·계기판)로 가면 단추가 안 보이니 둘 다 멈춘다. 음악은 돌아오면 이어지고, 음성은 「이어 듣기」로 */
+  /** 다른 보기(명단·계기판)로 가면 단추가 안 보이니 둘 다 멈춘다. 음악은 돌아오면 이어지고, 음성은 「이어서 듣기」로 */
   function soundView() {
     if (!soundHere() && SD.el && !SD.el.paused) SD.el.pause();
     musicSync();
@@ -5295,11 +5295,12 @@
     box.hidden = hear.hidden && mus.hidden;
     if (box.offsetWidth !== was) NR.fit = null;   // 단추가 생기고 없어지면 띠 폭이 바뀐다: 띠 높이를 다시 잰다
     const st = SD.state, on = st === "playing" || st === "loading";
-    set(hear, on ? "stop" : "play", SD.bad.hear ? "재생 실패" : on ? "멈춤" : st === "paused" ? "이어 듣기" : "이야기 듣기");
-    hear.setAttribute("aria-label", on ? "이야기 멈춤" : `${st === "paused" ? "이야기 이어 듣기" : "이야기 듣기"} (AI 음성)`);
+    set(hear, on ? "stop" : "play", SD.bad.hear ? "재생 실패" : st === "loading" ? "불러오는 중" : on ? "이야기 멈춤" : st === "paused" ? "이어서 듣기" : "이야기 듣기");
+    hear.setAttribute("aria-label", st === "loading" ? "이야기 불러오는 중 (누르면 멈춤)" : on ? "이야기 멈춤" : `${st === "paused" ? "이야기 이어서 듣기" : "이야기 듣기"} (AI 음성)`);
     hear.classList.toggle("on", on); hear.setAttribute("aria-busy", String(st === "loading"));
-    set(mus, SD.on ? "stop" : "note", SD.bad.music ? "재생 실패" : "배경 음악");
-    mus.classList.toggle("on", SD.on); mus.setAttribute("aria-pressed", String(SD.on)); mus.setAttribute("aria-busy", String(SD.busy));
+    // 음악은 켜져도 음표 그대로: 멈춤 그림은 이야기 단추에만 있어 둘 다 켜도 안 헷갈린다. 글자가 할 일을 말하므로 aria-pressed 는 안 쓴다(「음악 끄기, 눌림」으로 읽힘)
+    set(mus, "note", SD.bad.music ? "재생 실패" : SD.on ? "음악 끄기" : "음악 켜기");
+    mus.classList.toggle("on", SD.on); mus.setAttribute("aria-busy", String(SD.busy));
     const live = document.getElementById("pzSoundLive"), say = SD.bad.hear ? "이야기 음성을 못 틀었어요" : SD.bad.music ? "배경 음악을 못 틀었어요" : "";
     if (live.textContent !== say) live.textContent = say;
   }

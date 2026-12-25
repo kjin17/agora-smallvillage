@@ -691,20 +691,20 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-nside { flex: none; display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
 .pz-sounds { display: flex; gap: 6px; }
 .pz-sounds[hidden], .pz-snd[hidden] { display: none; }
-.pz-snd { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 33px; box-sizing: border-box; padding: 0 9px; border-radius: 10px;
+.pz-snd { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 33px; box-sizing: border-box; padding: 0 9px; border-radius: 10px;
   border: 1.5px solid #8a6a3a; background: #fff6df; color: #6b4a1e; font: inherit; font-size: 12.5px; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .pz-snd:hover, .pz-snd:focus-visible { background: #f6e7c6; }
 .pz-snd.on { background: #8a6a3a; color: #fff6df; }
 .pz-snd[aria-busy="true"] .pz-sicon { opacity: .5; }
-.pz-snd .pz-sl { min-width: 52px; } #pzHear .pz-sl { min-width: 66px; }   /* 글자가 바뀌어도 단추 폭이 그대로: 옆 띠가 오르내리지 않게 */
-.pz-snd small { font-size: 10.5px; font-weight: 600; }
-.pz-sicon { width: 11px; height: 11px; flex: none; fill: currentColor; }
+.pz-snd .pz-sl { min-width: 3.9em; text-align: left; } #pzHear .pz-sl { min-width: 4.8em; }   /* 글자가 바뀌어도 단추 폭이 그대로: 옆 띠가 오르내리지 않게. 상태 글자도 길이가 같은 것으로 골랐다(이야기 듣기·이야기 멈춤·이어서 듣기·불러오는 중) */
+.pz-snd small { font-size: 10.5px; font-weight: 600; border-left: 1px solid currentColor; padding-left: 7px; margin-left: 2px; }
+.pz-sicon { width: 12px; height: 12px; flex: none; fill: currentColor; }
 .pz-sicon path { display: none; }
 .pz-snd[data-icon="play"] .pz-ip, .pz-snd[data-icon="stop"] .pz-is, .pz-snd[data-icon="note"] .pz-in { display: inline; }
 .pz-outlink { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 36px; box-sizing: border-box; padding: 0 12px; border-radius: 10px;
   border: 1.5px solid #8a6a3a; background: #fffaf0; color: #6b4a1e; font-size: 12.5px; text-decoration: none; white-space: nowrap; }
 .pz-outlink:hover, .pz-outlink:focus-visible { background: #f6e7c6; text-decoration: underline; }
-@media (max-width: 700px) { .pz-nrow { flex-direction: column; align-items: stretch; gap: 6px; } .pz-outlink { align-self: flex-end; min-height: 44px; } .pz-nside { gap: 6px; } .pz-snd { min-height: 44px; font-size: 13.5px; } #pzHear .pz-sl { min-width: 72px; } }
+@media (max-width: 700px) { .pz-nrow { flex-direction: column; align-items: stretch; gap: 6px; } .pz-outlink { min-height: 44px; } .pz-nside { gap: 6px; } .pz-snd { min-height: 44px; font-size: 13.5px; gap: 7px; } .pz-snd small { font-size: 11.5px; } .pz-sicon { width: 14px; height: 14px; } }
 .pz-narrstrip { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; padding: 8px 12px; border-radius: 12px;
   background: #fff6df; border: 2px solid #8a6a3a; color: #3b2a14; }
 .pz-narrstrip[hidden] { display: none; }
