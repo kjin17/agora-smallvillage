@@ -5045,7 +5045,9 @@
       let at = st && st.p;
       if (!at) {   // 처음: 씨앗 자리에서 가까운 순으로, 말풍선까지 들어가는 자리 먼저(붐비는 중앙은 한쪽에만 있다), 없으면 몸이 서는 자리
         const sp = NARR_SPOTS[d], r = sp[narrRoot(about, d, k)], B = narrBoxes(), far = (x) => Math.hypot(x[0] - r[0], x[1] - r[1]);
-        const can = sp.filter((p) => narrStands(p, B)).sort((x, y) => far(x) - far(y));
+        const all = sp.filter((p) => narrStands(p, B)).sort((x, y) => far(x) - far(y));
+        // 나갈 길이 하나도 없는 자리에서 시작하면 이웃이 비켜날 때까지 내내 서 있는다(폰 중앙: 확대 단추가 오른쪽을 덮어 한 곳만 남을 때, 12-25)
+        const ways = all.filter((p) => all.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) > 50 && narrPathClear(p, q, B))), can = ways.length ? ways : all;
         at = (can.find((p) => narrSide(p, B)) || can[0] || r).slice();
       }
       st = { key, d, about, k, line, notice, prevLine, leg: -1, p: at };
