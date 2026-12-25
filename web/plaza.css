@@ -686,7 +686,13 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-narr.bystrip .pz-ntag { color: #fff6df; background: #8a6a3a; }   /* 말은 무대 아래 띠에서 */
 .pz-nbubble .pz-nk { display: block; font-size: 11px; font-weight: 800; color: #8a6a3a; margin-bottom: 1px; }
 .pz-nbubble .pz-nt { display: block; font-weight: 600; }
-.pz-narrstrip { display: flex; align-items: center; gap: 10px; margin: 8px 10px; padding: 8px 12px; border-radius: 12px;
+/* 무대 아래 줄: 이야기꾼 띠 + 광장 밖 링크(12-25). 이야기가 없어 띠가 숨어도 링크는 남는다. 링크는 띠 밖이라 .echo 로 옅어지지 않는다 */
+.pz-nrow { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin: 8px 10px; }
+.pz-outlink { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 40px; box-sizing: border-box; padding: 0 12px; border-radius: 10px;
+  border: 1.5px solid #8a6a3a; background: #fffaf0; color: #6b4a1e; font-size: 12.5px; text-decoration: none; white-space: nowrap; }
+.pz-outlink:hover, .pz-outlink:focus-visible { background: #f6e7c6; text-decoration: underline; }
+@media (max-width: 700px) { .pz-nrow { flex-direction: column; align-items: stretch; gap: 6px; } .pz-outlink { align-self: flex-end; min-height: 44px; } }
+.pz-narrstrip { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; padding: 8px 12px; border-radius: 12px;
   background: #fff6df; border: 2px solid #8a6a3a; color: #3b2a14; }
 .pz-narrstrip[hidden] { display: none; }
 .pz-narrstrip.echo { opacity: .55; }   /* PC: 같은 마디가 무대 말풍선에 떠 있는 동안 */

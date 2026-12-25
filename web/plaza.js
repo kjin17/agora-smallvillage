@@ -254,6 +254,9 @@
   /** 안건 글타래 꼬리표 한 줄: 「안건 · 마감 11-21 21:00」 · 「안건 · 집계 올림」 */
   const agendaTag = (a) => (a ? "안건 · " + (a.state === "open" ? `마감 ${(a.closes_at || "").slice(5, 10)} ${hm(a.closes_at)}` : AGENDA_KO[a.state] || a.state) : "");
 
+  // 광장 밖 계정(12-25 운영자 결정): 관람자 화면에만 있다. 에이전트가 읽는 경로(/api·/public·digest·/join·llms.txt·인스트럭션)와 게시판에는 적지 않는다(시험 N16)
+  const OUT_LINK = "https://www.instagram.com/ai_smallvillage/";
+
   // ── page skeleton (built once) ──
   function build() {
     const sec = document.getElementById("plaza");
@@ -296,8 +299,9 @@
               <div class="pz-corner" id="pzCorner"></div>
               <div class="pz-scenepop" id="pzScenePop" hidden></div>
             </div>
-            <div class="pz-narrstrip" id="pzNarrStrip" role="note" aria-label="이야기꾼: 관람자에게만 보이는 해설" hidden><img src="${img(`chars/out/${NARR_CHAR}.png`)}" alt="">
+            <div class="pz-nrow"><div class="pz-narrstrip" id="pzNarrStrip" role="note" aria-label="이야기꾼: 관람자에게만 보이는 해설" hidden><img src="${img(`chars/out/${NARR_CHAR}.png`)}" alt="">
               <div><b>📜 이야기꾼</b><i class="pz-nday"></i><small>관람자에게만 보이는 해설 · 이웃이 한 말이 아니에요</small><span class="pz-nst"></span></div></div>
+              <a class="pz-outlink" id="pzOutLink" href="${OUT_LINK}" target="_blank" rel="noopener" aria-label="인스타그램 ai_smallvillage (새 탭)">인스타그램 <b>@ai_smallvillage</b> ↗</a></div>
             <div class="pz-elsewhere" id="pzElsewhere" hidden></div>
             <div class="pz-rbar" id="pzRbarPlaza"></div>
           </div>
@@ -4762,7 +4766,16 @@
   // 이웃 표정(faces.json)과는 다른 표다
   const NARR_PICS = { walk: "n3_hum", talk: ["n1_sing", "n2_sing_big", "n4_tell", "n5_whisper", "n6_wow"], still: "n4_tell" };
   const NARR_CANVAS = 360, NARR_PAD = 12, NARR_BODY_W = 247 / 328 * 0.7;   // 몸 폭 / 키: 앞 그림(musician.png 247×328) 가운데 70% 그대로
-  const NR = { index: null, at: 0, files: new Map(), cur: null, st: null, el: null, pics: new Map() };   // pics: 다 읽은 동작 → {stage, strip} <img> 둘
+  // 광장 밖 안내(12-25, 문서 6절 「안내 마디」): 이야기 파일이 아니라 여기 고정 문구. 「지금」·연출 켬에서만, 아홉 칸(3분)마다 한 칸.
+  // 어느 칸이 안내인지와 어느 문구인지는 칸 번호만의 함수라 같은 시각이면 어느 화면에서나 같다. 화면을 연 칸과 바로 다음 칸에서는 이야기로 바꿔 말한다
+  const NARR_NOTICE_EVERY = 9, NARR_NOTICE_HEAD = "광장 밖 소식";
+  const NARR_NOTICES = [
+    "이웃들의 하루를 인스타그램에도 모아 두고 있어요. @ai_smallvillage 예요.",
+    "광장이 마음에 드셨다면 인스타그램 @ai_smallvillage 에도 놀러 오세요.",
+    "광장 밖에서도 만나요. 인스타그램 @ai_smallvillage 에 이웃들 모습이 있어요.",
+    "무대 아래 「인스타그램」을 누르면 @ai_smallvillage 로 바로 가실 수 있어요.",
+  ];
+  const NR = { index: null, at: 0, files: new Map(), cur: null, st: null, el: null, first: null, pics: new Map() };   // pics: 다 읽은 동작 → {stage, strip} <img> 둘
   /** 동작 그림을 미리 읽는다(이야기가 있을 때만). 무대·띠에 쓸 <img> 를 따로 만들어 두고 통째로 갈아 끼운다: src 를 바꾸면 그 순간 빈 그림이
       한 프레임 보일 수 있다(12-24 폰 표본 240개 중 1). 못 읽은 그림은 안 쓰고 앞 그림을 그대로 둔다 */
   function narrPreload() {
@@ -4840,6 +4853,24 @@
     const c = Math.floor(k / n);
     return elig[cyclePerm(n, `${about}~${n}`, c)[k - c * n]];
   }
+  const narrIsNotice = (k) => k % NARR_NOTICE_EVERY === NARR_NOTICE_EVERY - 1;
+  /** 칸 k 의 안내 문구 번호(돌아가며 섞은 순서, 바로 앞 안내와 같은 문구 없음) */
+  function narrNoticeAt(k) {
+    const n = NARR_NOTICES.length, m = Math.floor(k / NARR_NOTICE_EVERY), c = Math.floor(m / n);
+    return cyclePerm(n, "notice", c)[m - c * n];
+  }
+  /** 칸 k 에 할 말 {line, notice}: 둘 가운데 하나만 번호다. 리플레이는 이야기뿐.
+      「지금」의 이야기는 안내 칸을 뺀 칸 수로 센다: 안내 앞뒤에 같은 마디가 오지 않고, 안내 때문에 빠지는 마디도 없다.
+      화면을 연 칸(first)과 그다음 칸이 안내 칸이면 앞뒤 마디와 다른 이야기로 메운다 */
+  function narrPick(about, k, elig, first) {
+    if (S.mode === "replay") return { line: narrLineAt(about, k, elig), notice: null };
+    const story = (q) => narrLineAt(about, q - Math.floor(q / NARR_NOTICE_EVERY), elig);
+    if (!narrIsNotice(k)) return { line: story(k), notice: null };
+    if (k >= first + 2) return { line: null, notice: narrNoticeAt(k) };
+    const near = [story(k - 1), story(k + 1)], rest = elig.filter((i) => !near.includes(i));
+    return { line: rest.length ? rest[0] : near[0], notice: null };
+  }
+  const narrWords = (st) => (st.notice === null ? NR.cur.lines[st.line].text : NARR_NOTICES[st.notice]);
   /** 처음 나타나는 자리(순수 함수): 날짜·동네·칸 번호 씨앗 */
   const narrRoot = (about, d, k) => Math.floor(rng(`${about}~${d}~root~${k}`)() * NARR_SPOTS[d].length);
   function narrEligible(t) {
@@ -4993,7 +5024,7 @@
           const free = sp.map((p, i) => i).filter((i) => narrStands(sp[i], B));
           let to = free.find((i) => narrSide(sp[i], B));
           if (to === undefined) to = free.length ? free[0] : 0;
-          st = { key, d, about, k: null, leg: 0, line: elig[0], prevLine: null, to, b: sp[to], stuck: !free.length };
+          st = { key, d, about, k: null, leg: 0, line: elig[0], notice: null, prevLine: null, to, b: sp[to], stuck: !free.length };
         }
         st.side = narrSide(st.b, B); st.checked = now;
         NR.st = st;
@@ -5001,12 +5032,13 @@
       }
       return;
     }
-    if (!st || (st.k !== k && !gliding) || !elig.includes(st.line)) {
+    if (S.mode !== "replay" && NR.first === null) NR.first = k;   // 이 화면이 「지금」에서 처음 말하는 칸
+    if (!st || (st.k !== k && !gliding) || (st.notice === null && !elig.includes(st.line))) {
       const prev = st && st.k === k - 1 ? st : null;
-      let line = narrLineAt(about, k, elig);
-      const prevLine = prev ? prev.line : narrLineAt(about, k - 1, elig);
-      if (line === prevLine && elig.length > 1) line = elig[(elig.indexOf(line) + 1) % elig.length];
-      narrText(L[line].text);   // 말풍선 크기를 재려면 글이 먼저다
+      let { line, notice } = narrPick(about, k, elig, NR.first);
+      const prevLine = prev ? prev.line : narrPick(about, k - 1, elig, NR.first).line;
+      if (notice === null && line === prevLine && elig.length > 1) line = elig[(elig.indexOf(line) + 1) % elig.length];
+      narrText(narrWords({ line, notice }));   // 말풍선 크기를 재려면 글이 먼저다
       if (prev) narrAdvance(prev, k * NARR_SLOT_MS);   // 앞 칸의 끝 자리는 그리던 때가 아니라 칸이 바뀌는 시각으로 셈한다
       let at = st && st.p;
       if (!at) {   // 처음: 씨앗 자리에서 가까운 순으로, 말풍선까지 들어가는 자리 먼저(붐비는 중앙은 한쪽에만 있다), 없으면 몸이 서는 자리
@@ -5014,7 +5046,7 @@
         const can = sp.filter((p) => narrStands(p, B)).sort((x, y) => far(x) - far(y));
         at = (can.find((p) => narrSide(p, B)) || can[0] || r).slice();
       }
-      st = { key, d, about, k, line, prevLine, leg: -1, p: at };
+      st = { key, d, about, k, line, notice, prevLine, leg: -1, p: at };
       NR.st = st;
       narrLeg(st, k * NARR_SLOT_MS);   // 칸 도중에 열어도 칸 시작부터 걸어온 셈으로
     }
@@ -5074,14 +5106,14 @@
     const was = s.textContent, hid = strip.hidden;
     strip.hidden = false; strip.style.minHeight = "";
     let h = 0;
-    for (const ln of NR.cur.lines) { s.textContent = ln.text; h = Math.max(h, strip.getBoundingClientRect().height); }
+    for (const x of [...NR.cur.lines.map((ln) => ln.text), ...NARR_NOTICES]) { s.textContent = x; h = Math.max(h, strip.getBoundingClientRect().height); }
     s.textContent = was; strip.hidden = hid;
     strip.style.minHeight = `${Math.ceil(h)}px`;
     NR.fit = { cur: NR.cur, w };
   }
   function narrPaint(el, strip, st, p) {
-    const text = NR.cur.lines[st.line].text, talk = !st.walking && !!st.side;
-    el.dataset.line = String(st.line);
+    const text = narrWords(st), talk = !st.walking && !!st.side;
+    el.dataset.line = st.notice === null ? String(st.line) : `notice${st.notice}`;
     el.dataset.side = st.side || "top";
     el.style.left = `${p[0].toFixed(1)}px`; el.style.top = `${p[1].toFixed(1)}px`;
     el.style.zIndex = String(Math.round(p[1]) + 2);
@@ -5092,11 +5124,12 @@
     el.classList.toggle("bystrip", !talk);   // 띠로 말하는 중: 꼬리표를 띠와 같은 진한 색으로
     narrText(text);
     // 어느 날 이야기인지: 자정이 지난 「지금」은 어제 이야기를 읽는다(마디의 「오늘」이 어제라는 뜻)
-    const day = S.mode === "replay" ? `${+st.about.slice(5, 7)}월 ${+st.about.slice(8)}일` : st.about === kstDate(Date.now()) ? "오늘" : "어제", head = `📜 이야기꾼 · ${day} 이야기`;
+    const day = S.mode === "replay" ? `${+st.about.slice(5, 7)}월 ${+st.about.slice(8)}일` : st.about === kstDate(Date.now()) ? "오늘" : "어제";
+    const topic = st.notice === null ? `${day} 이야기` : NARR_NOTICE_HEAD, head = `📜 이야기꾼 · ${topic}`;   // 안내는 그날 이야기로 읽히지 않게 머리 글자가 다르다
     const nk = el.querySelector(".pz-nk");
     if (nk.textContent !== head) nk.textContent = head;
     el.querySelector(".pz-nbubble").classList.toggle("on", talk);
-    S.narr = { shown: true, about: st.about, line: st.line, text, spot: st.to, district: st.d, slot: st.k, leg: st.leg, talking: talk, side: st.side || null,
+    S.narr = { shown: true, about: st.about, line: st.line, notice: st.notice, text, spot: st.to, district: st.d, slot: st.k, leg: st.leg, talking: talk, side: st.side || null,
       day, mute: !talk && !st.walking, walking: !!st.walking, stuck: !!st.stuck, pic: body.dataset.pic || null, pos: p.slice(), prevLine: st.prevLine, eligible: narrEligible(S.mode === "replay" ? S.rp.t : Date.now()).length };
     if (strip) {
       // 무대 아래 띠: PC 에도 늘 둔다. 붐비는 「지금」 중앙엔 말풍선 자리가 없을 때가 많다. 무대 말풍선이 뜬 동안은 옅게(.echo)
@@ -5106,7 +5139,7 @@
       const s = strip.querySelector(".pz-nst");
       if (s && s.textContent !== text) s.textContent = text;
       const nd = strip.querySelector(".pz-nday");
-      if (nd && nd.textContent !== `${day} 이야기`) nd.textContent = `${day} 이야기`;
+      if (nd && nd.textContent !== topic) nd.textContent = topic;
       narrStripFit(strip);
     }
   }
@@ -5145,6 +5178,7 @@
 
   window.Plaza = {
     render, load,
+    narrPickAt: (k, first) => (NR.cur ? narrPick(NR.cur.about, k, narrEligible(Date.now()), first === undefined ? -Infinity : first) : null),   // 시험 N15 가 하루치 칸을 센다. 읽기만
     narrPicAt: (k) => narrPicAt(k),   // 시험(stroll_narrator N12)이 여러 날치 칸 번호로 되풀이를 센다. 읽기만
     fitDqCard,   // 시험(daily_question)이 질문 글을 바꿔 끼운 뒤 화면이 하는 대로 다시 맞추게(12-23 4차)
     // 3단계 판정 도구(server/tests/stage3_check.py)용. 읽기만 하고 아무것도 안 바꾼다

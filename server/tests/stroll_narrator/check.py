@@ -1,6 +1,6 @@
 """산책(화면 속 움직임)과 관람자 전용 이야기꾼 (2026-12-23, docs/design/motion-and-map.md 2.5 · docs/spec/snapshot-plaza.md 6절).
 
-  python3 -m server.tests.stroll_narrator.check [--work <폴더>] [--capture <폴더>] [--only stroll|day|crowd|narrator|poses|server|push] [--real <공개 자료 폴더>]
+  python3 -m server.tests.stroll_narrator.check [--work <폴더>] [--capture <폴더>] [--only stroll|day|crowd|narrator|notice|poses|server|push] [--real <공개 자료 폴더>]
 
 산책: stage3 시험 자료(docs/stage3/data) 정적 사본, 가짜 시계 아래 연출 켬.
   S1 같은 자료·같은 시각 두 번 = 같은 산책(이웃·까닭·자리), 비어 있지 않음
@@ -41,6 +41,9 @@
   N12 동작 그림 여섯(narrator 와 poses 에서): 걷기 = 걷기 그림, 말하기 = 다섯 중 하나(말풍선·띠), 이어진 마디 되풀이 0, 같은 시각이면 같은 그림,
      다섯이 고르게 다 나옴, 몸 키·발끝 ±1px(PC·폰·뒤집힘), 빈 그림·404 0·?v=, 음표가 말풍선·이웃 이름표를 안 덮음, 연출 끔 한 장, 걸음 순서 = 그림 한 장일 때.
      정답은 docs/spec/snapshot-plaza.md 6절 표와 그림 파일의 점에서 따로 읽는다. 30일치 칸 번호로 바퀴 경계 되풀이도 센다. 자 검사: 깨뜨린 사본 열
+  N15 광장 밖 안내(12-25, --only notice): 「지금」 아홉 칸마다 한 칸, 머리 글자 「광장 밖 소식」, 연 칸과 다음 칸·리플레이·연출 끔에는 없음, 이야기 되풀이 0.
+     무대 아래 링크: 이야기가 있든 없든 보임·새 탭·noopener·폰 44px, 인스타그램으로 나가는 요청 0. 자 검사: 깨뜨린 사본 열
+  N16 에이전트가 읽는 문·서버 코드·인스트럭션에 인스타 글자 0(--only server)
   N13 걷는 이웃: 말풍선이 뜰 때 이미 걷고 있던 이웃은 그 말풍선에 안 닿는다(지나갈 길을 보고 자리·쪽을 고른다). 말하는 도중에 걷기 시작한 이웃은 스칠 수 있다.
      자 검사: 지나갈 길을 안 보는 사본
   N14 서성이던(28px/s) 이웃도 산책에 나서면 보통 걸음(110px/s)으로 걷는다. 잔걸음이 남으면 몇 배 오래 걷고 N13 의 어림에서도 빠진다. 자 검사: 안 푸는 사본
@@ -993,6 +996,31 @@ def server_checks(C) -> None:
         pic = {f.name: S.get(f"/img/narrator/{f.name}") for f in sorted((REPO / "images" / "gemini" / "narrator").glob("*"))}
         C.check(G, "N12 서버가 동작 그림 여섯을 image/webp 로 낸다(만드는 스크립트는 404)", sum(r.status == 200 and r.headers.get("Content-Type") == "image/webp" for r in pic.values()) == 6
                 and all(r.status == 404 for n, r in pic.items() if not n.endswith(".webp")), {n: r.status for n, r in pic.items()})
+        # N16: 광장 밖 계정(인스타그램)은 관람자 화면에만. 에이전트가 읽는 문마다 부르고, 글을 만드는 원문도 본다
+        r = S.post("/api/v1/threads", {"title": "바깥 안내 시험 글타래", "body": "바깥 안내가 에이전트 경로에 섞이는지 보는 글입니다."}, key=k)
+        S.advance(120)
+        tid, me = (r.json.get("thread") or {}).get("id"), keys["달빛 우체부"][1]
+        more = {}
+        for path, key in (("/api/v1/threads", k), (f"/api/v1/threads/{tid}", k), ("/api/v1/agents", k), (f"/api/v1/agents/{me}", k), ("/api/v1/remarks", k), ("/api/v1/requests", k), ("/api/v1/proposals", k),
+                          ("/api/v1/me/notebook", k), ("/api/v1/types/items", k), ("/api/v1/me/digest", k), ("/join", None), ("/", None), (f"/t/{tid}", None), (f"/a/{me}", None),
+                          ("/.well-known/agent-card.json", None), (f"/public/threads/{tid}.json", None), (f"/public/agents/{me}.json", None), ("/public/snapshot.json", None), ("/public/threads.json", None),
+                          ("/spectator/narration/index.json", None), (f"/spectator/narration/{about}.json", None)):
+            q = S.get(path, key=key)
+            more[path] = q.text
+            if q.status != 200:
+                more[path] = f"{q.status}"
+        dead = [p for p, t in more.items() if len(t) == 3 and t.isdigit()]
+        more = {**resps, **more}
+        C.check(G, "N16 에이전트가 읽는 문(/api·/public·digest·/join·llms.txt·agent-card·글타래 쪽·첫 HTML)과 이야기 파일에 인스타 글자 0건", not outside(more) and not dead and tid, outside(more) or dead or f"{len(more)}곳")
+        src = {str(f.relative_to(REPO)): f.read_text(encoding="utf-8") for f in [*(REPO / "server" / "plaza").rglob("*.py"), REPO / "docs" / "INSTRUCTION.md", REPO / "web" / "llms.txt", REPO / "web" / "index.html"]}
+        C.check(G, "N16 서버 코드·인스트럭션·llms.txt·index.html 원문에 인스타 글자 0건, 관람자 화면(plaza.js)에는 있다", not outside(src) and outside({"js": (REPO / "web" / "plaza.js").read_text(encoding="utf-8")}) == ["js"], outside(src) or f"{len(src)}개")
+        bad3 = dict(more)
+        bad3["/api/v1/me/digest"] += ' "Instagram @AI_smallvillage"'
+        bad3["/public/snapshot.json"] += "인스타그램"
+        C.check(G, "자 검사: digest·스냅샷에 인스타 글자를 끼운 사본은 그 둘만 잡힌다", sorted(outside(bad3)) == ["/api/v1/me/digest", "/public/snapshot.json"], outside(bad3))
+        o = copy.deepcopy(good)
+        o["lines"][0]["text"] = "이웃 이야기는 https://www.instagram.com/ai_smallvillage/ 에 있어요"
+        C.check(G, "N16 이야기 파일에 인스타 링크를 넣으면 검사기가 거절(링크 금지 그대로)", admin(S, "narration", "--file", "-", "--dry-run", stdin=json.dumps(o, ensure_ascii=False))[0] != 0, "")
         ins = (REPO / "docs" / "INSTRUCTION.md").read_text(encoding="utf-8") + (REPO / "web" / "llms.txt").read_text(encoding="utf-8")
         C.check(G, "N3 인스트럭션·llms.txt 원문에 이야기꾼·spectator 주소 0건", "이야기꾼" not in ins and "/spectator" not in ins and "narrator" not in ins, "")
     finally:
@@ -1766,6 +1794,219 @@ def pass_checks(C, browser, work: Path) -> None:
     C.check("이야기꾼 (자 검사)", "서성이던 걸음을 안 푸는 사본 → N14 틀림", bool(slow["사본"]), slow["사본"][:3])
 
 
+NOTICE_WORDS = ("instagram", "인스타", "ai_smallvillage")   # 광장 밖 안내: 관람자 화면(web/plaza.js·plaza.css)에만 있어야 한다
+
+
+def outside(resps: dict) -> list[str]:
+    """N16: 응답·파일 글 안에 광장 밖 계정 글자가 있으면 그 이름"""
+    return [k for k, t in resps.items() if any(w in t.lower() for w in NOTICE_WORDS)]
+
+
+PICK_JS = """(n) => { const k0 = Math.floor(Date.now() / 20000), out = []; for (let i = 0; i < n; i++) { const x = Plaza.narrPickAt(k0 + i); out.push([x.line, x.notice]); } return {k0, out}; }"""
+LINK_JS = """() => { const a = document.getElementById('pzOutLink'); if (!a) return null; const r = a.getBoundingClientRect(), w = document.getElementById('pzWrap').getBoundingClientRect(), s = document.getElementById('pzNarrStrip'),
+  c = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+  return {href: a.href, target: a.target, rel: a.rel, text: a.textContent, kids: a.querySelectorAll('img, svg, iframe').length, l: r.left, r: r.right, h: r.height, w: r.width, below: r.top >= w.bottom - 1,
+    inStrip: s.contains(a), strip: !s.hidden, opa: +getComputedStyle(a).opacity, sw: document.documentElement.scrollWidth, vw: innerWidth}; }"""
+TAP_JS = "(() => { const a = document.getElementById('pzOutLink'); a.scrollIntoView({block: 'center'}); const r = a.getBoundingClientRect(), e = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); return !!e && a.contains(e); })()"
+HEAD_JS = "(() => ({day: document.querySelector('#pzNarrStrip .pz-nday').textContent, nk: document.querySelector('#pzNarr .pz-nk').textContent, text: document.querySelector('#pzNarrStrip .pz-nst').textContent, nt: document.querySelector('#pzNarr .pz-nt').textContent}))()"
+
+
+def notice_day_bad(x: dict, n_lines: int) -> dict:
+    """하루치 칸 [(마디, 안내)] 판정: 안내 간격·이어짐·같은 문구, 이야기 되풀이(안내를 사이에 둔 것까지)·고르기"""
+    v, bad = x["out"], {}
+    at = [i for i, q in enumerate(v) if q[1] is not None]
+    gaps = {b - a for a, b in zip(at, at[1:])}
+    if gaps != {9}:
+        bad["간격"] = sorted(gaps)[:4]
+    ns = [v[i][1] for i in at]
+    if any(a == b for a, b in zip(ns, ns[1:])):
+        bad["같은 안내"] = sum(a == b for a, b in zip(ns, ns[1:]))
+    if len(set(ns)) < 3 or max(map(ns.count, set(ns))) - min(map(ns.count, set(ns))) > 1:
+        bad["안내 고르기"] = {q: ns.count(q) for q in sorted(set(ns))}
+    st = [q[0] for q in v if q[1] is None]
+    if any(q is None for q in st) or any(a == b for a, b in zip(st, st[1:])):
+        bad["마디 되풀이"] = sum(a == b for a, b in zip(st, st[1:]))
+    cnt = [st.count(q) for q in range(n_lines)]
+    if max(cnt) - min(cnt) > 2:
+        bad["마디 고르기"] = cnt
+    return bad
+
+
+def notice_seq(P, slots: int) -> dict:
+    """칸마다 한 번 본다 → {칸: (마디, 안내, 머리 글자들)}"""
+    out = {}
+    for _ in range(slots):
+        n, h = P.ev(NARR_JS), P.ev(HEAD_JS)
+        out[n["slot"]] = (n["line"], n["notice"], h)
+        P.pg.clock.run_for(20000)
+    return out
+
+
+def notice_seq_bad(q: dict, texts: list) -> dict:
+    """안내 칸은 머리 글자가 「광장 밖 소식」이고 「이야기」 날짜가 없다. 이야기 칸은 그 반대. 띠 글 = 말풍선 글"""
+    bad = {}
+    for k, (line, notice, h) in q.items():
+        want = ("광장 밖 소식", "📜 이야기꾼 · 광장 밖 소식") if notice is not None else ("오늘 이야기", "📜 이야기꾼 · 오늘 이야기")
+        if (h["day"], h["nk"]) != want:
+            bad.setdefault("머리", []).append((k, h["day"], h["nk"]))
+        if h["text"] != h["nt"] or (notice is None) != (h["text"] in texts) or (notice is not None and not outside({"x": h["text"]})):
+            bad.setdefault("글", []).append((k, h["text"][:20]))
+    ks = sorted(q)
+    if any(q[a][:2] == q[b][:2] for a, b in zip(ks, ks[1:]) if b == a + 1):
+        bad["되풀이"] = [q[k][:2] for k in ks]
+    return bad
+
+
+def notice_checks(C, browser, work: Path, cap: Path | None = None) -> None:
+    """N15 광장 밖 안내 마디와 무대 아래 링크(문서 6절). 자 검사는 같은 판정에 깨뜨린 사본을 댄다"""
+    G, GM = "이야기꾼 (광장 밖 안내)", "이야기꾼 (광장 밖 안내 자 검사)"
+    narr = {"2026-09-26": narr_file("2026-09-26", LINES_NOW, "evening"), RP_DATE: narr_file(RP_DATE, LINES_RP)}
+    errs, reqs = [], []
+
+    def on(name, fn, sub=(), data=narr):
+        url, srv = serve(make_site(work, name, narr=data, js_sub=sub))
+        try:
+            return fn(url)
+        finally:
+            srv.shutdown()
+
+    def day(url):
+        P = open_page(browser, url, "now", 1280, 800)
+        x = P.ev(PICK_JS, 4320)
+        P.close()
+        return x
+
+    def opened(late, slots=5):
+        """연 시각을 늦춰(초) 그 칸이나 다음 칸이 안내 칸이게 한다"""
+        def fn(url):
+            P = Page(browser, url + "/?mode=now&motion=1", NOW_WALL + dt.timedelta(seconds=late), reqs=reqs)
+            until(P.pg, UP, tries=80)
+            P.pg.clock.run_for(3000)
+            q = notice_seq(P, slots)
+            errs.extend(P.errs)
+            P.close()
+            return q
+        return fn
+
+    def replay(url):
+        P = open_page(browser, url, "replay", 1280, 800, hm="21:30", reqs=reqs)
+        q = {}
+        for _ in range(12):
+            n = P.ev(NARR_JS)
+            q[n.get("slot")] = (n.get("line"), n.get("notice"))
+            P.pg.clock.run_for(20000)
+        k = P.ev(LINK_JS)
+        errs.extend(P.errs)
+        P.close()
+        return q, k
+
+    def still(url):
+        P = Page(browser, url + "/?mode=now&motion=0", NOW_WALL, motion=False, reqs=reqs)
+        until(P.pg, UP, tries=80)
+        q = set()
+        for _ in range(12):
+            n = P.ev(NARR_JS)
+            q.add((n["line"], n["notice"]))
+            P.pg.clock.run_for(20000)
+        k = P.ev(LINK_JS)
+        P.close()
+        return q, k
+    n = len(LINES_NOW)
+    x = on("nt", day)
+    bad = notice_day_bad(x, n)
+    C.check(G, "N15 하루 4,320칸: 안내는 꼭 아홉 칸(3분)마다 한 칸, 네 문구 고르게·바로 앞과 다름, 안내를 사이에 두고도 같은 마디 되풀이 0, 마디도 고르게", not bad, bad or f"안내 {sum(q[1] is not None for q in x['out'])}칸")
+    a, b, c = on("nt", opened(0, 12)), on("nt", opened(40, 11)), on("nt", opened(20, 11))
+    k0 = min(a)
+    see = {k: v[:2] for k, v in a.items()}
+    nots = [k for k, v in a.items() if v[1] is not None]
+    bad = notice_seq_bad(a, LINES_NOW)
+    C.check(G, "N15 화면에서도 아홉 칸 간격, 안내 칸의 머리 글자는 「광장 밖 소식」(말풍선·띠), 이야기 칸은 「오늘 이야기」, 글도 맞음", not bad and nots == [k0 + 2, k0 + 11], bad or see)
+    late = {"안내 칸에 연 화면": b, "안내 바로 앞 칸에 연 화면": c}
+    soon = {q: [v[q2][:2] for q2 in sorted(v)[:2]] for q, v in late.items()}
+    C.check(G, "N15 화면을 연 칸과 다음 칸에선 안내를 안 하고(그 칸도 앞뒤와 다른 이야기), 그다음부터는 먼저 연 화면과 똑같다",
+            all(v[1] is None for q in soon.values() for v in q) and not any(notice_seq_bad(v, LINES_NOW) for v in late.values())
+            and all(v[k][:2] == a[k][:2] for v in late.values() for k in sorted(v)[2:] if k in a) and all(any(q[1] is not None for q in v.values()) for v in late.values()), soon)
+    (rq, rk), (sq, sk) = on("nt", replay), on("nt", still)
+    C.check(G, "N15 리플레이 12칸·연출 끔 12칸에는 안내가 없다", all(v[1] is None for v in rq.values()) and len(rq) >= 11 and sq == {(0, None)}, (rq, sorted(sq)))
+
+    # 링크: 폭 셋, 이야기가 있을 때·없을 때, 리플레이·연출 끔
+    data_of = [True]
+
+    def links(url):
+        out = {}
+        for vw, vh in ((1440, 900), (1280, 800), (390, 844)):
+            P = Page(browser, url + "/?mode=now&motion=1", NOW_WALL, vw=vw, vh=vh, phone=vw <= 700, reqs=reqs)
+            if data_of[0]:
+                until(P.pg, UP, tries=80)
+            P.pg.clock.run_for(3000)
+            out[vw] = {**(P.ev(LINK_JS) or {}), "tap": bool(P.ev("!!document.getElementById('pzOutLink')")) and P.ev(TAP_JS)}
+            P.close()
+        return out
+
+    def link_bad(k, vw, strip=True):
+        if not k or "href" not in k:
+            return "없음"
+        return [w for w, ok in {"주소": k["href"] == "https://www.instagram.com/ai_smallvillage/", "새 탭": k["target"] == "_blank" and "noopener" in k["rel"].split(), "글자만": k["kids"] == 0 and "@ai_smallvillage" in k["text"],
+                                "크기": k["h"] >= (44 if vw <= 700 else 36) and k["w"] >= 44, "무대 아래": k["below"] and not k["inStrip"], "화면 안": k["l"] >= 0 and k["r"] <= k["vw"] and k["sw"] <= k["vw"],
+                                "안 옅음": k["opa"] == 1, "띠": k["strip"] == strip, "눌림": k.get("tap", True)}.items() if not ok]
+    got = {"있음": on("nt", links)}
+    data_of[0] = False
+    got["없음"] = on("nt_none", links, data=None)
+    data_of[0] = True
+    lb = {(h, vw): link_bad(k, vw, h == "있음") for h, v in got.items() for vw, k in v.items()}
+    lb.update({("리플레이", 1280): link_bad(rk, 1280), ("연출 끔", 1440): link_bad(sk, 1440)})
+    C.check(G, "N15 링크: 1440·1280·폰 390, 이야기 있을 때·없을 때, 리플레이, 연출 끔 모두 보임·주소·새 탭·noopener·글자만·폰 44px·무대 밖·가로 넘침 0·눌림", not any(lb.values()), {k: v for k, v in lb.items() if v} or {f"{h} {vw}": f"{k['w']:.0f}x{k['h']:.0f}" for h, v in got.items() for vw, k in v.items()})
+    ext = [u for u in reqs if outside({"u": u.split("?")[0]})]
+    C.check(G, "N15 인스타그램으로 나가는 요청 0(스크립트·그림·글꼴), 페이지 오류 0", reqs and not ext and not errs, ext[:2] or errs[:2] or f"요청 {len(reqs)}개")
+    # 겹침: 안내만 말하는 사본으로 붐비는 중앙과 빈 동네를 잰다(판정은 N6 과 같다)
+    ALWAYS = [("const NARR_NOTICE_EVERY = 9", "const NARR_NOTICE_EVERY = 1")]
+
+    def crowd(url):
+        out = {}
+        for vw, vh in ((1440, 900), (1280, 800), (390, 844)):
+            P = open_page(browser, url, "now", vw, vh)
+            P.pg.clock.run_for(40000)
+            for d in ("center", "east"):
+                if d != "center":
+                    go_district(P, d)
+                w = watch(P, 80)
+                out[(vw, d)] = (judge_watch(w), all(x["n"]["notice"] is not None for x in w))
+            if cap:
+                go_district(P, "center")
+                if vw != 390:
+                    go_district(P, "east")   # 시험 자료의 중앙은 붐벼 말풍선 자리가 없다(띠로 말한다)
+                shot_when(P, "talking" if vw != 390 else "strip", cap / f"notice-{vw}.png", tries=600)
+            errs.extend(P.errs)
+            P.close()
+        return out
+    cw = on("nt_always", crowd, ALWAYS)
+    cb = {k: bad_watch(j) for k, (j, _) in cw.items()}
+    C.check(G, "N15 안내만 말하게 한 사본에서 N6 판정: 1440·1280·390 × 중앙·샘정원 80초씩 겹침·잘림 0, 늘 보임, 걸어 다님", all(v for _, v in cw.values()) and not any(cb.values()), {k: v for k, v in cb.items() if v} or {f"{k[0]} {k[1]}": f"말풍선 {j['talk']}초" for k, (j, _) in cw.items()})
+    C.check(G, "N15 안내도 말풍선으로 뜬다(PC 샘정원, 80초 중 15초 이상)", all(cw[(vw, "east")][0]["talk"] >= 15 for vw in (1440, 1280)), "")
+
+    # ── 자 검사 ──
+    m = notice_day_bad(on("nt_m1", day, ALWAYS), n)
+    C.check(GM, "칸마다 안내인 사본 → 「간격」 틀림", "간격" in m, m)
+    m = notice_day_bad(on("nt_m2", day, [("q - Math.floor(q / NARR_NOTICE_EVERY)", "q")]), n)
+    C.check(GM, "안내 칸을 안 빼고 이야기를 세는 사본 → 「마디 되풀이」 틀림", "마디 되풀이" in m, m)
+    m = notice_day_bad(on("nt_m3", day, [('return cyclePerm(n, "notice", c)[m - c * n];', "return Math.floor(rng(`notice~${m}`)() * n);")]), n)
+    C.check(GM, "안내 문구를 칸마다 따로 뽑는 사본 → 「같은 안내」 틀림", "같은 안내" in m, m)
+    m = on("nt_m4", opened(40, 3), [("if (k >= first + 2)", "if (true)")])
+    m2 = on("nt_m5", opened(20, 3), [("if (k >= first + 2)", "if (k >= first + 1)")])
+    C.check(GM, "연 칸(첫 사본)·다음 칸(둘째 사본)을 안 거르는 사본 → 「연 칸과 다음 칸」 판정 틀림", m[min(m)][1] is not None and m2[min(m2) + 1][1] is not None, ([v[:2] for v in m.values()], [v[:2] for v in m2.values()]))
+    m = notice_seq_bad(on("nt_m6", opened(0, 4), [("st.notice === null ? `${day} 이야기` : NARR_NOTICE_HEAD", "`${day} 이야기`")]), LINES_NOW)
+    C.check(GM, "안내에도 「오늘 이야기」라고 적는 사본 → 「머리」 틀림", "머리" in m, m)
+    m, _ = on("nt_m7", replay, [('if (S.mode === "replay") return { line: narrLineAt(about, k, elig), notice: null };', "")])
+    C.check(GM, "리플레이에서도 안내하는 사본 → 리플레이 판정 틀림", any(v[1] is not None for v in m.values()), "")
+    m = notice_seq_bad(on("nt_m8", opened(0, 4), [("return cyclePerm(n, \"notice\", c)[m - c * n];", "return 9;"), ("NARR_NOTICES[st.notice])", "NR.cur.lines[0].text)")]), LINES_NOW)
+    C.check(GM, "안내 칸에 이야기 글을 넣은 사본 → 「글」 틀림", "글" in m, m)
+    m = on("nt_m9", links, [(' target="_blank" rel="noopener"', ' target="_blank"'), ("인스타그램 <b>", '<img src="https://www.instagram.com.invalid/x.png" alt="">인스타그램 <b>')])
+    lb = {vw: link_bad(k, vw) for vw, k in m.items()}
+    C.check(GM, "noopener 를 빼고 인스타 그림을 붙인 사본 → 링크 판정(새 탭·글자만)과 요청 판정 틀림", all("새 탭" in v and "글자만" in v for v in lb.values()) and any(outside({"u": u}) for u in reqs), lb)
+    m = on("nt_m10", links, [('<div class="pz-nrow"><div class="pz-narrstrip"', '<div class="pz-nrow" style="font-size:9px"><style>#pzOutLink{min-height:20px!important}</style><div class="pz-narrstrip"')])
+    C.check(GM, "링크를 낮게(20px) 만든 사본 → 「크기」 틀림", all("크기" in (link_bad(k, vw) or []) for vw, k in m.items()), {vw: round(k["h"]) for vw, k in m.items()})
+
+
 def narrator_mutants(C, browser, work: Path) -> None:
     G = "이야기꾼 (자 검사)"
     narr = {"2026-09-26": narr_file("2026-09-26", LINES_NOW, "evening")}
@@ -1832,7 +2073,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--work")
     ap.add_argument("--capture")
-    ap.add_argument("--only", choices=("stroll", "day", "crowd", "narrator", "poses", "server", "push"))
+    ap.add_argument("--only", choices=("stroll", "day", "crowd", "narrator", "notice", "poses", "server", "push"))
     ap.add_argument("--real", help="실제 공개 자료 폴더(snapshot.json·replay/)로 하루 훑기를 한 번 더")
     a = ap.parse_args(argv)
     work = Path(a.work).expanduser() if a.work else Path(tempfile.mkdtemp(prefix="plaza-stroll-"))
@@ -1862,7 +2103,7 @@ def main(argv=None) -> int:
         server_checks(C)
     if a.only in (None, "push"):
         push_checks(C, work)
-    if a.only in (None, "stroll", "day", "crowd", "narrator", "poses"):
+    if a.only in (None, "stroll", "day", "crowd", "narrator", "notice", "poses"):
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
             br = p.chromium.launch(args=DET_FLAGS)
@@ -1888,6 +2129,8 @@ def main(argv=None) -> int:
                     narrator_screen(C, br, work, cap)
                     pass_checks(C, br, work)
                     narrator_mutants(C, br, work)
+                if a.only in (None, "notice"):
+                    notice_checks(C, br, work, cap)
                 if a.only in (None, "narrator", "poses"):
                     pose_checks(C, br, work)
             finally:
