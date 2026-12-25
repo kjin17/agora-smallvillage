@@ -1211,9 +1211,9 @@
       if (!tags.some((t) => overlap(mine, t))) continue;
       const far = (mine.right - mine.left) / 2 - BUBBLE_TAIL + heightAt(f.target[1]) * BUBBLE_HEAD;
       const out = (dx) => Math.max(0, d.x0 + 8 - mine.left - dx, mine.right + dx - (d.x0 + W - 8));   // 무대 밖으로 나간 폭
-      // 가운데일 때 안 가리던 구역·장소 이름표를 밀어서 새로 가리지 않는다(이미 걸친 것은 이웃 이름표가 먼저다). 이젤 칠판 점선은 가장 긴 말풍선(390)으로 대 본다
+      // 가운데일 때 안 가리던 구역·장소 이름표를 밀어서 새로 가리지 않는다(이미 걸친 것은 이웃 이름표가 먼저다). 이젤 칠판 점선은 제 폭과 가장 긴 말풍선(390) 둘 다로 대 본다(12-25: 390 으로만 대면 가운데에서도 이미 걸친 셈이 돼, 제 폭으로는 새로 가리는 것을 놓쳤다)
       const wide = box(f.target[0], 390, mine.top, mine.bottom);
-      const signs = (dx) => STROLL_SIGNS.some((b) => { const m = b === DQ_LEAD_BOX ? wide : mine; return overlap(shiftBox(m, dx, 0), b) && !overlap(m, b); });
+      const signs = (dx) => STROLL_SIGNS.some((b) => (b === DQ_LEAD_BOX ? [mine, wide] : [mine]).some((m) => overlap(shiftBox(m, dx, 0), b) && !overlap(m, b)));
       const best = [0, ...tags.flatMap((t) => [t.right + BUBBLE_CLEAR - mine.left, t.left - BUBBLE_CLEAR - mine.right])].filter((dx) => Math.abs(dx) <= far && out(dx) <= out(0))
         .filter((dx) => !dx || !signs(dx))
         .map((dx) => [dx, score(dx)]).sort((x, y) => x[1] - y[1] || Math.abs(x[0]) - Math.abs(y[0]) || x[0] - y[0])[0];

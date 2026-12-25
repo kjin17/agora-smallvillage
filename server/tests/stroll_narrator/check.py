@@ -666,10 +666,11 @@ OFF_OK = [(" && out(dx) <= out(0))", ")")]
 RECOMPUTE = [("if (!b || b.at === key) continue;", "if (!b) continue;")]
 TAIL_MID = [("left: clamp(16px, calc(50% - var(--bx, 0px)), calc(100% - 16px))", "left: 50%")]
 SIGN_BLIND = [("!dx || !signs(dx)", "true")]
+LEAD_WIDE = [("b === DQ_LEAD_BOX ? [mine, wide] : [mine]", "b === DQ_LEAD_BOX ? [wide] : [mine]")]
 NO_SHIFT = [('if (S.mode === "now") bubbleShifts(list);', "")]
 
 
-def talk_snapshot(zone: str, n: int):
+def talk_snapshot(zone: str, n: int, off: int = 0):
     """crowd_snapshot 에 더해, 그 구역 이웃 모두가 말풍선을 띄운다(시험 자료 마지막 날의 말풍선 행을 돌려 쓴다)"""
     rows = [e for e in json.loads(sorted((DATA / "replay").glob("2*.json"))[-1].read_text(encoding="utf-8"))["events"] if e.get("bubble") and str(e.get("actor", "")).startswith("ag_")]
     base = crowd_snapshot(zone, n)
@@ -680,7 +681,7 @@ def talk_snapshot(zone: str, n: int):
         snap["plaza"]["daily_question"] = {"date": day, "today": {"id": "th_dq", "question": "올해 가장 자주 들은 노래 한 곡을 고른다면 무엇인가요?", "source": None, "date": day, "asked_at": day + "T00:10:00+09:00",
                                                                   "closes_at": day + "T23:59:59+09:00", "answer_count": 0, "answers": []}, "recent": []}
         for i, r in enumerate([r for r in snap["plaza"]["residents"] if r["zone"] == zone][:n]):
-            e = rows[i * 7 % len(rows)]
+            e = rows[(i * 7 + off) % len(rows)]
             r.update(bubble={"icon": e["bubble"], "event_id": e["id"]}, dim=False)
     return fn
 
@@ -727,21 +728,25 @@ def off_more(a: dict, b: dict) -> list:
     return out
 
 
-def talk_run(browser, work: Path, sub=(), css=()) -> dict:
+TALK_SCENES = [(z, n, 0) for z in ("board", "bench", "market", "stage", "stele") for n in (3, 6, 9)]
+# 가운데에 두면 이젤 점선에 안 닿고 밀면 새로 가리는 말풍선이 있는 판(12-25: 위 열다섯 판에는 없어서 자 검사가 못 잡았다)
+LEAD_SCENE = [("board", 11, 5)]
+
+
+def talk_run(browser, work: Path, sub=(), css=(), scenes=TALK_SCENES) -> dict:
     """(구역, 수) → {over: 덮은 쌍, signs: (이웃, 구역·장소 이름표나 이젤 점선) → 가린 폭(화면 px), bub: 이웃 → 말풍선 상자(제 발끝 기준), errs}"""
     out = {}
-    for z in ("board", "bench", "market", "stage", "stele"):
-        for n in (3, 6, 9):
-            url, srv = serve(css_sub(make_site(work, "talk", js_sub=sub, snap_fn=talk_snapshot(z, n)), css))
-            try:
-                P = Page(browser, url + "/?mode=now&motion=0", NOW_WALL, motion=False)
-                until(P.pg, "Plaza.stats().stands.length > 0", tries=100)
-                P.run(400)
-                m = P.ev(DAY_JS)
-                out[z, n] = {"tail": P.ev(TAIL_JS), "over": bubble_over(m), "signs": {(i, k): w for i, k, w in P.ev(SIGN_HIT_JS)}, "bub": {i: r["bub"] for i, r in m["rel"].items() if r["bub"]}, "errs": P.errs}
-                P.close()
-            finally:
-                srv.shutdown()
+    for z, n, off in scenes:
+        url, srv = serve(css_sub(make_site(work, "talk", js_sub=sub, snap_fn=talk_snapshot(z, n, off)), css))
+        try:
+            P = Page(browser, url + "/?mode=now&motion=0", NOW_WALL, motion=False)
+            until(P.pg, "Plaza.stats().stands.length > 0", tries=100)
+            P.run(400)
+            m = P.ev(DAY_JS)
+            out[z, n] = {"tail": P.ev(TAIL_JS), "over": bubble_over(m), "signs": {(i, k): w for i, k, w in P.ev(SIGN_HIT_JS)}, "bub": {i: r["bub"] for i, r in m["rel"].items() if r["bub"]}, "errs": P.errs}
+            P.close()
+        finally:
+            srv.shutdown()
     return out
 
 
@@ -824,12 +829,14 @@ def crowd_checks(C, browser, work: Path) -> None:
     C.check(G, "C5 모두가 말할 때(다섯 구역 × 3·6·9명) 남의 말풍선이 이름표를 덮은 쌍: 어디서도 안 늘고, 합은 열에 하나 넘게 줄어듦", not bad and not any(v["errs"] for v in a.values()), bad or n)
     moved = [(k, i[-4:]) for k, v in a.items() for i, q in v["bub"].items() if i not in {x for x, _ in b[k]["over"]} and abs(q[0][0] - b[k]["bub"][i][0][0]) > 1]
     C.check(G, "C5 이름표를 안 덮던 말풍선은 가운데 그대로", not moved, moved[:4])
-    def new(r):   # 가운데에 뒀을 때는 안 가리던 것
+    def new(r, b=b):   # 가운데에 뒀을 때는 안 가리던 것
         d = {f"{z} {k}명": [(i[-4:], q, w) for (i, q), w in r[z, k]["signs"].items() if (i, q) not in b[z, k]["signs"]] for z, k in r}
         return {k: v for k, v in d.items() if v}
     C.check(G, "C5 밀어서 새로 가린 구역·장소 이름표·이젤 칠판 점선 0", not new(a), new(a))
-    w = new(talk_run(browser, work, SIGN_BLIND))
-    C.check("자리 붐빔 (자 검사)", "이름표·점선을 안 보고 미는 사본 → C5 틀림", bool(w), w)
+    la, lb, lw, lo = (talk_run(browser, work, s, scenes=LEAD_SCENE) for s in ((), NO_SHIFT, SIGN_BLIND, LEAD_WIDE))
+    C.check(G, "C5 게시판 11명: 밀면 이젤 칠판 점선을 새로 가릴 말풍선은 밀지 않는다", not new(la, lb), new(la, lb))
+    C.check("자리 붐빔 (자 검사)", "이름표·점선을 안 보고 미는 사본 → C5 틀림", bool(new(lw, lb)), new(lw, lb))
+    C.check("자리 붐빔 (자 검사)", "점선을 가장 긴 말풍선으로만 대 보는 사본(12-25 첫 판) → C5 틀림", bool(new(lo, lb)), new(lo, lb))
     far = {f"{k[0]} {k[1]}": tail_off(v["tail"]) for k, v in a.items() if tail_off(v["tail"])}
     slid = sum(abs(q[0][0] - b[k]["bub"][i][0][0]) > 1 for k, v in a.items() for i, q in v["bub"].items())
     C.check(G, "C7 꼬리 끝이 늘 말하는 이웃 머리 폭 안(가운데에서 키의 0.3 안), 민 말풍선이 있음", not far and slid > 0, far or f"민 말풍선 {slid}개")
