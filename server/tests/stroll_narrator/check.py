@@ -31,7 +31,7 @@
   N6 폭 1920·1440·1280·1101·800·390 × 지금·리플레이(1440·1280·390 은 세 동네): 60초 동안 0.5초마다 재어
      숨지 않고 계속 걸어 다님(말풍선 없이 6초 넘게 안 섬, 순간 이동 0), 선 이웃 몸·이름표와 1초 넘게 겹침 0,
      말풍선이 이웃 말풍선·이름표·구역/장소 이름표·단추·질문 카드와 1초 넘게 겹침 0·무대 안·잘림 0,
-     마디가 말풍선이나 그림·「이야기꾼」 표시가 있는 띠에 늘 보임. 빈 동네(PC)는 60초 중 15초 넘게 말풍선으로 말함
+     마디가 말풍선이나 그림·「이야기꾼」 표시가 있는 띠에 늘 보임, 띠 폭은 무대의 절반 이상(--only strip). 빈 동네(PC)는 60초 중 15초 넘게 말풍선으로 말함
      제 자리는 이웃 자리표(SLOTS)·산책 장소 자리에서 70 이상
   N7 리플레이: at 이 지난 마디만, 첫 at 전엔 안 보임
   N8 연출 끔: 고정 자리·첫 마디, 시간이 흘러도 그대로
@@ -1333,6 +1333,8 @@ def shot_when(P, want: str, path: Path, tries=240) -> bool:
 
 def judge_watch(w: list, step=0.5) -> dict:
     """표본 열 → 어김 목록과 수. 걷는 이웃(앞 표본에서 세계 3px 넘게 움직임)과 스치는 것은 세지 않고, 선 이웃과 이어서 1초 넘게 겹치면 어김"""
+    # 띠가 보이면 폭이 무대의 절반은 돼야 읽힌다(지금 판은 폭 1101 에서 0.67 이 가장 좁다). 폭 60 으로 찌그러진 띠도 글은 들어 있어 「보임」으로 셌다(12-25 검수)
+    thin = [round(x["strip"]["w"]) for x in w if x["strip"] and not x["strip"]["hidden"] and x["strip"]["w"] < x["wrap"]["w"] / 2]
     hidden = sum(1 for x in w if not x["vis"] or x["opa"] < 0.99 or not x["body"] or x["body"]["w"] <= 0
                  or not (x["body"]["r"] > x["wrap"]["l"] and x["body"]["l"] < x["wrap"]["r"]))
     unread, bub, touch, still, still_max, run = [], [], [], 0.0, 0.0, {}
@@ -1384,7 +1386,7 @@ def judge_watch(w: list, step=0.5) -> dict:
             legs += 1 if n.get("walking") and not prev["n"].get("walking") else 0
             still = 0.0 if d > 0.5 or x["bubble"] else still + step
             still_max = max(still_max, still)
-    return {"hidden": hidden, "unread": unread, "bub": bub, "touch": touch, "walked": round(walked), "legs": legs, "talk": round(talk * step, 1),
+    return {"hidden": hidden, "unread": unread, "thin": thin, "bub": bub, "touch": touch, "walked": round(walked), "legs": legs, "talk": round(talk * step, 1),
             "still": still_max, "jumps": jumps, "secs": len(w) * step, "stuck": sum(1 for x in w if (x["n"] or {}).get("stuck"))}
 
 
@@ -1416,6 +1418,8 @@ def bad_watch(j: dict) -> list[str]:
         out.append(f"숨음 {j['hidden']}표본")
     if j["unread"]:
         out.append(f"마디 안 보임 {len(j['unread'])}표본")
+    if j["thin"]:
+        out.append(f"띠 폭 {min(j['thin'])}px 로 좁음 {len(j['thin'])}표본")
     if j["bub"]:
         out.append(f"말풍선 겹침 {j['bub'][:2]}")
     if j["touch"]:
@@ -2129,6 +2133,36 @@ def start_checks(C, browser, work: Path) -> None:
     C.check("이야기꾼 (자 검사)", "처음 자리에서 나갈 길을 안 보는 사본 → N6 「걸어 다님」 틀림", bool(bad_watch(R["사본"])), brief(R["사본"]))
 
 
+THIN_STRIP = [(".pz-narrstrip { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0;",
+               ".pz-narrstrip { display: flex; align-items: center; gap: 10px; flex: none; align-self: flex-start; box-sizing: border-box; width: 60px; min-width: 0;")]
+
+
+def strip_checks(C, browser, work: Path) -> None:
+    """N6 띠 폭: 여섯 폭 × 지금·리플레이에서 보이는 띠가 무대 폭의 절반 이상. 자 검사: 폭 60px 로 찌그러뜨린 사본"""
+    narr = {RP_DATE: narr_file(RP_DATE, LINES_RP), "2026-09-26": narr_file("2026-09-26", LINES_NOW, "evening")}
+
+    def run(site: Path, sizes, modes) -> dict:
+        url, srv = serve(site)
+        out = {}
+        try:
+            for vw, vh in sizes:
+                for mode in modes:
+                    P = open_page(browser, url, mode, vw, vh)
+                    out[(vw, mode)] = watch(P, 5)
+                    P.close()
+        finally:
+            srv.shutdown()
+        return out
+    got = run(make_site(work, "strip", narr=narr), ((1920, 1080), (1440, 900), (1280, 800), (1101, 800), (800, 900), (390, 844)), ("now", "replay"))
+    seen = {k: [round(x["strip"]["w"] / x["wrap"]["w"], 2) for x in w if x["strip"] and not x["strip"]["hidden"]] for k, w in got.items()}
+    C.check("이야기꾼 (화면)", "N6 띠 폭: 1920·1440·1280·1101·800·390 × 지금·리플레이에서 띠가 늘 보이고 무대 폭의 절반 이상",
+            all(len(seen[k]) == len(w) and not judge_watch(w)["thin"] for k, w in got.items()), {f"{k[0]} {k[1]}": min(v, default=0) for k, v in seen.items()})
+    bad = run(css_sub(make_site(work, "m_thin", narr=narr), THIN_STRIP), ((1280, 800), (390, 844)), ("now",))
+    js = {k[0]: judge_watch(w) for k, w in bad.items()}
+    C.check("이야기꾼 (자 검사)", "띠를 폭 60px 로 찌그러뜨린 사본(PC·폰) → N6 「띠 폭」이 잡고, 「마디가 늘 보임」만으로는 못 잡는다",
+            all(j["thin"] and not j["unread"] for j in js.values()), {vw: f"{js[vw]['thin'][0]}x{w[0]['strip']['h']:.0f}px" for (vw, _), w in bad.items()})
+
+
 def narrator_mutants(C, browser, work: Path) -> None:
     G = "이야기꾼 (자 검사)"
     narr = {"2026-09-26": narr_file("2026-09-26", LINES_NOW, "evening")}
@@ -2195,7 +2229,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--work")
     ap.add_argument("--capture")
-    ap.add_argument("--only", choices=("stroll", "day", "crowd", "narrator", "notice", "poses", "server", "push"))
+    ap.add_argument("--only", choices=("stroll", "day", "crowd", "narrator", "strip", "notice", "poses", "server", "push"))
     ap.add_argument("--real", help="실제 공개 자료 폴더(snapshot.json·replay/)로 하루 훑기를 한 번 더")
     a = ap.parse_args(argv)
     work = Path(a.work).expanduser() if a.work else Path(tempfile.mkdtemp(prefix="plaza-stroll-"))
@@ -2225,7 +2259,7 @@ def main(argv=None) -> int:
         server_checks(C)
     if a.only in (None, "push"):
         push_checks(C, work)
-    if a.only in (None, "stroll", "day", "crowd", "narrator", "notice", "poses"):
+    if a.only in (None, "stroll", "day", "crowd", "narrator", "strip", "notice", "poses"):
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
             br = p.chromium.launch(args=DET_FLAGS)
@@ -2250,8 +2284,11 @@ def main(argv=None) -> int:
                 if a.only in (None, "narrator"):
                     narrator_screen(C, br, work, cap)
                     start_checks(C, br, work)
+                    strip_checks(C, br, work)
                     pass_checks(C, br, work)
                     narrator_mutants(C, br, work)
+                if a.only == "strip":
+                    strip_checks(C, br, work)
                 if a.only in (None, "notice"):
                     notice_checks(C, br, work, cap)
                 if a.only in (None, "narrator", "poses"):
