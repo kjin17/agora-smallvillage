@@ -2097,23 +2097,29 @@ def notice_checks(C, browser, work: Path, cap: Path | None = None) -> None:
     C.check(GM, "링크를 낮게(20px) 만든 사본 → 「크기」 틀림", all("크기" in (link_bad(k, vw) or []) for vw, k in m.items()), {vw: round(k["h"]) for vw, k in m.items()})
 
 
-# 씨앗에서 가장 가까운 처음 자리를 드나드는 길을 다 막는다: 폰 리플레이 중앙에서 이웃 둘과 확대 단추가 [900, 725] 를 그렇게 막는 때가 있었다(12-25: 13번에 두세 번꼴로 60초 내내 서 있음). 이웃 자리에 맡기면 판마다 달라서 직접 막는다
-START_TRAP = [("sort((x, y) => far(x) - far(y));\n        // 나갈 길이", "sort((x, y) => far(x) - far(y));\n        window.__trap = window.__trap || String(all[0]);\n        // 나갈 길이"),
-              ("function narrPathClear(a, b, All) {\n", "function narrPathClear(a, b, All) {\n    if ([String(a), String(b)].includes(window.__trap)) return false;\n")]
+# 시장에서 씨앗에 가장 가까운 처음 자리를 드나드는 길을 다 막는다: 폰 리플레이 중앙에서 이웃 둘과 확대 단추가 [900, 725] 를 그렇게 막는 때가 있었다(12-25: 13번에 두세 번꼴로 60초 내내 서 있음).
+# 중앙은 설 자리가 두 곳만 남는 때가 있어(그때 하나를 막으면 남은 하나도 갈 데가 없다) 처음에 아홉 곳인 시장에서 본다.
+# 다른 자리에서 걷기 시작하면 막음을 푼다: 이웃이 들어차 설 자리가 둘만 남았을 때 시험이 만든 막다른 길에 서지 않게
+START_TRAP = [("sort((x, y) => far(x) - far(y));\n        // 나갈 길이", "sort((x, y) => far(x) - far(y));\n        if (d === 'west' && !window.__trap) { window.__trap = String(all[0]); window.__trapOf = all.length; }\n        // 나갈 길이"),
+              ("function narrPathClear(a, b, All) {\n", "function narrPathClear(a, b, All) {\n    if ([String(a), String(b)].includes(window.__trap)) return false;\n"),
+              ("    st.leg += 1;\n", "    st.leg += 1;\n    if (window.__trap && String(st.p) !== window.__trap) window.__trap = 'left';\n")]
 NO_WAYS = [("can = ways.length ? ways : all;", "can = all;")]
 
 
 def start_checks(C, browser, work: Path) -> None:
     R, narr = {}, {RP_DATE: narr_file(RP_DATE, LINES_RP), "2026-09-26": narr_file("2026-09-26", LINES_NOW, "evening")}
+    spots = []
     for name, sub in (("지금 판", START_TRAP), ("사본", START_TRAP + NO_WAYS)):
         url, srv = serve(make_site(work, f"trap_{len(sub)}", narr=narr, js_sub=sub))
         try:
             P = open_page(browser, url, "replay", 390, 844)
+            go_district(P, "west")
             R[name] = judge_watch(watch(P, 60))
+            spots.append(P.ev("window.__trapOf || 0"))
             P.close()
         finally:
             srv.shutdown()
-    C.check("이야기꾼 (화면)", "N6 폰 리플레이 중앙: 나갈 길이 막힌 자리가 씨앗에서 가장 가까워도 걸어 다닌다(60초)", not bad_watch(R["지금 판"]), str(bad_watch(R["지금 판"])) + " · " + brief(R["지금 판"]))
+    C.check("이야기꾼 (화면)", "N6 폰 리플레이 시장: 나갈 길이 막힌 자리가 씨앗에서 가장 가까워도 걸어 다닌다(60초, 설 자리 셋 이상)", not bad_watch(R["지금 판"]) and min(spots) >= 3, f"{bad_watch(R['지금 판'])} · 설 자리 {spots} · " + brief(R["지금 판"]))
     C.check("이야기꾼 (자 검사)", "처음 자리에서 나갈 길을 안 보는 사본 → N6 「걸어 다님」 틀림", bool(bad_watch(R["사본"])), brief(R["사본"]))
 
 
@@ -2155,7 +2161,7 @@ def narrator_mutants(C, browser, work: Path) -> None:
     two = copy.deepcopy(narr)
     two["2026-09-26"]["lines"] = two["2026-09-26"]["lines"][:2]
     res = {}
-    for name, sub in (("지금 판", []), ("변이", [("if (c > 0 && n > 1) { const q", "if (false) { const q"), ("if (line === prevLine && elig.length > 1)", "if (false)")])):
+    for name, sub in (("지금 판", []), ("변이", [("if (c > 0 && n > 1) { const q", "if (false) { const q"), ("if (notice === null && line === prevLine && elig.length > 1)", "if (false)")])):
         url, srv = serve(make_site(work, f"narr_two_{len(sub)}", narr=two, js_sub=sub))
         try:
             P = open_page(browser, url, "now", 1440, 900)
