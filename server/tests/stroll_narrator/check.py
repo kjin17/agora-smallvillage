@@ -15,7 +15,8 @@
   자 검사: 말풍선·소품·이름표 피하기를 하나씩 끔·피하기 끔·말풍선 이웃도 산책·벤치 짝 곁으로·미래의 짝 관계를 쓰는 사본이 각각 잡힌다
   --real <폴더>: 실제 공개 자료(snapshot.json·replay/)로 S5·S6 을 한 번 더(「지금」 = 스냅샷 날짜, 리플레이 = 있는 날 전부)
 자리 붐빔(12-24): C1 구역 아홉에 3·6·9·11명을 몰아도 선 이웃끼리 겹침 0, C2 게시판 여섯 명은 자리표(일곱 칸) 안(한 명은 벗어나도 됨: 운영자 표시 이웃은 아랫줄이 있어 한 칸 비킨다), C3 넘쳐서 바닥에 선 이웃은 이름표·소품에 안 가림.
-  C5 다섯 구역에서 3·6·9명이 모두 말해도 남의 말풍선이 이름표를 덮은 쌍이 가운데에만 두는 사본보다 어디서도 안 늘고 합은 절반 아래, 게시판은 1 아래. 이름표를 안 덮는 말풍선은 가운데 그대로, 밀어서 새로 가린 구역·장소 이름표·이젤 점선 0
+  C5 다섯 구역에서 3·6·9명이 모두 말해도 남의 말풍선이 이름표를 덮은 쌍이 가운데에만 두는 사본보다 어디서도 안 늘고 합은 열에 하나 넘게 줄어든다. 이름표를 안 덮는 말풍선은 가운데 그대로, 밀어서 새로 가린 구역·장소 이름표·이젤 점선 0
+  C7 꼬리 끝은 늘 말하는 이웃 머리 폭 안(12-25). C8 가운데 둘 때보다 무대 밖으로 더 나가지 않는다
   C6 리플레이 모든 날: 그려진 말풍선 자리 = 정한 자리(옮겨 간 이웃의 말풍선이 옛 자리로 남지 않는다)
   자 검사: 앞 판 자리표·배정, 넘칠 때만 앞 판 배정, 말풍선을 안 미는 사본, 가운데로 돌아갈 때 다시 안 그리는 사본
 이야기꾼(서버): 하네스 서버(임시 DB)에 관리 명령으로 올린다.
@@ -139,6 +140,17 @@ def make_site(work: Path, name: str, js_sub=(), narr: dict | None = None, snap_f
         idx = {"format": "ai-smallvillage/narration", "schema": 1,
                "dates": [{"about": a, "edition": o["edition"], "written_at": o["written_at"], "lines": len(o["lines"])} for a, o in sorted(narr.items())]}
         (d / "index.json").write_text(json.dumps(idx, ensure_ascii=False), encoding="utf-8")
+    return site
+
+
+def css_sub(site: Path, subs) -> Path:
+    p = site / "web" / "plaza.css"
+    s = p.read_text(encoding="utf-8")
+    for a, b in subs:
+        if a not in s:
+            raise RuntimeError(f"변이 글자를 못 찾음: {a[:60]}")
+        s = s.replace(a, b)
+    p.write_text(s, encoding="utf-8")
     return site
 
 
@@ -649,6 +661,10 @@ def crowd_run(browser, work: Path, zones, ns, sub=()) -> dict:
     return out
 
 
+FAR_REACH = [("- BUBBLE_TAIL + heightAt(f.target[1]) * BUBBLE_HEAD;", "+ 400;")]
+OFF_OK = [(" && out(dx) <= out(0))", ")")]
+RECOMPUTE = [("if (!b || b.at === key) continue;", "if (!b) continue;")]
+TAIL_MID = [("left: clamp(16px, calc(50% - var(--bx, 0px)), calc(100% - 16px))", "left: 50%")]
 SIGN_BLIND = [("!dx || !signs(dx)", "true")]
 NO_SHIFT = [('if (S.mode === "now") bubbleShifts(list);', "")]
 
@@ -687,18 +703,42 @@ SIGN_HIT_JS = """() => { const out = [], R = (e) => e.getBoundingClientRect(), o
   return out; }"""
 
 
-def talk_run(browser, work: Path, sub=()) -> dict:
+HEAD_HALF = 0.3   # 머리 반폭 / 키. 그림 30장에서 잰 머리 반폭(좁은 쪽)은 0.26~0.31 이고 화면은 0.25 까지만 민다
+# 말풍선마다 [이웃, 꼬리 끝이 이웃 가운데에서 벗어난 거리(세계 px), 키(세계 px), 무대 밖으로 나간 폭(화면 px)]. 꼬리는 ::after 의 실제 left 로 잰다
+TAIL_JS = """() => { const g = document.getElementById('pzStage'), k = g.getBoundingClientRect().width / g.offsetWidth, w = document.getElementById('pzWrap').getBoundingClientRect(), out = [];
+  for (const f of document.querySelectorAll('#pzFigures .pz-agent:not([hidden])')) { const b = f.querySelector('.pz-bubble'); if (!b || !b.offsetParent) continue;
+    const r = b.getBoundingClientRect(), a = f.getBoundingClientRect(), q = r.width / b.offsetWidth, c = getComputedStyle(b, '::after');
+    if (r.right < w.left || r.left > w.right) continue;
+    const tail = r.left + ((parseFloat(c.left) || 0) + (parseFloat(getComputedStyle(b).borderLeftWidth) || 0)) * q;
+    out.push([f.dataset.id, (tail - (a.left + a.width / 2)) / k, f.querySelector('.pz-body').offsetHeight, Math.max(0, w.left - r.left, r.right - w.right)]); }
+  return out; }"""
+
+
+def tail_off(rows: list) -> list:
+    return [(i[-4:], round(t), round(h)) for i, t, h, _ in rows if abs(t) > h * HEAD_HALF]
+
+
+def off_more(a: dict, b: dict) -> list:
+    """가운데에 둔 사본(b)보다 무대 밖으로 더 나간 말풍선 [(판, 이웃, b 폭, a 폭)…]"""
+    out = []
+    for k in a:
+        was = {i: o for i, _, _, o in b[k]["tail"]}
+        out += [(f"{k[0]} {k[1]}명", i[-4:], round(was.get(i, 0)), round(o)) for i, _, _, o in a[k]["tail"] if o > was.get(i, 0) + 1]
+    return out
+
+
+def talk_run(browser, work: Path, sub=(), css=()) -> dict:
     """(구역, 수) → {over: 덮은 쌍, signs: (이웃, 구역·장소 이름표나 이젤 점선) → 가린 폭(화면 px), bub: 이웃 → 말풍선 상자(제 발끝 기준), errs}"""
     out = {}
     for z in ("board", "bench", "market", "stage", "stele"):
         for n in (3, 6, 9):
-            url, srv = serve(make_site(work, "talk", js_sub=sub, snap_fn=talk_snapshot(z, n)))
+            url, srv = serve(css_sub(make_site(work, "talk", js_sub=sub, snap_fn=talk_snapshot(z, n)), css))
             try:
                 P = Page(browser, url + "/?mode=now&motion=0", NOW_WALL, motion=False)
                 until(P.pg, "Plaza.stats().stands.length > 0", tries=100)
                 P.run(400)
                 m = P.ev(DAY_JS)
-                out[z, n] = {"over": bubble_over(m), "signs": {(i, k): w for i, k, w in P.ev(SIGN_HIT_JS)}, "bub": {i: r["bub"] for i, r in m["rel"].items() if r["bub"]}, "errs": P.errs}
+                out[z, n] = {"tail": P.ev(TAIL_JS), "over": bubble_over(m), "signs": {(i, k): w for i, k, w in P.ev(SIGN_HIT_JS)}, "bub": {i: r["bub"] for i, r in m["rel"].items() if r["bub"]}, "errs": P.errs}
                 P.close()
             finally:
                 srv.shutdown()
@@ -709,31 +749,51 @@ def talk_bad(a: dict, b: dict) -> list:
     """C5 어김. a = 지금 판, b = 말풍선을 늘 가운데 두는 사본(같은 자리)"""
     n = {k: (len(b[k]["over"]), len(a[k]["over"])) for k in a}
     bad = [f"{k[0]} {k[1]}명 늘어남 {v}" for k, v in n.items() if v[1] > v[0]]
-    bad += [f"게시판 {k[1]}명 {v}" for k, v in n.items() if k[0] == "board" and v[1] > 1]
-    if sum(v[1] for v in n.values()) * 2 > sum(v[0] for v in n.values()):
+    if sum(v[1] for v in n.values()) > sum(v[0] for v in n.values()) * 0.9:   # 12-25: 꼬리를 머리 폭 안에 묶어 덜 민다(56→45). 앞 기준(절반 아래)은 꼬리가 이웃을 떠나야 됐다
         bad.append(f"합 {sum(v[0] for v in n.values())}→{sum(v[1] for v in n.values())}")
     return bad
 
 
 # 시험 사본에만: 화면이 정한 밀기 값(f.bubble.dx)을 밖에서 읽게 한다
-PEEK = [("  window.Plaza = {\n", "  window.__S = S;\n  window.Plaza = {\n")]
+PEEK = [("  window.Plaza = {\n", "  window.__S = S; window.__shifts = bubbleShifts;\n  window.Plaza = {\n")]
+# 떠 있는 말풍선 옆에서 이웃이 다 떠나도(말하는 이웃은 그 자리) 민 값은 그대로여야 한다 → [[이웃, 앞, 뒤]…] 민 것만
+KEEP_JS = """() => { const L = [...__S.agents.values()].filter((f) => f.shown && f.target), on = L.filter((f) => f.bubble && f.bubble.dx), was = on.map((f) => f.bubble.dx);
+  return on.map((f, i) => { __shifts([f]); return [f.id.slice(-4), was[i], f.bubble.dx]; }); }"""
+
+
+def keep_run(browser, work: Path, sub=()) -> list:
+    url, srv = serve(make_site(work, "keep", js_sub=PEEK + list(sub), snap_fn=talk_snapshot("bench", 9)))
+    try:
+        P = Page(browser, url + "/?mode=now&motion=0", NOW_WALL, motion=False)
+        until(P.pg, "Plaza.stats().stands.length > 0", tries=100)
+        P.run(400)
+        out = P.ev(KEEP_JS)
+        P.close()
+        return out
+    finally:
+        srv.shutdown()
+
 STALE_SHIFT = [("      if (b.dx) f.dirty = true;   // 밀어 뒀던", "      // 밀어 뒀던")]
 BX_JS = """() => [...__S.agents.values()].filter((f) => f.shown && f.bubble && f.target).map((f) => { const e = f.el.querySelector('.pz-bubble');
-  return [f.id.slice(-4), f.bubble.dx || 0, e ? parseFloat(e.style.getPropertyValue('--bx')) || 0 : null]; })"""
+  return [f.id.slice(-4), f.bubble.dx || 0, e ? parseFloat(e.style.getPropertyValue('--bx')) || 0 : null, f.bubble.event_id + '@' + f.target.join()]; })"""
 
 
 def replay_shifts(browser, work: Path, sub=()) -> dict:
     """시험 자료의 모든 날을 60배로 끝까지: 말풍선 표본 수, 밀린 표본 수, 그려진 자리가 정한 값과 다른 표본"""
-    out = {"n": 0, "shift": 0, "bad": [], "errs": []}
+    out = {"n": 0, "shift": 0, "bad": [], "errs": [], "jump": [], "tail": []}
     url, srv = serve(make_site(work, "rpshift", js_sub=PEEK + list(sub)))
     try:
         for d in sorted(p.stem for p in (DATA / "replay").glob("2*.json")):
             P = Page(browser, url + f"/?view=plaza&motion=1&date={d}&autopause=0&speed=60", NOW_WALL)
             until(P.pg, f"Plaza.stats().date === '{d}' && Plaza.stats().expected != null", tries=80)
             P.ev("Plaza.replay({speed: 60, autopause: false})")
+            first = {}
             for _ in range(4000):
                 P.pg.clock.run_for(400)
-                for who, dx, bx in P.ev(BX_JS):
+                out["tail"] += [(d, *x) for x in tail_off(P.ev(TAIL_JS))]
+                for who, dx, bx, key in P.ev(BX_JS):
+                    if first.setdefault((who, key), dx) != dx:   # 같은 말풍선·같은 자리인데 떠 있는 동안 옆으로 움직임
+                        out["jump"].append((d, who, first[who, key], dx))
                     out["n"] += 1
                     out["shift"] += dx != 0
                     if bx is None or abs(bx - dx) > 0.6:
@@ -761,7 +821,7 @@ def crowd_checks(C, browser, work: Path) -> None:
     a, b = talk_run(browser, work), talk_run(browser, work, NO_SHIFT)
     n = {f"{z} {k}": f"{len(b[z, k]['over'])}→{len(a[z, k]['over'])}" for z, k in a}
     bad = talk_bad(a, b)
-    C.check(G, "C5 모두가 말할 때(다섯 구역 × 3·6·9명) 남의 말풍선이 이름표를 덮은 쌍: 어디서도 안 늘고, 게시판은 1 아래, 합 절반 아래", not bad and not any(v["errs"] for v in a.values()), bad or n)
+    C.check(G, "C5 모두가 말할 때(다섯 구역 × 3·6·9명) 남의 말풍선이 이름표를 덮은 쌍: 어디서도 안 늘고, 합은 열에 하나 넘게 줄어듦", not bad and not any(v["errs"] for v in a.values()), bad or n)
     moved = [(k, i[-4:]) for k, v in a.items() for i, q in v["bub"].items() if i not in {x for x, _ in b[k]["over"]} and abs(q[0][0] - b[k]["bub"][i][0][0]) > 1]
     C.check(G, "C5 이름표를 안 덮던 말풍선은 가운데 그대로", not moved, moved[:4])
     def new(r):   # 가운데에 뒀을 때는 안 가리던 것
@@ -770,8 +830,22 @@ def crowd_checks(C, browser, work: Path) -> None:
     C.check(G, "C5 밀어서 새로 가린 구역·장소 이름표·이젤 칠판 점선 0", not new(a), new(a))
     w = new(talk_run(browser, work, SIGN_BLIND))
     C.check("자리 붐빔 (자 검사)", "이름표·점선을 안 보고 미는 사본 → C5 틀림", bool(w), w)
+    far = {f"{k[0]} {k[1]}": tail_off(v["tail"]) for k, v in a.items() if tail_off(v["tail"])}
+    slid = sum(abs(q[0][0] - b[k]["bub"][i][0][0]) > 1 for k, v in a.items() for i, q in v["bub"].items())
+    C.check(G, "C7 꼬리 끝이 늘 말하는 이웃 머리 폭 안(가운데에서 키의 0.3 안), 민 말풍선이 있음", not far and slid > 0, far or f"민 말풍선 {slid}개")
+    C.check(G, "C8 가운데 둘 때보다 무대 밖으로 더 나가는 말풍선 0", not off_more(a, b), off_more(a, b)[:4])
+    m = talk_run(browser, work, FAR_REACH)
+    C.check("자리 붐빔 (자 검사)", "너무 멀리 미는 사본 → C7 틀림", any(tail_off(v["tail"]) for v in m.values()), sum(len(tail_off(v["tail"])) for v in m.values()))
+    m = talk_run(browser, work, (), TAIL_MID)
+    C.check("자리 붐빔 (자 검사)", "꼬리를 말풍선 가운데에 고정한 사본 → C7 틀림", any(tail_off(v["tail"]) for v in m.values()), sum(len(tail_off(v["tail"])) for v in m.values()))
+    m = talk_run(browser, work, OFF_OK)
+    C.check("자리 붐빔 (자 검사)", "무대 밖으로 밀어도 되는 사본 → C8 틀림", bool(off_more(m, b)), off_more(m, b)[:3])
     C.check("자리 붐빔 (자 검사)", "말풍선을 안 미는 사본 → C5 틀림", bool(talk_bad(b, b)), talk_bad(b, b)[:3])
     r, q = replay_shifts(browser, work), replay_shifts(browser, work, STALE_SHIFT)
+    C.check(G, "C6 리플레이: 말풍선이 떠 있는 동안(같은 말풍선·같은 자리) 옆으로 움직이지 않고, 꼬리가 머리 폭 안", not r["jump"] and not r["tail"], (r["jump"][:3], r["tail"][:3]))
+    k, m = keep_run(browser, work), keep_run(browser, work, RECOMPUTE)
+    C.check(G, "C6 떠 있는 말풍선은 옆 이웃이 떠나도 그 자리(한 번 정한 값)", len(k) > 0 and all(x[1] == x[2] for x in k), k)
+    C.check("자리 붐빔 (자 검사)", "매번 다시 계산하는 사본 → C6 「한 번 정한 값」 틀림", any(x[1] != x[2] for x in m), m)
     C.check(G, "C6 리플레이(시험 자료 모든 날): 민 말풍선이 있고, 그려진 자리 = 정한 자리(말하는 이웃이 자리를 옮기면 가운데로도 돌아온다)", r["shift"] > 0 and not r["bad"] and not r["errs"], r["bad"][:4] or f"표본 {r['n']}, 밀린 {r['shift']}")
     C.check("자리 붐빔 (자 검사)", "가운데로 돌아갈 때 다시 안 그리는 사본 → C6 틀림", bool(q["bad"]), q["bad"][:3])
     m = crowd_run(browser, work, ("board",), (3, 9), (OLD_BOARD, RING))

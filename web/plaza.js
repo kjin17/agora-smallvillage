@@ -1191,9 +1191,10 @@
     benchMore(more);
     if (S.mode === "now") bubbleShifts(list);   // 산책보다 먼저: 산책하는 이웃이 민 자리의 말풍선을 비켜 간다. 리플레이는 산책 뒤에(말풍선이 뜰 때 서 있는 자리로)
   }
-  /** 말풍선을 옆으로 밀기(12-24): 머리 위 가운데에 두면 뒷줄 이웃의 이름표를 덮을 때만, 덜 덮는 쪽으로 가장 조금 민다(꼬리는 말하는 이웃 쪽 끝에 남는다).
+  /** 말풍선을 옆으로 밀기(12-24): 머리 위 가운데에 두면 뒷줄 이웃의 이름표를 덮을 때만, 덜 덮는 쪽으로 가장 조금 민다. 꼬리 끝은 늘 말하는 이웃의 머리 폭 안이다:
+      그만큼만 밀어서 못 피하면 밀지 않고 가운데 둔다(12-25: 짧은 「동의」가 옆 이젤 위에 떠서 칠판이 말하는 것처럼 보였다). 무대 밖으로 더 나가게도 안 민다.
       말풍선 하나에 한 번 정한다(자리가 바뀌면 다시): 떠 있는 동안 옆으로 움직이지 않게. 안 덮던 말풍선은 그대로 가운데다 */
-  const BUBBLE_REACH = 70, BUBBLE_CLEAR = 6;   // 말풍선 끝이 말하는 이웃 가운데에서 떨어져도 되는 거리, 이름표와 두는 틈 (세계 px)
+  const BUBBLE_HEAD = 0.25, BUBBLE_TAIL = 16, BUBBLE_CLEAR = 6;   // 꼬리 끝이 이웃 가운데에서 벗어나도 되는 폭 / 키(머리 반폭은 가장 좁은 그림이 키의 0.26~0.3), 꼬리가 말풍선 끝에서 떨어지는 거리(plaza.css .pz-bubble::after 의 16px), 이름표와 두는 틈 (세계 px)
   function bubbleShifts(list) {
     const on = list.filter((f) => f.shown && !f.crowd && f.target);
     for (const f of on) {
@@ -1205,14 +1206,15 @@
       const tags = near.map((x) => x[1]).filter((t) => t.top < mine.bottom && t.bottom > mine.top), d = DISTRICTS[distOf(f.target[0])];
       const score = (dx) => {
         const m = shiftBox(mine, dx, 0), n = (bs) => bs.filter((x) => x && overlap(m, x)).length;
-        return n(tags) * 4 + n(near.map((x) => x[2])) * 3 + n(STROLL_SIGNS) * 3 + (m.left < d.x0 + 8 || m.right > d.x0 + W - 8 ? 8 : 0) + n(near.map((x) => x[0]));
+        return n(tags) * 4 + n(near.map((x) => x[2])) * 3 + n(STROLL_SIGNS) * 3 + n(near.map((x) => x[0]));
       };
       if (!tags.some((t) => overlap(mine, t))) continue;
-      const far = (mine.right - mine.left) / 2 + BUBBLE_REACH;
+      const far = (mine.right - mine.left) / 2 - BUBBLE_TAIL + heightAt(f.target[1]) * BUBBLE_HEAD;
+      const out = (dx) => Math.max(0, d.x0 + 8 - mine.left - dx, mine.right + dx - (d.x0 + W - 8));   // 무대 밖으로 나간 폭
       // 가운데일 때 안 가리던 구역·장소 이름표를 밀어서 새로 가리지 않는다(이미 걸친 것은 이웃 이름표가 먼저다). 이젤 칠판 점선은 가장 긴 말풍선(390)으로 대 본다
       const wide = box(f.target[0], 390, mine.top, mine.bottom);
       const signs = (dx) => STROLL_SIGNS.some((b) => { const m = b === DQ_LEAD_BOX ? wide : mine; return overlap(shiftBox(m, dx, 0), b) && !overlap(m, b); });
-      const best = [0, ...tags.flatMap((t) => [t.right + BUBBLE_CLEAR - mine.left, t.left - BUBBLE_CLEAR - mine.right])].filter((dx) => Math.abs(dx) <= far)
+      const best = [0, ...tags.flatMap((t) => [t.right + BUBBLE_CLEAR - mine.left, t.left - BUBBLE_CLEAR - mine.right])].filter((dx) => Math.abs(dx) <= far && out(dx) <= out(0))
         .filter((dx) => !dx || !signs(dx))
         .map((dx) => [dx, score(dx)]).sort((x, y) => x[1] - y[1] || Math.abs(x[0]) - Math.abs(y[0]) || x[0] - y[0])[0];
       b.dx = Math.round(best[0]);
