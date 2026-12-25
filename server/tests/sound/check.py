@@ -515,16 +515,16 @@ def screen_checks(C, browser, work: Path, cap: Path | None) -> None:
     # 상태마다 글자·그림·폭 (12-25 디자인 의견): 불러오는 중은 음성 요청을 붙들어 만든다
     looks, wide = {}, {}
     for vw, vh in ((1440, 900), (390, 844)):
-        v = View(browser, site, vw=vw, vh=vh); held, rows = [], {}
+        v = View(browser, site, vw=vw, vh=vh); held, rows, go = [], {}, []
         def put(k):
             u = v.ui(); rows[k] = (u["hear"]["label"], u["hear"]["icon"], u["music"]["label"], u["music"]["icon"], u["music"]["lit"]); wide.setdefault(vw, {})[k] = (round(u["hear"]["w"], 1), round(u["music"]["w"], 1), round(u["strip"]["w"], 1))
             if cap:
                 v.pg.evaluate("document.querySelector('.pz-nrow').scrollIntoView({block: 'end'})")
                 v.pg.locator(".pz-nrow").screenshot(path=str(cap / f"state-{vw}-{len(rows)}.png"))
         put("꺼짐")
-        v.pg.route("**/spectator/sound/2026*.wav", lambda r: held.append(r))
+        v.pg.route("**/spectator/sound/2026*.wav", lambda r: r.continue_() if go else held.append(r))
         v.pg.click("#pzHear"); until(v.pg, "Plaza.stats().sound.state === 'loading'"); v.pg.wait_for_timeout(200); put("불러오는 중")
-        v.pg.unroute("**/spectator/sound/2026*.wav"); [r.continue_() for r in held]
+        go.append(1); [r.continue_() for r in held]  # 처리기를 떼면 붙든 요청이 먼저 풀려 두 번 풀게 된다
         v.wait("s.state === 'playing'"); put("이야기만")
         v.pg.click("#pzMusic"); v.wait("s.gain > 0.05"); put("둘 다")
         v.pg.click("#pzHear"); v.wait("s.state === 'paused'"); put("멈춰 둠 + 음악")
