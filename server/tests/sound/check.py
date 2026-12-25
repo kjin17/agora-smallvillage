@@ -522,7 +522,7 @@ def screen_checks(C, browser, work: Path, cap: Path | None) -> None:
                 v.pg.evaluate("document.querySelector('.pz-nrow').scrollIntoView({block: 'end'})")
                 v.pg.locator(".pz-nrow").screenshot(path=str(cap / f"state-{vw}-{len(rows)}.png"))
         put("꺼짐")
-        v.pg.route("**/spectator/sound/2026*.wav", held.append)
+        v.pg.route("**/spectator/sound/2026*.wav", lambda r: held.append(r))
         v.pg.click("#pzHear"); until(v.pg, "Plaza.stats().sound.state === 'loading'"); v.pg.wait_for_timeout(200); put("불러오는 중")
         v.pg.unroute("**/spectator/sound/2026*.wav"); [r.continue_() for r in held]
         v.wait("s.state === 'playing'"); put("이야기만")
