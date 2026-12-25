@@ -7,7 +7,8 @@
   2. 글자 수 상한(CHARS_MAX)과 남은 양(FLOOR)을 본다. 남은 양이 모자라거나 못 읽으면 만들지 않고 알린다
   3. 음성 합성(글자마다 시각이 같이 온다) → 소리 크기를 맞춤 → m4a → 서버 `plaza-admin voice --file -` (ssh 표준 입력)
   만든 소리는 state_dir/plaza_narration/voice/ 에 둬서, 올리기만 실패했으면 다음 회차에 새로 만들지 않고 그것을 올린다.
-  만들기 실패는 글 하나에 TRIES 번까지. 결과는 state_dir/plaza_narration/voice.jsonl 과 출력에 한 줄(글·키·접속 정보는 안 적음).
+  만들기는 글 하나에 TRIES 번까지: 합성을 부르기 바로 앞에 「만들려고 했다」(tried) 한 줄을 먼저 적고, 못 적으면 부르지 않는다(만드는 중에 끊겨도 센다).
+  같은 잡이 둘 돌면 뒤에 온 쪽은 음성을 건너뛴다(voice.lock). 결과는 state_dir/plaza_narration/voice.jsonl 과 출력에 한 줄(글·키·접속 정보는 안 적음).
 
     python3 ops/plaza_voice.py music <곡.mp3> --loop 44 --out music.bin   # 배경 음악: 끝을 처음에 겹쳐 이어 붙는 파일로. 서버 `plaza-admin music --file -` 에 넣을 모양
     python3 ops/plaza_voice.py left                                      # 남은 양만 본다(만들지 않음)
@@ -21,6 +22,7 @@ import argparse
 import array
 import base64
 import datetime as dt
+import fcntl
 import hashlib
 import json
 import re
@@ -74,11 +76,14 @@ def settings() -> dict | None:
         return None
     try:
         key = Path(f).expanduser().read_text(encoding="utf-8").strip()
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError):
         raise VoiceError("음성 키 파일을 못 읽음")
     if not key or not key.isascii() or not key.isprintable():
         raise VoiceError("음성 키 파일이 비었거나 모양이 다름")
-    return {"key": key, "voice": conf("voice_id"), "model": conf("voice_model", "eleven_v4"), "api": conf("voice_api", API)}
+    voice = conf("voice_id", "")
+    if not voice:
+        raise VoiceError("설정에 voice_id 가 없음")
+    return {"key": key, "voice": voice, "model": conf("voice_model", "eleven_v4"), "api": conf("voice_api", API)}
 
 
 def _call(st: dict, path: str, body: dict | None = None, timeout: int = 60) -> tuple[dict, object]:
@@ -228,12 +233,27 @@ def _alert(book: Path, add_row, tag: str, text: str) -> None:
 
 def make_voices(files: list[Path], state: Path, send, add_row) -> int:
     """files = 서버가 받은 이야기 파일들. send(명령, 몸) -> 서버 답(못 가면 예외). 새로 올린 음성 수를 돌려준다"""
-    st = settings()
+    book, today = state / "voice.jsonl", dt.datetime.now(KST).date()
+    try:
+        st = settings()
+    except VoiceError as e:   # voice_key_file 은 적혀 있는데 키나 목소리가 빠짐: 끈 것이 아니라 고장이다
+        _alert(book, add_row, f"off-{today}", f"🔴 광장 이야기 음성이 멈춰 있어요: {e}. 글은 올라가 있어요. 일부러 끈 거면 설정에서 voice_key_file 을 지워 주세요.")
+        raise
     if st is None:
         return 0
-    book, box = state / "voice.jsonl", state / "voice"
+    with (state / "voice.lock").open("a") as lock:   # 프로세스가 죽으면 저절로 풀린다
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            log("음성은 다른 잡이 만드는 중이라 건너뜀(글은 그대로)")
+            return 0
+        return _make_all(st, files, state, book, today, send, add_row)
+
+
+def _make_all(st: dict, files: list[Path], state: Path, book: Path, today: dt.date, send, add_row) -> int:
+    """잠금을 쥔 채로만 부른다"""
+    box = state / "voice"
     box.mkdir(parents=True, exist_ok=True)
-    today = dt.datetime.now(KST).date()
     first = (today - dt.timedelta(days=DAYS - 1)).isoformat()
     for p in box.iterdir():
         if p.name[:10] < (today - dt.timedelta(days=KEEP_CACHE)).isoformat():
@@ -256,13 +276,14 @@ def make_voices(files: list[Path], state: Path, send, add_row) -> int:
                 if chars > CHARS_MAX:
                     row["final"] = True
                     raise VoiceError(f"글이 {chars}자로 상한 {CHARS_MAX}자를 넘음")
-                if sum(1 for r in mine if r.get("tried")) >= TRIES:
+                if sum(1 for r in mine if r.get("tried")) >= TRIES:   # 만드는 중에 끊기기만 했으면 아직 아무도 모른다. 이미 알렸으면 안 겹친다
+                    _alert(book, add_row, f"fail-{name}", f"🔴 광장 이야기 음성({about})을 {TRIES}번 만들려다 끝내지 못해 더 만들지 않아요. 글은 올라가 있어요.")
                     continue
                 rest = left(st)
                 if rest < FLOOR:
                     _alert(book, add_row, f"low-{today:%Y-%m-%d}", f"🔴 광장 이야기 음성: 남은 양 {rest:,} 이 {FLOOR:,} 아래라 만들지 않았어요. 글은 올라가 있어요.")
                     raise LowQuota(f"남은 양 {rest} < {FLOOR}")
-                row["tried"] = True   # 여기부터는 실패해도 양을 썼을 수 있다
+                add_row(book, {"at": row["at"], "voice": name, "tried": True})   # 여기부터는 끊겨도 양을 썼을 수 있다. 못 적으면 예외로 빠져 부르지 않는다
                 blob, marks, cost = make(st, texts)
                 row.update(chars=chars, cost=cost, left=rest)
                 part = box / f"{name}.part"

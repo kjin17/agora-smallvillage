@@ -5174,7 +5174,7 @@
   // 음성은 <audio>(iOS 무음 단추를 켜도 들림), 음악은 Web Audio: 이어 붙는 자리가 안 튀고, iOS 는 <audio> 의 volume 을 못 바꿔서 작게 줄이는 것도 여기서만 된다
   const SND_DIR = window.PLAZA_SOUND || "spectator/sound/";
   const MUSIC_GAIN = 0.5, MUSIC_UNDER = 0.1;   // 음악 크기, 이야기를 듣는 동안의 크기
-  const SD = { list: null, at: 0, voice: null, play: null, state: "idle", line: null, el: null, on: false, busy: false, ctx: null, gain: null, node: null, file: null, bad: { hear: 0, music: 0 } };
+  const SD = { list: null, at: 0, voice: null, play: null, state: "idle", line: null, el: null, on: false, busy: false, ctx: null, gain: null, node: null, bad: { hear: 0, music: 0 } };
   const soundHere = () => S.view === "plaza" || S.view === "replay";
   async function soundKey(texts) {
     try {
@@ -5192,6 +5192,7 @@
       } catch (e) { /* 없으면 단추도 없다 */ }
       if (j || !SD.list) SD.list = j || {};
       SD.at = Date.now();
+      if ((SD.on || SD.node) && !musicListed()) musicGone();
     }
     const cur = NR.cur, texts = cur ? cur.lines.map((ln) => ln.text) : [], v = cur && (SD.list.voices || {})[cur.about], key = v ? await soundKey(texts) : null;
     if (cur !== NR.cur) return;   // 그사이 다른 날로 바뀜: 그쪽이 다시 부른다
@@ -5219,12 +5220,20 @@
     if (SD.el) SD.el.pause();
     if (SD.state !== "idle") hearState("idle");
   }
+  /** 「재생 실패」를 5초 보인다. SD.bad = 지울 타이머(0 이면 실패 표시 없음) */
   function soundFail(which) {
-    SD.bad[which] = Date.now();
+    clearTimeout(SD.bad[which]);
+    SD.bad[which] = setTimeout(() => soundClear(which), 5000);
     soundPaint();
-    setTimeout(() => { SD.bad[which] = 0; soundPaint(); }, 5000);
+  }
+  /** 실패 표시를 지운다: 5초 뒤, 또는 그 단추를 다시 누를 때(안 지우면 소리가 나는데 「재생 실패」로 남는다) */
+  function soundClear(which) {
+    clearTimeout(SD.bad[which]);
+    SD.bad[which] = 0;
+    soundPaint();
   }
   function hearClick() {
+    soundClear("hear");
     if (SD.state === "playing" || SD.state === "loading") { SD.el.pause(); return; }
     if (!SD.el) {
       const a = SD.el = new Audio();
@@ -5244,7 +5253,16 @@
     const mine = SD.play, p = SD.el.play();
     if (p) p.catch((e) => { if (SD.play === mine && e.name !== "AbortError") { hearState("idle"); soundFail("hear"); } });
   }
+  const musicListed = () => { const m = SD.list && SD.list.music; return !!(m && m.file && Array.isArray(m.loop)); };
+  /** 서버에서 음악을 내렸다: 단추가 없어져 듣던 사람이 끌 수 없으니 여기서 끄고, 들고 있던 곡도 버린다(다시 올라오면 새로 받는다) */
+  function musicGone() {
+    const n = SD.node;
+    SD.on = false; SD.node = null;
+    musicSync();   // 소리를 줄이고 0.25초 뒤 장치를 세운다
+    if (n) setTimeout(() => { n.stop(); n.disconnect(); }, 300);
+  }
   function musicClick() {
+    soundClear("music");
     SD.on = !SD.on;
     if (SD.on && !SD.ctx) {
       SD.ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -5288,9 +5306,9 @@
   function soundPaint() {
     const hear = document.getElementById("pzHear"), mus = document.getElementById("pzMusic"), box = document.getElementById("pzSounds");
     if (!box) return;
-    const m = SD.list && SD.list.music, set = (b, icon, label) => { b.dataset.icon = icon; const e = b.querySelector(".pz-sl"); if (e.textContent !== label) e.textContent = label; };
+    const set = (b, icon, label) => { b.dataset.icon = icon; const e = b.querySelector(".pz-sl"); if (e.textContent !== label) e.textContent = label; };
     hear.hidden = !SD.voice && !SD.play;
-    mus.hidden = !(m && m.file && Array.isArray(m.loop) && (window.AudioContext || window.webkitAudioContext));
+    mus.hidden = !(musicListed() && (window.AudioContext || window.webkitAudioContext));
     const was = box.offsetWidth;
     box.hidden = hear.hidden && mus.hidden;
     if (box.offsetWidth !== was) NR.fit = null;   // 단추가 생기고 없어지면 띠 폭이 바뀐다: 띠 높이를 다시 잰다

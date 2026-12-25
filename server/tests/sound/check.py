@@ -4,6 +4,7 @@
 
 서버: 짝 해시가 지금 글과 같은 것만 받고·싣고·낸다, 크기·형식·길이·마디 시각·이름, 글이 바뀌면 앞 음성 삭제, 60일 정리, Range, noindex.
 잡: 가짜 합성 서버와 시험 DB 로 진짜 올리기 잡을 돌린다. 글이 먼저 올라가고, 음성이 무엇으로 실패해도 글·종료 코드는 그대로, 같은 글은 안 만듦,
+    만드는 중 끊김·둘이 동시에·기록을 못 씀에도 유료 호출은 글 하나에 두 번까지,
     남은 양·글자 상한, 올리기만 실패하면 다시 만들지 않음, 키가 출력·기록 어디에도 없음.
 화면: 누르기 전 소리 요청 0·소리 0, 재생·멈춤·이어서 듣기, 읽는 마디가 띠에, 다른 판·다른 날짜면 안 틀음, 음악은 듣는 동안 작게·탭 가리면 멈춤, 크기·자판·이름.
 real: 리포 밖의 진짜 m4a 를 진짜 크롬(AAC)으로. 파일은 인자로 받는다.
@@ -21,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 from ..harness import REPO, Server
@@ -172,6 +174,7 @@ class FakeApi:
     def __init__(self):
         me = self
         me.mode, me.left, me.made, me.asked, me.keys = "ok", 50000, 0, 0, set()
+        me.gate = threading.Event()   # mode "hold": 이것이 열릴 때까지 합성 답을 붙든다
 
         class H(http.server.BaseHTTPRequestHandler):
             def log_message(self, *a):
@@ -196,6 +199,8 @@ class FakeApi:
                 me.keys.add(self.headers.get("xi-api-key"))
                 q = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 me.text = t = q["text"]
+                if me.mode == "hold":
+                    me.gate.wait(30)
                 if me.mode == "401":
                     return self.out(401, {"detail": {"status": "invalid_api_key", "message": f"key {KEY} bad"}})
                 if me.mode == "drop":
@@ -204,7 +209,12 @@ class FakeApi:
                 n = len(t) - (3 if me.mode == "align" else 0)
                 self.out(200, {"audio_base64": base64.b64encode(fix.wav([(220, secs)], rate=44100, vol=100 if me.mode == "quiet" else 9000)).decode(),
                                "alignment": {"characters": list(t[:n]), "character_start_times_seconds": [i * secs / len(t) for i in range(n)], "character_end_times_seconds": [(i + 1) * secs / len(t) for i in range(n)]}}, cost=99)
-        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        class Srv(http.server.ThreadingHTTPServer):
+            daemon_threads = True
+
+            def handle_error(self, *a):   # 답을 받기 전에 죽인 잡의 끊긴 연결
+                pass
+        self.srv = Srv(("127.0.0.1", 0), H)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
 
@@ -232,14 +242,17 @@ def job_checks(C, work: Path) -> None:
     def write(about, texts):
         (out / f"{about}.json").write_text(json.dumps(K.narr_file(about, texts, written=now.isoformat()), ensure_ascii=False), encoding="utf-8")
 
+    def start(state, *more, patch=""):
+        code = f"import sys; sys.path.insert(0, 'ops'); import plaza_voice as V, plaza_narration_push as J\nV.send_telegram = lambda t: open({str(d / 'alerts')!r}, 'a').write(t + '\\n')\n{patch}\nsys.exit(J.main(sys.argv[1:]))"
+        return subprocess.Popen(["/usr/bin/python3" if Path("/usr/bin/python3").exists() else sys.executable, "-B", "-c", code, "--local", str(S.db), "--outbox", str(out), "--state", str(d / state), *more], cwd=REPO,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=dict(os.environ, PLAZA_OPS_CONFIG=str(d / "ops.json"), PYTHONPATH=str(REPO)))
+
     def job(state, *more, mode="ok", left=50000, patch=""):
         """진짜 잡을 돌린다. 알림만 파일로 받는다. (종료 코드, 합성 횟수, 알림들)"""
         api.mode, api.left, n = mode, left, api.made
         (d / "alerts").write_text("")
-        code = f"import sys; sys.path.insert(0, 'ops'); import plaza_voice as V, plaza_narration_push as J\nV.send_telegram = lambda t: open({str(d / 'alerts')!r}, 'a').write(t + '\\n')\n{patch}\nsys.exit(J.main(sys.argv[1:]))"
-        p = subprocess.run(["/usr/bin/python3" if Path("/usr/bin/python3").exists() else sys.executable, "-B", "-c", code, "--local", str(S.db), "--outbox", str(out), "--state", str(d / state), *more], cwd=REPO,
-                           capture_output=True, text=True, env=dict(os.environ, PLAZA_OPS_CONFIG=str(d / "ops.json"), PYTHONPATH=str(REPO)))
-        said.append(p.stdout + p.stderr)
+        p = start(state, *more, patch=patch)
+        said.append(p.communicate(timeout=120)[0])
         return p.returncode, api.made - n, (d / "alerts").read_text().splitlines()
     sounds = lambda: admin(S.db, S.clock, "sounds")[1].get("voices", {})   # noqa: E731
     narr = lambda: [x["about"] for x in admin(S.db, S.clock, "narrations")[1]["dates"]]   # noqa: E731
@@ -282,12 +295,65 @@ def job_checks(C, work: Path) -> None:
     cut = "import subprocess\nR = J.run_admin\ndef bad(body, dry, db, what='narration'):\n    if what == 'voice': raise J.Unreached('접속 실패')\n    return R(body, dry, db, what)\nJ.run_admin = bad"
     r = [job("up", "--voice", patch=cut), job("up", "--voice")]
     C.check(G, "만들고 올리기만 실패하면 다음 회차엔 만들지 않고 둔 것을 올린다", [x[:2] for x in r] == [(0, 1), (0, 0)] and day in sounds(), r)
+    # 올린 뒤 음성만 내리면 다음 회차에 되살아나지 않는다
+    clear()
+    r = job("up", "--voice")
+    C.check(G, "이미 올린 글은 건너뛴다: 음성만 내려도 다음 회차에 되살아나지 않는다", r == (0, 0, []) and day not in sounds(), (r, list(sounds())))
+
+    # 유료 호출이 겹쳐 나가지 않는다
+    def reach(p, n):
+        """합성 요청이 n 번째에 닿거나 잡이 끝날 때까지"""
+        t = time.time()
+        while api.made < n and p.poll() is None and time.time() - t < 40:
+            time.sleep(0.02)
+
+    def killed(state, patch=""):
+        """합성 답을 기다리는 잡을 네 번 강제로 죽인다. 유료 호출 수"""
+        clear(); api.mode, n = "hold", api.made; api.gate.clear()
+        for _ in range(4):
+            p, at = start(state, "--voice", patch=patch), api.made
+            reach(p, at + 1); p.kill(); p.communicate()
+        api.gate.set()
+        return api.made - n
+
+    def twice(state, patch=""):
+        """하나가 합성 답을 기다리는 동안 하나 더. (유료 호출 수, 두 종료 코드, 뒤에 온 잡의 출력)"""
+        clear(); api.mode, n = "hold", api.made; api.gate.clear()
+        a = start(state, "--voice", patch=patch); reach(a, n + 1)
+        b = start(state, "--voice", patch=patch); reach(b, n + 2)
+        api.gate.set()
+        out_b, out_a = b.communicate(timeout=120)[0], a.communicate(timeout=120)[0]
+        said.extend((out_a, out_b))
+        return api.made - n, (a.returncode, b.returncode), out_b
+    n = killed("kill")
+    r = [job("kill", "--voice"), job("kill", "--voice")]
+    C.check(G, "만드는 중 강제 종료를 네 번 되풀이해도 유료 호출은 두 번, 그 뒤엔 안 부르고 한 번 알린다", n == 2 and [x[:2] for x in r] == [(0, 0), (0, 0)] and (d / "kill" / "plaza_narration" / "voice.jsonl").read_text().count('"alert": "fail-') == 1, (n, r))
+    x = twice("two")
+    C.check(G, "같은 잡이 동시에 둘이면 유료 호출 한 번, 뒤에 온 쪽은 음성만 건너뛰고 둘 다 종료 코드 0", x[:2] == (1, (0, 0)) and "건너뜀" in x[2] and day in sounds(), x)
+    r = job("two", "--voice")
+    C.check(G, "앞 잡이 끝나면 잠금이 풀려 있고 같은 글은 안 만든다", r == (0, 0, []) and "건너뜀" not in said[-1], (r, said[-1][-160:]))
+    clear(); admin(S.db, S.clock, "narration-remove", day)
+    vb = d / "full" / "plaza_narration" / "voice.jsonl"
+    vb.parent.mkdir(parents=True); vb.write_text(""); vb.chmod(0o400)
+    r = [job("full", "--voice", mode=m) for m in ("ok", "401", "ok")]
+    vb.chmod(0o600)
+    r2 = job("full", "--voice")
+    C.check(G, "기록 파일에 못 쓰면 부르지 않는다(글은 올라가고 종료 코드 0). 쓸 수 있게 되면 만든다", [x[:2] for x in r] == [(0, 0)] * 3 and narr() == [old, day] and r2[:2] == (0, 1) and day in sounds(), (r, r2))
+    GJ = "소리 (자 검사)"
+    n = killed("m_kill", "A = J.add_row\nJ.add_row = lambda b, r: None if r.get('tried') else A(b, r)")
+    C.check(GJ, "부르기 전에 안 적는 사본 → 죽일 때마다 유료 호출이 나간다", n == 4, n)
+    x = twice("m_two", "V.fcntl.flock = lambda *a: None")
+    C.check(GJ, "잠금이 없는 사본 → 유료 호출 두 번", x[0] == 2, x)
     clear()
     r = job("boom", "--voice", patch="def boom(*a): raise MemoryError('x')\nV.make_voices = boom")
     C.check(G, "음성 단계가 통째로 죽어도 종료 코드 0", r[0] == 0, r)
+    (d / "key").rename(d / "key.off")
+    r = [job("nokey", "--voice"), job("nokey", "--voice")]
+    (d / "key.off").rename(d / "key")
+    cfg = json.loads((d / "ops.json").read_text()); del cfg["voice_id"]; (d / "ops.json").write_text(json.dumps(cfg))
+    r += [job("noid", "--voice"), job("noid", "--voice")]
+    C.check(G, "켜 둔 채 키 파일이나 voice_id 가 빠지면 하루 한 번 알린다. 글은 그대로, 종료 코드 0", [x[:2] for x in r] == [(0, 0)] * 4 and [len(x[2]) for x in r] == [1, 0, 1, 0] and "키 파일" in r[0][2][0] and "voice_id" in r[2][2][0], r)
     (d / "key").unlink()
-    r = job("nokey", "--voice")
-    C.check(G, "키 파일이 없어져도 글은 그대로, 종료 코드 0", r[:2] == (0, 0), r)
     everything = "".join(said) + "".join(p.read_text(encoding="utf-8", errors="replace") for p in d.rglob("*") if p.is_file() and p.suffix in (".jsonl", ".json", "")) + str(list(S.dir.rglob("*")))
     C.check(G, "키는 머리글로만 갔고 출력·기록·만든 파일에 0번, 이 기기 경로도 출력에 0번", api.keys == {KEY} and KEY not in everything and not any(KEY.encode() in p.read_bytes() for p in d.rglob("*") if p.is_file()) and str(Path.home()) not in "".join(said), api.keys == {KEY})
     sys.path.insert(0, str(REPO / "ops"))
@@ -332,6 +398,7 @@ def sound_site(work: Path, name: str, js_sub=(), narr=None, voices=None, music=T
 
 class View:
     def __init__(self, browser, site, q="/?mode=now&motion=1", vw=1440, vh=900, **kw):
+        self.site = site
         self.url, self.srv = serve(site)
         self.reqs = []
         self.P = K.Page(browser, self.url + q, K.NOW_WALL, vw=vw, vh=vh, phone=vw <= 700, reqs=self.reqs, **kw)
@@ -417,6 +484,81 @@ DUCK = {"음악": (0.5, "running", "idle"), "듣는 중": (0.1, "running", "play
 
 def duck_bad(got: dict) -> dict:
     return {k: (got[k], w) for k, w in DUCK.items() if abs(got[k][0] - w[0]) > 0.03 or got[k][1:] != w[1:]}
+
+
+def retry_run(v: View, errs: list) -> dict:
+    """둘 다 실패 → 3초 뒤 다시 눌러 또 실패 → 3초 뒤(첫 실패의 5초는 지났고 둘째는 아직) → 파일이 돌아온 뒤 다시 누름"""
+    g, cut, out = v.pg, [1], {}
+    g.route("**/spectator/sound/*.wav", lambda r: r.abort() if cut else r.continue_())
+
+    def put(k):
+        u, s = v.ui(), v.s()
+        out[k] = (u["hear"]["label"], u["music"]["label"], u["live"], s["state"], s["music"])
+
+    def press():
+        g.click("#pzHear"); g.click("#pzMusic")
+    failed = "[...document.querySelectorAll('#pzHear .pz-sl, #pzMusic .pz-sl')].every((e) => e.textContent === '재생 실패')"
+    press(); until(g, failed); put("첫 실패")
+    v.P.run(3000); press(); until(g, "Plaza.stats().sound.state === 'idle' && !Plaza.stats().sound.music"); g.wait_for_timeout(150)
+    v.P.run(3000); put("두 번째 실패")
+    cut.clear(); press(); v.wait("s.state === 'playing' && s.gain > 0.05"); put("다시 누름")
+    errs += v.close()
+    return out
+
+
+def retry_bad(got: dict) -> dict:
+    fail = ("재생 실패", "재생 실패", "이야기 음성을 못 틀었어요", "idle", False)
+    want = {"첫 실패": fail, "두 번째 실패": fail, "다시 누름": ("이야기 멈춤", "음악 끄기", "", "playing", True)}
+    return {k: got[k] for k, w in want.items() if got[k] != w}
+
+
+def gone_run(v: View, errs: list) -> dict:
+    """음악을 켠 채: 목록을 한 번 못 읽음 → 서버에서 내림 → 다시 올림 → 켬. 값 = (단추 보임, 켜짐, 장치, 크기).
+    화면 시계를 빨리 돌리면 장치가 소리를 다 줄이기 전에 멎어 크기 값이 중간에 남는다. 멎은 장치는 소리를 못 내니 크기를 0 으로 적는다(제 속도로 줄어드는 것은 「끔」이 본다)"""
+    g, out = v.pg, {}
+    ix = v.site / "spectator" / "sound" / "index.json"
+    idx = json.loads(ix.read_text(encoding="utf-8"))
+
+    def put(k):
+        g.wait_for_timeout(700)
+        s = v.s()
+        out[k] = (v.ui()["music"]["on"], s["music"], s["ctx"], 0.0 if s["ctx"] == "suspended" else round(s["gain"], 1))
+    g.click("#pzMusic"); v.wait("s.gain > 0.3"); put("켬")
+    off = [1]
+    g.route("**/spectator/sound/index.json", lambda r: r.abort() if off else r.continue_())
+    v.P.run(6 * 60000); put("목록 못 읽음"); off.clear()
+    ix.write_text(json.dumps({**idx, "music": None}), encoding="utf-8")
+    v.P.run(6 * 60000); put("내림")
+    ix.write_text(json.dumps(idx), encoding="utf-8")
+    v.P.run(6 * 60000); put("다시 올림")
+    if v.ui()["music"]["on"] and not v.s()["music"]:
+        g.click("#pzMusic"); v.wait("s.gain > 0.3"); put("다시 켬")
+    out["받은 횟수"] = v.files().count("music-0123456789abcdef.wav")
+    errs += v.close()
+    return out
+
+
+def gone_bad(got: dict) -> dict:
+    want = {"켬": (True, True, "running", 0.5), "목록 못 읽음": (True, True, "running", 0.5), "내림": (False, False, "suspended", 0.0), "다시 올림": (True, False, "suspended", 0.0), "다시 켬": (True, True, "running", 0.5), "받은 횟수": 2}
+    return {k: got.get(k) for k, w in want.items() if got.get(k) != w}
+
+
+def swap_run(v: View, errs: list) -> tuple:
+    """이야기를 듣는 중 같은 날 이야기와 음성이 새 판으로 바뀐다. 저절로 끝난 것과 헷갈리지 않게 음성은 되풀이로 튼다. (상태, 글자, 새 음성인가)"""
+    g = v.pg
+    g.evaluate("() => { window.Audio = class extends window.Audio { constructor(...a) { super(...a); this.loop = true; } }; }")
+    g.click("#pzHear"); v.wait("s.state === 'playing'")
+    nf, ix = v.site / "spectator" / "narration" / f"{NOW_DAY}.json", v.site / "spectator" / "sound" / "index.json"
+    d, idx = json.loads(nf.read_text(encoding="utf-8")), json.loads(ix.read_text(encoding="utf-8"))
+    d["lines"][-1]["text"] = "아침판의 새 마지막 마디예요"
+    key = text_key([x["text"] for x in d["lines"]])
+    idx["voices"][NOW_DAY].update(key=key, file=f"{NOW_DAY}-{key}.wav")
+    nf.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8"); ix.write_text(json.dumps(idx), encoding="utf-8")
+    v.P.run(12 * 60000); g.wait_for_timeout(400)
+    s = v.s()
+    out = (s["state"], v.ui()["hear"]["label"], s["voice"] == f"{NOW_DAY}-{key}.wav")
+    errs += v.close()
+    return out
 
 
 def pair_state(browser, site, q="/?mode=now&motion=1") -> tuple:
@@ -507,6 +649,15 @@ def screen_checks(C, browser, work: Path, cap: Path | None) -> None:
     x = v.ui()
     C.check(G, "파일을 못 읽으면 못 틀었다고 알리고(읽기 도구에도) 단추가 처음으로", seen[0][:2] == ("이야기 음성을 못 틀었어요", "재생 실패") and seen[1][0] == "배경 음악을 못 틀었어요" and seen[1][2:4] == ("재생 실패", False) and x["hear"]["label"] == "이야기 듣기" and x["music"]["label"] == "음악 켜기" and x["live"] == "", seen)
     errs += v.close()
+    # 실패 표시: 다시 누르면 지워지고, 앞 실패의 타이머가 뒤 실패를 일찍 지우지 않는다
+    got = retry_run(View(browser, site), errs)
+    C.check(G, "못 튼 뒤 5초 안에 다시 눌러 소리가 나면 단추·읽기 도구 글도 바로 맞다", not retry_bad(got), retry_bad(got) or got)
+    # 듣는 중 서버에서 음악을 내림
+    got = gone_run(View(browser, sound_site(work, "snd_gone")), errs)
+    C.check(G, "듣는 중 음악을 내리면 켜짐·소리가 꺼지고 단추도 없어진다. 목록을 한 번 못 읽은 것으로는 안 꺼지고, 다시 올리면 새로 받아 튼다", not gone_bad(got), gone_bad(got) or got)
+    # 듣는 중 같은 날 글이 다른 판으로
+    got = swap_run(View(browser, sound_site(work, "snd_swap")), errs)
+    C.check(G, "듣는 중 같은 날 이야기가 다른 판으로 바뀌면 앞 판 음성을 멈추고 단추는 새 음성으로", got == ("idle", "이야기 듣기", True), got)
     # 연출 끔
     v = View(browser, site, "/?mode=now&motion=0", motion=False)
     v.pg.click("#pzHear"); v.wait("s.state === 'playing'"); w = listen(v, 12)
@@ -580,6 +731,14 @@ def screen_checks(C, browser, work: Path, cap: Path | None) -> None:
     C.check(GM, "듣는 동안 음악을 안 줄이는 사본 → 「듣는 중」만 틀림", list(x) == ["듣는 중"], x)
     x = duck_bad(mut("m_hide", [("SD.on && !document.hidden && soundHere()", "SD.on && soundHere()")], duck_run))
     C.check(GM, "탭을 가려도 음악이 나는 사본 → 「탭 가림」만 틀림", list(x) == ["탭 가림"], x)
+    x = retry_bad(retry_run(View(browser, sound_site(work, "m_bad", js_sub=[('    soundClear("hear");\n', ""), ('    soundClear("music");\n', "")])), []))
+    C.check(GM, "다시 눌러도 실패 표시를 안 지우는 사본 → 「다시 누름」이 틀림", "다시 누름" in x, x)
+    x = retry_bad(retry_run(View(browser, sound_site(work, "m_timer", js_sub=[("    clearTimeout(SD.bad[which]);\n    SD.bad[which] = 0;", "    SD.bad[which] = 0;")])), []))
+    C.check(GM, "앞 실패의 타이머를 안 지우는 사본 → 「두 번째 실패」만 틀림", list(x) == ["두 번째 실패"], x)
+    x = gone_bad(gone_run(View(browser, sound_site(work, "m_gone", js_sub=[("      if ((SD.on || SD.node) && !musicListed()) musicGone();\n", "")])), []))
+    C.check(GM, "음악을 내려도 안 끄는 사본 → 「내림」이 틀림", "내림" in x, x)
+    x = swap_run(View(browser, sound_site(work, "m_swap", js_sub=[("SD.voice.about === SD.play.about && SD.voice.key === SD.play.key", "SD.voice.about === SD.play.about")])), [])
+    C.check(GM, "날짜만 보고 판을 안 보는 사본 → 앞 판 음성이 계속 난다", x[0] == "playing", x)
 
 
 # ───────────────────────── 진짜 파일로 ─────────────────────────
@@ -589,8 +748,15 @@ def real_checks(C, work: Path, story: Path, voice: Path, music: Path, cap: Path 
     G = "소리 (진짜 파일)"
     S = Server().start()
     try:
-        d = json.loads(story.read_text(encoding="utf-8"))
-        put = [admin(S.db, S.clock, "narration", "--file", str(story)), admin(S.db, S.clock, "voice", "--file", str(voice)), admin(S.db, S.clock, "music", "--file", str(music))]
+        # 화면은 오늘·어제 이야기만 건다. 받아 둔 파일이 며칠 지났어도 돌게 날짜를 어제로 옮긴 사본으로 본다(글·소리는 그대로라 해시도 같다)
+        now, was = dt.datetime.now(KST), json.loads(story.read_text(encoding="utf-8"))["about"]
+        day = (now - dt.timedelta(days=1)).strftime("%Y-%m-%d")
+        top, blob = voice.read_bytes().split(b"\n", 1)
+        sf, vf = work / "real_story.json", work / "real_voice.bin"
+        d = {**json.loads(story.read_text(encoding="utf-8").replace(was, day)), "written_at": now.isoformat(timespec="seconds")}
+        sf.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        vf.write_bytes(top.replace(was.encode(), day.encode()) + b"\n" + blob)
+        put = [admin(S.db, S.clock, "narration", "--file", str(sf)), admin(S.db, S.clock, "voice", "--file", str(vf)), admin(S.db, S.clock, "music", "--file", str(music))]
         C.check(G, "서버가 진짜 음성·음악을 받는다", all(r[0] == 0 for r in put), put)
         k = put[1][1]
         with sync_playwright() as p:
