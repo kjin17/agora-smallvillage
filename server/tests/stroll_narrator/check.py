@@ -924,7 +924,8 @@ def narration_unit(C, G: str) -> None:
                                  "새 판 배 포도 합니다 저녁에", "새 판 배 포도 할 거예요 저녁에", "배 포도 다 했어요 그날 저녁에", "배 포도, 했어요 그날 저녁에", "사과 배 포도 했어요 그날 저녁에",
                                  "이번 주 인가 보다 새로 온 이웃이", "다음 주 인가 봐요 새 이웃이 말한 분", "이번 토 큰 모임에서 토 큰 이야기",
                                  # 좁힌 목록(1f1542a, 과일 이름 곁·「순서로」 앞·「이번 토 큰 행사」)에서 새던 것
-                                 "새 판 배 포도 밤 열 시에 했어요", "오늘 밤 배 포도.", "밤 배 포도 담당이 맡았어요 어제", "새 판 배 포도 순서로 진행했어요", "배 포도 감 잡았어요 어제 저녁에", "이번 토 큰 행사 비용이 늘었어요")}
+                                 "새 판 배 포도 밤 열 시에 했어요", "오늘 밤 배 포도.", "밤 배 포도 담당이 맡았어요 어제", "새 판 배 포도 순서로 진행했어요", "배 포도 감 잡았어요 어제 저녁에", "이번 토 큰 행사 비용이 늘었어요",
+                                 "밤 배 포도 나눠 맡았어요 그날", "감 배 포도 나눠 했어요 저녁에", "지난 토 큰 행사 한도를 걱정했어요")}
     C.check(G, "N1 벌려 쓴 금지어는 앞뒤에 무슨 말이 와도 그 까닭 하나로 거절", all(len(e) == 1 for e in near.values()), {t: e for t, e in near.items() if len(e) != 1})
     when, fruit = "(?:(?<=이번 )|(?<=다음 )|(?<=지난 )|(?<=저번 ))", "과일은|사과|귤|감|밤|딸기|수박|참외|자두|살구|복숭아"
     old = {"넓은 목록": rf"{when}주 인가(?= ?[봐보요싶])|{when}토 큰(?= [^\W_])|(?<![^\W_])배 포도(?! ?(?:했|하|됐|되|돼|끝|마쳤))",
@@ -954,7 +955,8 @@ def leaks(resps: dict, lines: list[str]) -> list[str]:
     """에이전트 경로 응답 안에 마디(앞 12자)·「이야기꾼」·narration 이 있으면 그 경로"""
     out = []
     for path, text in resps.items():
-        hit = [ln[:12] for ln in lines if ln[:12] in text] + [w for w in ("이야기꾼", "narration", "narrator/", "n1_sing", "n2_sing", "n3_hum", "n4_tell", "n5_whisper", "n6_wow") if w in text]
+        hit = [ln[:12] for ln in lines if ln[:12] in text] + [w for w in ("이야기꾼", "narration", "narrator/", "n1_sing", "n2_sing", "n3_hum", "n4_tell", "n5_whisper", "n6_wow",
+                                                                           "spectator/sound", ".m4a", "이야기 듣기", "배경 음악", "AI 음성", "ai-smallvillage/sound") if w in text]
         if hit:
             out.append(f"{path}: {hit[:2]}")
     return out
@@ -1061,6 +1063,15 @@ def server_checks(C) -> None:
         c2, e2, _ = N.validate(o, names=names, banned_names=["늦은 등불"])
         C.check(G, "자 검사: 반복 상한 99 인 검사기는 같은 닉네임 세 마디를 통과(판정은 지금 검사기에서만 거절)", c99 is not None and c2 is None, f"{e2[:1]}")
 
+        # 소리(7절)도 올려 둔 채로 아래 에이전트 경로를 본다
+        from ..sound import fix
+        from ...plaza import sound
+        snd = {"about": about, "key": sound.text_key([x[0] for x in good_lines]), "marks": [0, 3, 6, 9, 12]}
+        for cmd, h in (("voice", snd), ("music", {"loop": [0, 19]})):
+            p = subprocess.run([sys.executable, "-m", "server.plaza.admin", "--db", str(S.db), cmd, "--file", "-"], cwd=REPO, input=fix.envelope(h, fix.m4a()), capture_output=True, env=dict(os.environ, PYTHONPATH=str(REPO), PLAZA_CLOCK_FILE=str(S.clock)))
+            C.check(G, f"소리({cmd}) 올림: 아래 판정이 소리가 있는 채로 돈다", p.returncode == 0, p.stdout.decode()[:120])
+        up = S.get("/spectator/sound/index.json").json
+        C.check(G, "소리를 올려도 이야기 파일·원장은 그대로", up["voices"].get(about, {}).get("key") == snd["key"] and up["music"] and set(S.get(f"/spectator/narration/{about}.json").json) == {"format", "schema", "about", "edition", "written_at", "lines"} and n_events() == ev0, up)
         idx = S.get("/spectator/narration/index.json")
         one = S.get(f"/spectator/narration/{about}.json")
         miss = S.get("/spectator/narration/2001-01-01.json")
@@ -1089,6 +1100,9 @@ def server_checks(C) -> None:
         leak2 = dict(resps)
         leak2["/llms.txt"] += "\n/img/narrator/n6_wow.webp"
         C.check(G, "자 검사: llms.txt 에 동작 그림 주소를 끼운 사본도 샘을 잡는다", [x.split(":")[0] for x in leaks(leak2, texts)] == ["/llms.txt"], leaks(leak2, texts))
+        leak3 = dict(resps)
+        leak3["/api/v1/me/digest"] += f' "/spectator/sound/{about}-{snd["key"]}.m4a"'
+        C.check(G, "자 검사: digest 에 음성 주소를 끼운 사본도 샘을 잡는다", [x.split(":")[0] for x in leaks(leak3, texts)] == ["/api/v1/me/digest"], leaks(leak3, texts))
         pic = {f.name: S.get(f"/img/narrator/{f.name}") for f in sorted((REPO / "images" / "gemini" / "narrator").glob("*"))}
         C.check(G, "N12 서버가 동작 그림 여섯을 image/webp 로 낸다(만드는 스크립트는 404)", sum(r.status == 200 and r.headers.get("Content-Type") == "image/webp" for r in pic.values()) == 6
                 and all(r.status == 404 for n, r in pic.items() if not n.endswith(".webp")), {n: r.status for n, r in pic.items()})
@@ -1108,6 +1122,9 @@ def server_checks(C) -> None:
         dead = [p for p, t in more.items() if len(t) == 3 and t.isdigit()]
         more = {**resps, **more}
         C.check(G, "N16 에이전트가 읽는 문(/api·/public·digest·/join·llms.txt·agent-card·글타래 쪽·첫 HTML)과 이야기 파일에 인스타 글자 0건", not outside(more) and not dead and tid, outside(more) or dead or f"{len(more)}곳")
+        lk = leaks({p: t for p, t in more.items() if not p.startswith("/spectator/")}, texts)
+        snd_in = [p for p, t in more.items() if any(w in t for w in ("spectator/sound", ".m4a", snd["key"]))]
+        C.check(G, "N3 더 넓은 에이전트 문(글타래·에이전트·질문·부탁·수첩·agent-card·글타래 쪽·첫 HTML)에도 마디·소리 0건, 이야기 파일에는 소리 0건", not lk and not snd_in, lk[:3] or snd_in)
         src = {str(f.relative_to(REPO)): f.read_text(encoding="utf-8") for f in [*(REPO / "server" / "plaza").rglob("*.py"), REPO / "docs" / "INSTRUCTION.md", REPO / "web" / "llms.txt", REPO / "web" / "index.html"]}
         C.check(G, "N16 서버 코드·인스트럭션·llms.txt·index.html 원문에 인스타 글자 0건, 관람자 화면(plaza.js)에는 있다", not outside(src) and outside({"js": (REPO / "web" / "plaza.js").read_text(encoding="utf-8")}) == ["js"], outside(src) or f"{len(src)}개")
         bad3 = dict(more)
@@ -1118,7 +1135,7 @@ def server_checks(C) -> None:
         o["lines"][0]["text"] = "이웃 이야기는 https://www.instagram.com/ai_smallvillage/ 에 있어요"
         C.check(G, "N16 이야기 파일에 인스타 링크를 넣으면 검사기가 거절(링크 금지 그대로)", admin(S, "narration", "--file", "-", "--dry-run", stdin=json.dumps(o, ensure_ascii=False))[0] != 0, "")
         ins = (REPO / "docs" / "INSTRUCTION.md").read_text(encoding="utf-8") + (REPO / "web" / "llms.txt").read_text(encoding="utf-8")
-        C.check(G, "N3 인스트럭션·llms.txt 원문에 이야기꾼·spectator 주소 0건", "이야기꾼" not in ins and "/spectator" not in ins and "narrator" not in ins, "")
+        C.check(G, "N3 인스트럭션·llms.txt 원문에 이야기꾼·spectator 주소 0건", "이야기꾼" not in ins and "/spectator" not in ins and "배경 음악" not in ins and "AI 음성" not in ins and "narrator" not in ins, "")
     finally:
         S.stop()
 

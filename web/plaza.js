@@ -256,6 +256,8 @@
 
   // 광장 밖 계정(12-25 운영자 결정): 관람자 화면에만 있다. 에이전트가 읽는 경로(/api·/public·digest·/join·llms.txt·인스트럭션)와 게시판에는 적지 않는다(시험 N16)
   const OUT_LINK = "https://www.instagram.com/ai_smallvillage/";
+  // 소리 단추 그림(글자 그림은 기기마다 색 있는 이모지로 바뀌어 직접 그린다): 재생·멈춤·음표 가운데 data-icon 하나만 보인다
+  const SND_ICON = '<svg class="pz-sicon" viewBox="0 0 12 12" aria-hidden="true"><path class="pz-ip" d="M2 .8v10.4L11 6z"/><path class="pz-is" d="M1.8 1h3v10h-3zM7.2 1h3v10h-3z"/><path class="pz-in" d="M4.2 1.4 11 0v8.2a2 1.7 0 1 1-1.3-1.6V3.2L5.5 4v5.8a2 1.7 0 1 1-1.3-1.6z"/></svg>';
 
   // ── page skeleton (built once) ──
   function build() {
@@ -300,8 +302,12 @@
               <div class="pz-scenepop" id="pzScenePop" hidden></div>
             </div>
             <div class="pz-nrow"><div class="pz-narrstrip" id="pzNarrStrip" role="note" aria-label="이야기꾼: 관람자에게만 보이는 해설" hidden><img src="${img(`chars/out/${NARR_CHAR}.png`)}" alt="">
-              <div><b>📜 이야기꾼</b><i class="pz-nday"></i><small>관람자에게만 보이는 해설 · 이웃이 한 말이 아니에요</small><span class="pz-nst"></span></div></div>
+              <div><b>📜 이야기꾼</b><i class="pz-nday"></i><small>${NARR_NOTE}</small><span class="pz-nst"></span></div></div>
+              <div class="pz-nside"><div class="pz-sounds" id="pzSounds" role="group" aria-label="소리 (누를 때만 나요)" hidden>
+                <button type="button" class="pz-snd" id="pzHear" hidden>${SND_ICON}<span class="pz-sl">이야기 듣기</span><small>AI 음성</small></button>
+                <button type="button" class="pz-snd" id="pzMusic" aria-pressed="false" hidden>${SND_ICON}<span class="pz-sl">배경 음악</span></button></div>
               <a class="pz-outlink" id="pzOutLink" href="${OUT_LINK}" target="_blank" rel="noopener" aria-label="인스타그램 ai_smallvillage (새 탭)">인스타그램 <b>@ai_smallvillage</b> ↗</a></div>
+              <span class="pz-sr" id="pzSoundLive" aria-live="polite"></span></div>
             <div class="pz-elsewhere" id="pzElsewhere" hidden></div>
             <div class="pz-rbar" id="pzRbarPlaza"></div>
           </div>
@@ -337,6 +343,9 @@
       if (!b) return;
       setView(b.dataset.view);
     });
+    document.getElementById("pzHear").onclick = hearClick;
+    document.getElementById("pzMusic").onclick = musicClick;
+    document.addEventListener("visibilitychange", musicSync);
     const mo = document.getElementById("pzMotion");
     mo.checked = S.motion;
     mo.onchange = () => { S.motion = mo.checked; restage(); };
@@ -418,6 +427,7 @@
     document.querySelectorAll("#plaza .pz-view").forEach((el) => {
       el.hidden = !(el.dataset.v === v || (el.dataset.v === "plaza" && v === "replay"));
     });
+    soundView();
     drawRbar();
     layoutStage();
     restage();
@@ -4755,6 +4765,7 @@
   // 멈춘 자리에 말풍선이 들어가면(머리 위 → 오른쪽 옆 → 왼쪽 옆) 거기서 10초 말하고, 다음 칸까지는 띠에 마디를 남긴 채 또 걷는다. 안 들어가면 그 마디는 무대 아래 띠(#pzNarrStrip)로 보이고, 잠깐 섰다 또 걷는다.
   // 리플레이는 그날 이야기의 at 이 지난 마디만. 연출 끄면 고정 자리에 첫 마디. 폰은 무대 안 말풍선 없이 걷고 띠로만 말한다
   const NARR_DIR = window.PLAZA_NARR || "spectator/narration/";
+  const NARR_NOTE = "관람자에게만 보이는 해설 · 이웃이 한 말이 아니에요";
   const NARR_CHAR = "musician", NARR_SLOT_MS = 20000, NARR_SPEED = 50, NARR_NEAR = 3, NARR_STALE_DAYS = 2;
   const NARR_TALK_MS = 10000, NARR_REST_MS = 2500, NARR_STEP = 120, NARR_BODY_GAP = 12, NARR_PASS_MS = 700, NARR_SIDES = ["top", "right", "left", "right-low", "left-low"];   // 말풍선을 띄워 두는 시간, 띠로 말할 때 쉬는 시간, 한 번에 걷는 거리(되도록 이만큼 넘게), 이웃과 두는 틈(세계 px, 서성이기 몫), 걷는 이웃이 지나갈 때를 어림한 앞뒤 여유, 말풍선 자리 순서
   // 제 자리(발끝, 세계 좌표): 길·빈 땅 쪽. 이웃 자리(SLOTS)·산책 장소 자리에서 70 이상(시험 N6). 12-24 폭 여섯에서 재어 늘림: 붐벼도 양옆에 늘 다닐 길이 남는다. 같은 날 게시판 자리가 넓어져 왼쪽 네 곳을 두 곳으로 바꿈
@@ -4835,6 +4846,7 @@
     const cur = has ? await narrFile(want) : null;
     if (cur && !NR.picsReady) { await Promise.race([narrPreload(), new Promise((ok) => setTimeout(ok, 2500))]); NR.picsReady = true; }   // 처음엔 그림을 읽고 나서 나타난다
     NR.cur = cur;
+    soundLoad();
     drawNarr(!S.motion);   // 연출 켬이면 걷던 자리에서 이어 간다(1분마다 새로 읽어도 순간 이동하지 않게). 모드·날짜·동네가 바뀐 것은 drawNarr 가 안다
   }
   // 섞은 순서: 돌아가기(cycle) 하나마다 씨앗으로 섞고, 앞 돌아가기 끝과 같은 것이 맨 앞에 오면 둘째와 바꾼다(바로 앞 마디 되풀이 없음)
@@ -5005,9 +5017,11 @@
     const elig = L.length ? narrEligible(t) : [];
     const d = zoom.state().d, about = NR.cur ? NR.cur.about : null;
     if (!elig.length || !S.P) {
-      el.hidden = true; if (strip) strip.hidden = true;
+      const hear = S.P ? hearing() : null;   // 리플레이에서 첫 마디 시각 전이어도 듣는 중이면 띠로 읽는 마디를 보인다
+      el.hidden = true; if (strip) strip.hidden = !hear;
+      if (hear && strip) narrStrip(strip, hear.text, `${narrDay(about)} 이야기`, narrPicAt(Math.floor(now / NARR_SLOT_MS)), hear);
       NR.st = null;
-      S.narr = { shown: false, about, eligible: elig.length };
+      S.narr = { shown: false, about, eligible: elig.length, hearing: hear ? hear.i : null, text: hear ? hear.text : null };
       return;
     }
     el.hidden = false;
@@ -5115,8 +5129,20 @@
     strip.style.minHeight = `${Math.ceil(h)}px`;
     NR.fit = { cur: NR.cur, w };
   }
+  /** 어느 날 이야기인지: 자정이 지난 「지금」은 어제 이야기를 읽는다(마디의 「오늘」이 어제라는 뜻) */
+  const narrDay = (about) => (S.mode === "replay" ? `${+about.slice(5, 7)}월 ${+about.slice(8)}일` : about === kstDate(Date.now()) ? "오늘" : "어제");
+  /** 무대 아래 띠를 그린다. hear = 지금 음성이 읽는 마디(hearing()) 또는 null */
+  function narrStrip(strip, text, topic, say, hear) {
+    narrPic(strip.querySelector("img"), say, "strip");   // 띠 그림 = 이 마디를 말하는 동작(걷는 동안에도 띠는 말하는 중이다)
+    const put = (q, t) => { const e = strip.querySelector(q); if (e && e.textContent !== t) e.textContent = t; };
+    put(".pz-nst", text); put(".pz-nday", topic);
+    put("small", hear ? `AI 음성으로 읽는 중 · ${hear.i + 1}/${hear.n}` : NARR_NOTE);
+    strip.classList.toggle("hearing", !!hear);
+    narrStripFit(strip);
+  }
   function narrPaint(el, strip, st, p) {
-    const text = narrWords(st), talk = !st.walking && !!st.side;
+    // 음성을 듣는 동안은 읽는 마디를 띠에만 보인다: 무대 말풍선은 칸(20초)대로 바뀌어 소리와 어긋난다
+    const hear = hearing(), text = narrWords(st), talk = !hear && !st.walking && !!st.side;
     el.dataset.line = st.notice === null ? String(st.line) : `notice${st.notice}`;
     el.dataset.side = st.side || "top";
     el.style.left = `${p[0].toFixed(1)}px`; el.style.top = `${p[1].toFixed(1)}px`;
@@ -5127,25 +5153,155 @@
     el.classList.toggle("walking", !!st.walking && S.motion);
     el.classList.toggle("bystrip", !talk);   // 띠로 말하는 중: 꼬리표를 띠와 같은 진한 색으로
     narrText(text);
-    // 어느 날 이야기인지: 자정이 지난 「지금」은 어제 이야기를 읽는다(마디의 「오늘」이 어제라는 뜻)
-    const day = S.mode === "replay" ? `${+st.about.slice(5, 7)}월 ${+st.about.slice(8)}일` : st.about === kstDate(Date.now()) ? "오늘" : "어제";
+    const day = narrDay(st.about);
     const topic = st.notice === null ? `${day} 이야기` : NARR_NOTICE_HEAD, head = `📜 이야기꾼 · ${topic}`;   // 안내는 그날 이야기로 읽히지 않게 머리 글자가 다르다
     const nk = el.querySelector(".pz-nk");
     if (nk.textContent !== head) nk.textContent = head;
     el.querySelector(".pz-nbubble").classList.toggle("on", talk);
-    S.narr = { shown: true, about: st.about, line: st.line, notice: st.notice, text, spot: st.to, district: st.d, slot: st.k, leg: st.leg, talking: talk, side: st.side || null,
+    S.narr = { shown: true, about: st.about, line: st.line, notice: st.notice, text: hear ? hear.text : text, hearing: hear ? hear.i : null, spot: st.to, district: st.d, slot: st.k, leg: st.leg, talking: talk, side: st.side || null,
       day, mute: !talk && !st.walking, walking: !!st.walking, stuck: !!st.stuck, pic: body.dataset.pic || null, pos: p.slice(), prevLine: st.prevLine, eligible: narrEligible(S.mode === "replay" ? S.rp.t : Date.now()).length };
     if (strip) {
       // 무대 아래 띠: PC 에도 늘 둔다. 붐비는 「지금」 중앙엔 말풍선 자리가 없을 때가 많다. 무대 말풍선이 뜬 동안은 옅게(.echo)
       strip.hidden = false;
       strip.classList.toggle("echo", talk);
-      narrPic(strip.querySelector("img"), say, "strip");   // 띠 그림 = 이 마디를 말하는 동작(걷는 동안에도 띠는 말하는 중이다)
-      const s = strip.querySelector(".pz-nst");
-      if (s && s.textContent !== text) s.textContent = text;
-      const nd = strip.querySelector(".pz-nday");
-      if (nd && nd.textContent !== topic) nd.textContent = topic;
-      narrStripFit(strip);
+      narrStrip(strip, hear ? hear.text : text, hear ? `${day} 이야기` : topic, say, hear);
     }
+  }
+
+  // ── 관람자 전용 소리 (12-25, docs/spec/snapshot-plaza.md 7절): 「이야기 듣기」(AI 음성)와 「배경 음악」 ──
+  // 누를 때만 난다: 누르기 전에는 목록(spectator/sound/index.json)만 읽고 소리 파일은 부르지 않는다. 켰던 것을 기억해 다음에 저절로 틀지도 않는다.
+  // 음성은 화면이 들고 있는 글의 해시와 이름이 같을 때만 튼다. 글이 다른 판·다른 날짜로 바뀌면 그 자리에서 멈춘다.
+  // 음성은 <audio>(iOS 무음 단추를 켜도 들림), 음악은 Web Audio: 이어 붙는 자리가 안 튀고, iOS 는 <audio> 의 volume 을 못 바꿔서 작게 줄이는 것도 여기서만 된다
+  const SND_DIR = window.PLAZA_SOUND || "spectator/sound/";
+  const MUSIC_GAIN = 0.5, MUSIC_UNDER = 0.1;   // 음악 크기, 이야기를 듣는 동안의 크기
+  const SD = { list: null, at: 0, voice: null, play: null, state: "idle", line: null, el: null, on: false, busy: false, ctx: null, gain: null, node: null, file: null, bad: { hear: 0, music: 0 } };
+  const soundHere = () => S.view === "plaza" || S.view === "replay";
+  async function soundKey(texts) {
+    try {
+      const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(texts.join("\n")));
+      return [...new Uint8Array(h)].slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
+    } catch (e) { return null; }   // https 가 아닌 주소: 짝을 확인할 수 없으니 음성 단추를 안 보인다
+  }
+  async function soundLoad() {
+    if (SD.play && !hearSame()) hearStop();   // 다른 날로 갔으면 목록을 다시 읽기 전에 먼저 멈춘다
+    if (!SD.list || Date.now() - SD.at >= 5 * 60e3) {
+      let j = null;
+      try {
+        const r = await fetch(`${SND_DIR}index.json`, { cache: "no-store" }), text = await r.text();
+        if (r.ok && (r.headers.get("content-type") || "").includes("json")) j = JSON.parse(text);
+      } catch (e) { /* 없으면 단추도 없다 */ }
+      if (j || !SD.list) SD.list = j || {};
+      SD.at = Date.now();
+    }
+    const cur = NR.cur, texts = cur ? cur.lines.map((ln) => ln.text) : [], v = cur && (SD.list.voices || {})[cur.about], key = v ? await soundKey(texts) : null;
+    if (cur !== NR.cur) return;   // 그사이 다른 날로 바뀜: 그쪽이 다시 부른다
+    SD.voice = v && key && v.key === key && Array.isArray(v.marks) && v.marks.length === texts.length ? { ...v, about: cur.about, texts } : null;
+    if (SD.play && !(SD.voice && SD.voice.about === SD.play.about && SD.voice.key === SD.play.key)) hearStop();
+    soundPaint();
+  }
+  const hearSame = () => !!(SD.play && NR.cur && NR.cur.about === SD.play.about);
+  /** 지금 음성이 읽는 마디 {i, n, text}. 멈췄거나 안 듣고 있거나 화면이 다른 날로 갔으면 null */
+  const hearing = () => (hearSame() && SD.state === "playing" && SD.line !== null ? { i: SD.line, n: SD.play.texts.length, text: SD.play.texts[SD.line] } : null);
+  function hearState(state) {
+    SD.state = state;
+    if (state === "idle") { SD.play = null; SD.line = null; }
+    soundPaint(); musicSync();
+    if (S.P) drawNarr(!S.motion);
+  }
+  function hearLine() {
+    if (!SD.play) return;
+    const t = SD.el.currentTime, m = SD.play.marks;
+    let i = 0;
+    while (i + 1 < m.length && m[i + 1] <= t) i += 1;
+    if (i !== SD.line) { SD.line = i; if (S.P) drawNarr(!S.motion); }
+  }
+  function hearStop() {
+    if (SD.el) SD.el.pause();
+    if (SD.state !== "idle") hearState("idle");
+  }
+  function soundFail(which) {
+    SD.bad[which] = Date.now();
+    soundPaint();
+    setTimeout(() => { SD.bad[which] = 0; soundPaint(); }, 5000);
+  }
+  function hearClick() {
+    if (SD.state === "playing" || SD.state === "loading") { SD.el.pause(); return; }
+    if (!SD.el) {
+      const a = SD.el = new Audio();
+      a.addEventListener("playing", () => { if (SD.play) { hearLine(); hearState("playing"); } });
+      a.addEventListener("waiting", () => { if (SD.state === "playing") hearState("loading"); });
+      a.addEventListener("timeupdate", hearLine);
+      a.addEventListener("pause", () => { if (SD.play && !a.ended) hearState("paused"); });
+      a.addEventListener("ended", () => hearState("idle"));
+      a.addEventListener("error", () => { if (SD.play) { hearState("idle"); soundFail("hear"); } });
+    }
+    if (SD.state !== "paused") {
+      if (!SD.voice) return;
+      SD.play = SD.voice; SD.line = null;
+      SD.el.src = SND_DIR + SD.play.file;
+    }
+    hearState("loading");
+    const mine = SD.play, p = SD.el.play();
+    if (p) p.catch((e) => { if (SD.play === mine && e.name !== "AbortError") { hearState("idle"); soundFail("hear"); } });
+  }
+  function musicClick() {
+    SD.on = !SD.on;
+    if (SD.on && !SD.ctx) {
+      SD.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      SD.gain = SD.ctx.createGain(); SD.gain.gain.value = 0; SD.gain.connect(SD.ctx.destination);
+    }
+    musicSync();
+  }
+  /** 켬·탭 가림·보기 전환·이야기 듣기에 맞춰 음악을 틀고 멈추고 줄인다. 멈출 땐 자리를 기억해 이어서 난다 */
+  async function musicSync() {
+    if (!SD.ctx) return;
+    const want = () => SD.on && !document.hidden && soundHere(), g = SD.gain.gain;
+    const to = (v, tc) => { g.cancelScheduledValues(SD.ctx.currentTime); g.setTargetAtTime(v, SD.ctx.currentTime, tc); };
+    soundPaint();
+    if (!want()) {
+      to(0, 0.05);
+      setTimeout(() => { if (!want() && SD.ctx.state === "running") SD.ctx.suspend(); }, 250);
+      return;
+    }
+    SD.ctx.resume();
+    if (!SD.node && !SD.busy) {
+      const m = SD.list.music;
+      SD.busy = true; soundPaint();
+      try {
+        const r = await fetch(SND_DIR + m.file);
+        if (!r.ok) throw new Error(r.status);
+        const raw = await r.arrayBuffer(), buf = await new Promise((ok, no) => { const q = SD.ctx.decodeAudioData(raw, ok, no); if (q && q.catch) q.catch(no); });
+        const n = SD.node = SD.ctx.createBufferSource();
+        n.buffer = buf; n.loop = true; n.loopStart = m.loop[0]; n.loopEnd = m.loop[1];
+        n.connect(SD.gain); n.start(0, m.loop[0]);
+      } catch (e) { SD.on = false; soundFail("music"); }
+      SD.busy = false;
+      return musicSync();   // 읽는 사이 끄거나 탭을 가렸을 수 있다
+    }
+    if (SD.node) to(SD.state === "playing" || SD.state === "loading" ? MUSIC_UNDER : MUSIC_GAIN, 0.2);
+  }
+  /** 다른 보기(명단·계기판)로 가면 단추가 안 보이니 둘 다 멈춘다. 음악은 돌아오면 이어지고, 음성은 「이어 듣기」로 */
+  function soundView() {
+    if (!soundHere() && SD.el && !SD.el.paused) SD.el.pause();
+    musicSync();
+  }
+  function soundPaint() {
+    const hear = document.getElementById("pzHear"), mus = document.getElementById("pzMusic"), box = document.getElementById("pzSounds");
+    if (!box) return;
+    const m = SD.list && SD.list.music, set = (b, icon, label) => { b.dataset.icon = icon; const e = b.querySelector(".pz-sl"); if (e.textContent !== label) e.textContent = label; };
+    hear.hidden = !SD.voice && !SD.play;
+    mus.hidden = !(m && m.file && Array.isArray(m.loop) && (window.AudioContext || window.webkitAudioContext));
+    const was = box.offsetWidth;
+    box.hidden = hear.hidden && mus.hidden;
+    if (box.offsetWidth !== was) NR.fit = null;   // 단추가 생기고 없어지면 띠 폭이 바뀐다: 띠 높이를 다시 잰다
+    const st = SD.state, on = st === "playing" || st === "loading";
+    set(hear, on ? "stop" : "play", SD.bad.hear ? "재생 실패" : on ? "멈춤" : st === "paused" ? "이어 듣기" : "이야기 듣기");
+    hear.setAttribute("aria-label", on ? "이야기 멈춤" : `${st === "paused" ? "이야기 이어 듣기" : "이야기 듣기"} (AI 음성)`);
+    hear.classList.toggle("on", on); hear.setAttribute("aria-busy", String(st === "loading"));
+    set(mus, SD.on ? "stop" : "note", SD.bad.music ? "재생 실패" : "배경 음악");
+    mus.classList.toggle("on", SD.on); mus.setAttribute("aria-pressed", String(SD.on)); mus.setAttribute("aria-busy", String(SD.busy));
+    const live = document.getElementById("pzSoundLive"), say = SD.bad.hear ? "이야기 음성을 못 틀었어요" : SD.bad.music ? "배경 음악을 못 틀었어요" : "";
+    if (live.textContent !== say) live.textContent = say;
   }
 
   async function load() {
@@ -5220,6 +5376,8 @@
       strollWants: (S.strollWants || []).map((x) => ({ ...x })),   // 12-24: 고른 것 전부(칸이 없어 제자리에 남은 것까지). 고르는 규칙 시험이 읽는다
       narrator: S.narr ? { ...S.narr, pos: S.narr.pos ? S.narr.pos.slice() : null } : null,   // 12-23 이야기꾼(관람자 전용): 지금 마디·자리·칸
       narrSpots: NARR_SPOTS,
+      // 12-25 소리: 상태와 읽는 마디, 음악 크기(시험 sound 가 읽는다)
+      sound: { state: SD.state, line: SD.line, at: SD.el ? SD.el.currentTime : null, voice: SD.voice ? SD.voice.file : null, music: SD.on, ctx: SD.ctx ? SD.ctx.state : null, gain: SD.gain ? SD.gain.gain.value : null, clock: SD.ctx ? SD.ctx.currentTime : null },
       stands: [...S.agents.values()].filter((f) => f.shown && f.target).map((f) => ({ id: f.id, at: f.target.slice(), zone: f.zone, crowd: !!f.crowd, bubble: !!f.bubble, stroll: f.stroll ? f.stroll.kind : null })),   // 12-24: 정해진 자리(걷는 중이면 갈 곳). 겹침 시험이 잰다
       strollReady: (S.mode === "replay" ? (S.rp.date ? ST.haunts.has(kstDate(S.rp.t)) : false) : ST.haunts.has(kstDate(Date.now()))),
       facesPending: FACE.wait.size, faceTable: S.faces ? S.faces.rev : null,

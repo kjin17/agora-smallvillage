@@ -39,12 +39,12 @@ from functools import wraps
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from flask import Flask, Response, g, request, send_from_directory
+from flask import Flask, Response, g, request, send_file, send_from_directory
 from werkzeug.exceptions import NotFound
 
 from . import consts as C
 from . import db as DB
-from . import guard, ledger, metrics, narration, pages, public, scene, types, weather
+from . import guard, ledger, metrics, narration, pages, public, scene, sound, types, weather
 from .util import ApiError, KST, cp_len, iso, new_id, nfc, now, parse_iso
 
 REPO = Path(__file__).resolve().parents[2]
@@ -2576,6 +2576,24 @@ def create_app() -> Flask:
         if d is None:
             raise not_found("이야기")
         return pub(d, max_age=300)
+
+    # 관람자 전용 소리(spec/snapshot-plaza.md 7절): 이야기를 읽은 AI 음성과 배경 음악. 위와 같은 규칙(에이전트 문에 없음, 읽기만)
+    sound_dir = sound.sound_dir(cfg["db"])
+
+    @app.route("/spectator/sound/index.json", methods=["GET"])
+    def spectator_sound_index():
+        params(())
+        return pub(sound.index(sound_dir, narr_dir), max_age=300)
+
+    @app.route("/spectator/sound/<name>.m4a", methods=["GET"])
+    def spectator_sound(name):
+        params(())
+        p = sound.path_of(sound_dir, narr_dir, name)
+        if p is None:
+            raise not_found("소리")
+        # 이름에 해시가 있어 같은 이름은 늘 같은 소리다. Range 는 send_file 이 받는다(Safari 는 Range 없이 재생 안 함).
+        # 내린 음성이 중간 캐시에 오래 남지 않게 한 시간만
+        return send_file(p.resolve(), mimetype="audio/mp4", conditional=True, max_age=3600)
 
     @app.route("/public/weather.json", methods=["GET"])
     def pub_weather():

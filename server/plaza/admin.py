@@ -22,6 +22,9 @@
   python3 -m server.plaza.admin --db <경로> narration --file <파일|-> [--dry-run]
   python3 -m server.plaza.admin --db <경로> narrations [--last N]
   python3 -m server.plaza.admin --db <경로> narration-remove YYYY-MM-DD
+  python3 -m server.plaza.admin --db <경로> voice --file <파일|-> [--dry-run]      # 첫 줄 JSON {about, key, marks}, 그 뒤 m4a
+  python3 -m server.plaza.admin --db <경로> music --file <파일|-> [--dry-run]      # 첫 줄 JSON {loop}, 그 뒤 m4a
+  python3 -m server.plaza.admin --db <경로> sounds | sound-remove <YYYY-MM-DD|music>
 
 관람자 전용 이야기(api.md 11.5, spec/snapshot-plaza.md 6절): 원장·DB 표가 아니라 DB 옆 narration/<날짜>.json 에만 쓴다.
 검사를 통과한 장만 저장하고, 원장 사건을 남기지 않는다. 화면만 /spectator/narration/ 으로 읽는다.
@@ -447,7 +450,7 @@ def types_report(conn) -> dict:
 
 def narration_cmd(a) -> int:
     """이야기 파일은 DB 가 아니라 DB 옆 narration/ 칸에 둔다(원장·공개 뷰 밖). 이웃 닉네임·운영자 표시 이름은 DB 에서 읽기만"""
-    from . import narration as N
+    from . import narration as N, sound
     folder = N.narration_dir(a.db)
     if a.cmd == "narrations":
         print(json.dumps({"ok": True, **N.index(folder, a.last)}, ensure_ascii=False))
@@ -458,6 +461,7 @@ def narration_cmd(a) -> int:
             print(json.dumps({"ok": False, "error": "not_found", "date": a.date}, ensure_ascii=False))
             return 1
         p.unlink()
+        sound.drop(sound.sound_dir(a.db), a.date)   # 내린 이야기를 읽은 음성도 같이 내린다
         print(json.dumps({"ok": True, "removed": a.date}, ensure_ascii=False))
         return 0
     raw = sys.stdin.read() if a.file == "-" else open(a.file, encoding="utf-8").read()
@@ -478,8 +482,44 @@ def narration_cmd(a) -> int:
         print(json.dumps({"ok": True, "dry_run": True, "about": clean["about"], "lines": len(clean["lines"]), "warnings": warns}, ensure_ascii=False))
         return 0
     N.save(folder, clean)
+    # 글이 바뀌었으면 앞 글을 읽은 음성은 지운다(같은 글을 다시 올린 것이면 그대로). 이것이 안 돼도 이야기는 이미 올라갔다: 짝이 안 맞는 음성은 어차피 안 나간다
+    try:
+        sound.drop(sound.sound_dir(a.db), clean["about"], keep=sound.text_key([ln["text"] for ln in clean["lines"]]))
+    except OSError as e:
+        warns = [*warns, f"앞 음성을 못 지움: {type(e).__name__}"]
     print(json.dumps({"ok": True, "about": clean["about"], "lines": len(clean["lines"]), "warnings": warns}, ensure_ascii=False))
     return 0
+
+
+def sound_cmd(a) -> int:
+    """관람자 전용 소리(spec/snapshot-plaza.md 7절). 받는 모양 = JSON 한 줄 + 줄바꿈 + m4a 그대로. 원장 사건을 남기지 않는다"""
+    from . import narration as N, sound
+    folder, narr = sound.sound_dir(a.db), N.narration_dir(a.db)
+
+    def say(obj, rc):
+        print(json.dumps(obj, ensure_ascii=False))
+        return rc
+    if a.cmd == "sounds":
+        return say({"ok": True, **sound.index(folder, narr)}, 0)
+    if a.cmd == "sound-remove":
+        gone = sound.drop(folder, a.what) if a.what == "music" or N.DATE_RE.fullmatch(a.what) else []
+        return say({"ok": True, "removed": gone}, 0) if gone else say({"ok": False, "error": "not_found", "what": a.what}, 1)
+    most = 4096 + (sound.VOICE_MAX if a.cmd == "voice" else sound.MUSIC_MAX)
+    if a.file == "-":
+        raw = sys.stdin.buffer.read(most + 1)
+    else:
+        with open(a.file, "rb") as fp:
+            raw = fp.read(most + 1)
+    line, _, blob = raw.partition(b"\n") if b"\n" in raw[:4096] else (raw[:4096], b"", b"")
+    try:
+        head = json.loads(line)
+    except ValueError:
+        head = None
+    if not isinstance(head, dict):
+        return say({"ok": False, "errors": ["첫 줄이 JSON 객체가 아니다"]}, 1)
+    today = now().astimezone(N.KST).date().isoformat()
+    meta, errs = sound.save_voice(folder, narr, head, blob, today, a.dry_run) if a.cmd == "voice" else sound.save_music(folder, head, blob, a.dry_run)
+    return say({"ok": False, "errors": errs}, 1) if errs else say({"ok": True, **({"dry_run": True} if a.dry_run else {}), **meta}, 0)
 
 
 def main(argv=None) -> int:
@@ -562,7 +602,16 @@ def main(argv=None) -> int:
     nl.add_argument("--last", type=int, default=14)
     nr = sub.add_parser("narration-remove", help="이야기 한 장 내리기(날짜)")
     nr.add_argument("date")
+    for name, what in (("voice", "이야기를 읽은 AI 음성 한 편"), ("music", "배경 음악 한 곡(앞 곡은 지움)")):
+        x = sub.add_parser(name, help=f"관람자 전용 소리(spec/snapshot-plaza.md 7절): {what}. 첫 줄 JSON, 그 뒤 m4a")
+        x.add_argument("--file", required=True, help="파일, - 면 표준 입력")
+        x.add_argument("--dry-run", action="store_true", help="검사만 하고 저장하지 않는다")
+    sub.add_parser("sounds", help="올린 소리 목록")
+    sr = sub.add_parser("sound-remove", help="음성(날짜)이나 배경 음악(music) 내리기")
+    sr.add_argument("what")
     a = ap.parse_args(argv)
+    if a.cmd in ("voice", "music", "sounds", "sound-remove"):
+        return sound_cmd(a)
     if a.cmd in ("narration", "narrations", "narration-remove"):
         return narration_cmd(a)
     conn = DB.connect(a.db)

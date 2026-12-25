@@ -13,6 +13,9 @@
     python3 ops/plaza_narration_push.py --dry      # 서버 검사만(--dry-run), 기록 안 함
     python3 ops/plaza_narration_push.py --local <DB 경로>   # ssh 없이 이 기기의 시험 DB 에 (시험용)
 
+글을 다 올린 뒤에 그 글을 읽은 음성을 만들어 올린다(plaza_voice.py, 설정 voice_key_file 이 있을 때만). 음성은 무엇으로 실패해도
+글 올리기와 종료 코드에 닿지 않는다. --dry 나 시험용 폴더(--outbox)로 돌 때는 음성을 만들지 않는다(--voice 를 줘야 만든다).
+
 설정(ops.json): narration_outbox (필수), state_dir. 이야기 글은 공개라 기록엔 날짜·결과·까닭만 적는다(본문은 안 적음).
 """
 from __future__ import annotations
@@ -29,7 +32,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from opslib import KST, log, path_conf, vm  # noqa: E402
 
-ADMIN = "docker exec -i plaza_web python -m server.plaza.admin --db /data/plaza.db narration --file -"
+ADMIN = "docker exec -i plaza_web python -m server.plaza.admin --db /data/plaza.db {what} --file -"
 REPO = Path(__file__).resolve().parents[1]
 
 
@@ -50,17 +53,17 @@ def redact(text: str, *secrets: str) -> str:
     return re.sub(r"(?<![\w<])~?/(?:[^\s'\":,)\]/]+/)*[^\s'\":,)\]]+", "<경로>", text)
 
 
-def run_admin(body: bytes, dry: bool, local_db: str | None) -> dict:
+def run_admin(body: bytes, dry: bool, local_db: str | None, what: str = "narration") -> dict:
     """서버 검사 결과 {ok, lines, errors, warnings}. 거기까지 못 가면 Unreached"""
     host = key = ""
     limit = 60 if local_db else 90
     try:
         if local_db:
-            cmd = [sys.executable, "-m", "server.plaza.admin", "--db", local_db, "narration", "--file", "-"] + (["--dry-run"] if dry else [])
+            cmd = [sys.executable, "-m", "server.plaza.admin", "--db", local_db, what, "--file", "-"] + (["--dry-run"] if dry else [])
         else:
             host, key = vm()
             cmd = ["ssh", "-i", key, "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=20", "-o", "BatchMode=yes",
-                   host, ADMIN + (" --dry-run" if dry else "")]
+                   host, ADMIN.format(what=what) + (" --dry-run" if dry else "")]
         p = subprocess.run(cmd, input=body, capture_output=True, timeout=limit, cwd=str(REPO) if local_db else None)
     except subprocess.TimeoutExpired:   # 이 예외의 글에는 명령 전체(주소·키 경로)가 들어 있다
         raise Unreached(f"시간 초과 {limit}초")
@@ -76,15 +79,15 @@ def run_admin(body: bytes, dry: bool, local_db: str | None) -> dict:
     return res
 
 
-def read_done(book: Path) -> set:
-    """이미 끝난 장의 sha256. 못 읽는 줄(깨진 글자·반쯤 쓴 줄·모양이 다른 값)은 그 줄만 건너뛴다: 한 줄 때문에 잡이 매번 죽지 않게"""
+def read_done(book: Path, ok_only: bool = False) -> set:
+    """이미 끝난 장의 sha256(ok_only = 서버가 받은 것만). 못 읽는 줄(깨진 글자·반쯤 쓴 줄·모양이 다른 값)은 그 줄만 건너뛴다: 한 줄 때문에 잡이 매번 죽지 않게"""
     done = set()
     for ln in book.read_bytes().splitlines() if book.exists() else []:
         try:
             r = json.loads(ln)
         except ValueError:   # 깨진 UTF-8(UnicodeDecodeError)도 ValueError 다
             continue
-        if isinstance(r, dict) and isinstance(r.get("sha256"), str) and not r.get("retry"):
+        if isinstance(r, dict) and isinstance(r.get("sha256"), str) and not r.get("retry") and (r.get("ok") or not ok_only):
             done.add(r["sha256"])
     return done
 
@@ -105,6 +108,7 @@ def main(argv=None) -> int:
     ap.add_argument("--local", help="ssh 대신 이 DB 에 (시험용)")
     ap.add_argument("--outbox", help="설정 narration_outbox 대신 (시험용)")
     ap.add_argument("--state", help="설정 state_dir 대신 (시험용)")
+    ap.add_argument("--voice", action="store_true", help="--outbox 로 돌 때도 음성을 만든다 (시험용)")
     a = ap.parse_args(argv)
     outbox = Path(a.outbox) if a.outbox else path_conf("narration_outbox")
     state = (Path(a.state) if a.state else path_conf("state_dir")) / "plaza_narration"
@@ -138,7 +142,20 @@ def main(argv=None) -> int:
         if not a.dry:
             add_row(book, row)
     log(f"이야기 올리기 끝: 올림 {pushed} · 거절 {refused} · 못 올림 {missed} · 이미 본 것 {len(files) - pushed - refused - missed}")
+    if not a.dry and (a.voice or not a.outbox):
+        voices(files, book, state, a.local)
     return 1 if refused or missed else 0
+
+
+def voices(files: list, book: Path, state: Path, local_db: str | None) -> None:
+    """음성은 덤이다: 여기서 나는 어떤 예외도 밖으로 안 나간다"""
+    try:
+        import plaza_voice as V
+        ok = read_done(book, ok_only=True)
+        V.make_voices([f for f in files if hashlib.sha256(f.read_bytes()).hexdigest() in ok], state,
+                      lambda what, body: run_admin(body, False, local_db, what), add_row)
+    except Exception as e:
+        log(f"🔴 음성 단계가 멈춤(글은 그대로): {str(e)[:160] if type(e).__name__ == 'VoiceError' else type(e).__name__}")
 
 
 if __name__ == "__main__":
