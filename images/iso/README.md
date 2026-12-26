@@ -1,0 +1,10 @@
+# 입체 무대의 자리표와 그림 묶기
+
+렌더한 장면(배경)과 입체 캐릭터 조각을 관전 화면이 쓰는 꼴로 바꾼다. 규칙은 [docs/design/motion-and-map.md](../../docs/design/motion-and-map.md) 6절.
+
+- `layout/*.json` 렌더 배치(단위 m)의 사본, `layout/seats.json` 은 `seats.py` 가 만든다
+- `mask/*.png` 물건마다 보이는 부분(값 12 = 1번 물건). 배치가 바뀌면 같은 카메라로 다시 떠야 한다
+- `python3 images/iso/seats.py [--view 배경폴더 그림폴더]` 설 자리 셈. `--view` 는 자리를 배경에 겹쳐 그린 확인 그림
+- `python3 images/iso/build.py --bg <배경> --cut <조각> [--sprout <새싹>] [--final]` webp 로 묶고 `web/plaza.js` 의 `<iso-map>` 줄을 채운다
+
+그림은 AI 로 만들거나(캐릭터) 3D 장면을 렌더한 것(배경)이다. 결과는 `images/gemini/iso/` 에 있고 서버가 `/img/iso/` 로 낸다.
