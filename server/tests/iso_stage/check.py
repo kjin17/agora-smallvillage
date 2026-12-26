@@ -913,7 +913,7 @@ def feet(M: dict, pool: list) -> tuple[list, dict]:
     return bad, worst
 
 
-WATCH_JS = """() => { const C = new Set(['write','wave','cheer','talk','thanks','sit','wonder','doze']), M = new Set(['walkf','walkb','stand','flat','null']), L = window.__W = {log: [], conc: {}, on: {}, common: {}, talkOwn: 0, common0: 0, n: 0};
+WATCH_JS = """() => { const C = new Set(['write','wave','cheer','talk','thanks','sit','wonder','doze']), M = new Set(['walkf','walkb','stand','flat','null']), L = window.__W = {log: [], conc: {}, on: {}, common: {}, talkOwn: 0, common0: 0, n: 0, t0: performance.now()};
   window.__watch = () => { let k = 0; L.n++; for (const p of Plaza.stats().iso.people) { const a = String(p.pose).replace(/_\\d$/, ''), own = !C.has(a) && !M.has(a);
       if (own) { k++; if (L.on[p.id] !== a) L.log.push([p.char, a]); if (p.bubble) L.talkOwn++; }
       if (C.has(a)) { L.common[a] = (L.common[a] || 0) + 1; if (!p.bubble) L.common0++; }
@@ -921,7 +921,7 @@ WATCH_JS = """() => { const C = new Set(['write','wave','cheer','talk','thanks',
 
 
 def watch(b, d, errs, mins, dev=PC):
-    """가짜 시계로 mins 분을 흘리며 0.2초마다 이웃 모습을 적는다"""
+    """가짜 시계로 mins 분을 흘리며 0.2초마다 이웃 모습을 적는다. 시계는 재는 동안에도 흐르므로 분은 화면 시계로 센다(out["mins"])"""
     at = dt.datetime.fromisoformat(json.loads((DATA / "snapshot.json").read_text(encoding="utf-8"))["generated"]) + dt.timedelta(minutes=1)
     url, srv = serve(d)
     g = page(b, dev, url, "mode=now&motion=1", errs, wait=300, at=at)
@@ -931,7 +931,7 @@ def watch(b, d, errs, mins, dev=PC):
         g.evaluate("__watch()")
         if i < 60 or i % 5 == 0:
             g.wait_for_timeout(15)      # 그림이 올 틈
-    out = g.evaluate("() => ({...__W, people: Plaza.stats().iso.people.map((p) => [p.char, !!p.bubble])})")
+    out = g.evaluate("() => ({...__W, mins: (performance.now() - __W.t0) / 60000, people: Plaza.stats().iso.people.map((p) => [p.char, !!p.bubble])})")
     g.context.close()
     srv.shutdown()
     out["conc"] = {int(k): v / out["n"] for k, v in out["conc"].items()}
@@ -971,19 +971,19 @@ def act_checks(b, work, errs):
     srv.shutdown()
 
     W = watch(b, site(work, "own", crowd(14, "board", 14, 0)), errs, 6)
-    rate = len(W["log"]) / 6 / 14
+    rate = len(W["log"]) / W["mins"] / 14
     kinds = {c: {a for q, a in W["log"] if q == c} for c, _ in W["people"]}
     few = lambda W: sum(v for k, v in W["conc"].items() if k <= 1)
     good = lambda W, r: .7 <= r <= 1.3 and max(W["conc"]) <= 2 and few(W) > .67
     C.check("A2", "게시판 열넷 6분: 한 이웃이 1분에 0.7~1.3번, 모두 두 가지 다, 같은 때 많아야 둘·대부분 한 명 이하", good(W, rate) and all(len(v) >= 2 for v in kinds.values()),
-            f"한 이웃 1분에 {rate:.2f}번 · 같은 때 {({k: f'{v:.0%}' for k, v in sorted(W['conc'].items())})} · 한 가지만 {[c for c, v in kinds.items() if len(v) < 2]}")
+            f"화면 시계 {W['mins']:.1f}분 · 한 이웃 1분에 {rate:.2f}번 · 같은 때 {({k: f'{v:.0%}' for k, v in sorted(W['conc'].items())})} · 한 가지만 {[c for c, v in kinds.items() if len(v) < 2]}")
     C.check("A3", "한 일이 없는 열넷에게서 공통 동작은 한 번도 안 나온다", not W["common"], str(W["common"]))
     T = watch(b, site(work, "own-talk", crowd(14, "board", 14, 6)), errs, 2)
     C.check("A3", "말풍선 여섯: 그 일의 동작을 하고, 말풍선이 뜬 동안 개성 동작 0, 말풍선 없는 이웃의 공통 동작 0", T["common"] and not T["talkOwn"] and not T["common0"] and T["log"], f"공통 {T['common']} · 개성 {len(T['log'])}번")
     for name, subs, ok in (("뜸한 사본", [("OWN_EVERY = 60000", "OWN_EVERY = 240000")], lambda W, r: r < .7),
                            ("몰리는 사본", [("OWN_EVERY = 60000, OWN_MAX = 2", "OWN_EVERY = 14000, OWN_MAX = 9")], lambda W, r: max(W["conc"]) > 2 or few(W) <= .67)):
         X = watch(b, cut(work, "own-x", crowd(14, "board", 14, 0), subs), errs, 2)
-        r = len(X["log"]) / 2 / 14
+        r = len(X["log"]) / X["mins"] / 14
         C.check("A2", f"자 검사: {name}은 걸린다", not good(X, r) and ok(X, r), f"{r:.2f}번 · 같은 때 최대 {max(X['conc'])}")
     X = watch(b, cut(work, "own-c", crowd(14, "board", 14, 0), [("Object.keys(C.a.f).filter((n) => !ISO_COMMON.has(n))", "Object.keys(C.a.f).filter((n) => n !== \"sit\")")]), errs, 1.5)
     C.check("A3", "자 검사: 공통 동작까지 고르는 사본은 「한 일 없이 나옴」", bool(X["common0"]), str(X["common"]))
