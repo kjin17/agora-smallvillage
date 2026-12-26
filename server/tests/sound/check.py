@@ -543,6 +543,32 @@ def gone_bad(got: dict) -> dict:
     return {k: got.get(k) for k, w in want.items() if got.get(k) != w}
 
 
+FAKE_SESSION = """() => { const L = window.__ses = []; let t = 'auto';
+  Object.defineProperty(navigator, 'audioSession', {configurable: true, value: {get type() { return t; }, set type(v) { t = v; L.push([v, Plaza.stats().sound.ctx]); }}}); }"""
+
+
+def session_run(v: View, errs: list) -> dict:
+    """사파리의 navigator.audioSession 을 흉내 낸 칸에 무엇을 언제 적나. 켬의 값 = 누른 그 순간(기다림 없이) 적힌 것과 그때의 소리 장치(None = 만들기 전).
+    진짜 아이폰의 무음 모드에서 들리는지는 여기서 못 본다"""
+    g, out = v.pg, {}
+    g.evaluate(FAKE_SESSION)
+    now = lambda ms=700: (g.wait_for_timeout(ms), g.evaluate("navigator.audioSession.type"))[1]   # noqa: E731
+    out["누르기 전"] = g.evaluate("__ses.length")
+    out["켬"] = g.evaluate("(() => { document.getElementById('pzMusic').click(); return __ses.slice(); })()")
+    v.wait("s.gain > 0.3")
+    v.hide(True); out["탭 가림"] = now()
+    v.hide(False); out["돌아옴"] = now()
+    g.click("#pzMusic"); out["끔"] = now()
+    g.click("#pzHear"); v.wait("s.state === 'playing'"); out["이야기만"] = now(200)
+    errs += v.close()
+    return out
+
+
+def session_bad(got: dict) -> dict:
+    want = {"누르기 전": 0, "켬": [["playback", None]], "탭 가림": "auto", "돌아옴": "playback", "끔": "auto", "이야기만": "auto"}
+    return {k: got[k] for k, w in want.items() if got[k] != w}
+
+
 def swap_run(v: View, errs: list) -> tuple:
     """이야기를 듣는 중 같은 날 이야기와 음성이 새 판으로 바뀐다. 저절로 끝난 것과 헷갈리지 않게 음성은 되풀이로 튼다. (상태, 글자, 새 음성인가)"""
     g = v.pg
@@ -652,6 +678,9 @@ def screen_checks(C, browser, work: Path, cap: Path | None) -> None:
     # 실패 표시: 다시 누르면 지워지고, 앞 실패의 타이머가 뒤 실패를 일찍 지우지 않는다
     got = retry_run(View(browser, site), errs)
     C.check(G, "못 튼 뒤 5초 안에 다시 눌러 소리가 나면 단추·읽기 도구 글도 바로 맞다", not retry_bad(got), retry_bad(got) or got)
+    # 아이폰 무음 모드(12-26 관람 제보: 음악만 켜면 안 들리고 이야기를 켜면 같이 들림)
+    got = session_run(View(browser, site), errs)
+    C.check(G, "음악은 누른 순간 소리 장치를 만들기 전에 미디어 재생으로 알리고, 탭을 가리거나 끄면 돌려놓는다. 이야기만 들을 땐 안 건드린다", not session_bad(got), session_bad(got) or got)
     # 듣는 중 서버에서 음악을 내림
     got = gone_run(View(browser, sound_site(work, "snd_gone")), errs)
     C.check(G, "듣는 중 음악을 내리면 켜짐·소리가 꺼지고 단추도 없어진다. 목록을 한 번 못 읽은 것으로는 안 꺼지고, 다시 올리면 새로 받아 튼다", not gone_bad(got), gone_bad(got) or got)
@@ -737,6 +766,10 @@ def screen_checks(C, browser, work: Path, cap: Path | None) -> None:
     C.check(GM, "앞 실패의 타이머를 안 지우는 사본 → 「두 번째 실패」만 틀림", list(x) == ["두 번째 실패"], x)
     x = gone_bad(gone_run(View(browser, sound_site(work, "m_gone", js_sub=[("      if ((SD.on || SD.node) && !musicListed()) musicGone();\n", "")])), []))
     C.check(GM, "음악을 내려도 안 끄는 사본 → 「내림」이 틀림", "내림" in x, x)
+    x = session_bad(session_run(View(browser, sound_site(work, "m_ses1", js_sub=[('    if (SD.on) soundSession("playback");   // 누른 순간, 소리 장치를 만들기 전에\n', "")])), []))
+    C.check(GM, "소리 장치를 만든 뒤에야 알리는 사본 → 「켬」만 틀림", list(x) == ["켬"], x)
+    x = session_bad(session_run(View(browser, sound_site(work, "m_ses2", js_sub=[(' soundSession("auto"); }, 250);', " }, 250);")])), []))
+    C.check(GM, "멈춰도 안 돌려놓는 사본 → 「탭 가림」·「끔」이 틀림", {"탭 가림", "끔"} <= set(x), x)
     x = swap_run(View(browser, sound_site(work, "m_swap", js_sub=[("SD.voice.about === SD.play.about && SD.voice.key === SD.play.key", "SD.voice.about === SD.play.about")])), [])
     C.check(GM, "날짜만 보고 판을 안 보는 사본 → 앞 판 음성이 계속 난다", x[0] == "playing", x)
 

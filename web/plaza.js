@@ -5261,9 +5261,15 @@
     musicSync();   // 소리를 줄이고 0.25초 뒤 장치를 세운다
     if (n) setTimeout(() => { n.stop(); n.disconnect(); }, 300);
   }
+  /** 아이폰은 무음 모드에서 웹 오디오(음악)만 막고 음성(audio 요소)은 튼다. 음악이 나는 동안만 미디어 재생으로 알린다(사파리에만 있는 칸).
+   *  계속 두면 다른 앱의 소리를 막을 수 있어 멈추면 돌려놓는다 */
+  function soundSession(type) {
+    try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch (e) { /* 못 바꾸면 전처럼 난다 */ }
+  }
   function musicClick() {
     soundClear("music");
     SD.on = !SD.on;
+    if (SD.on) soundSession("playback");   // 누른 순간, 소리 장치를 만들기 전에
     if (SD.on && !SD.ctx) {
       SD.ctx = new (window.AudioContext || window.webkitAudioContext)();
       SD.gain = SD.ctx.createGain(); SD.gain.gain.value = 0; SD.gain.connect(SD.ctx.destination);
@@ -5278,9 +5284,10 @@
     soundPaint();
     if (!want()) {
       to(0, 0.05);
-      setTimeout(() => { if (!want() && SD.ctx.state === "running") SD.ctx.suspend(); }, 250);
+      setTimeout(() => { if (want()) return; if (SD.ctx.state === "running") SD.ctx.suspend(); soundSession("auto"); }, 250);
       return;
     }
+    soundSession("playback");   // 탭·보기에서 돌아왔을 때
     SD.ctx.resume();
     if (!SD.node && !SD.busy) {
       const m = SD.list.music;
