@@ -2365,7 +2365,7 @@ def narrator_mutants(C, browser, work: Path) -> None:
     j = judge_watch(run("m_bubhit", [("      && !B.near.some((b) => overlap(r, b, g)) && !B.fixed.some((b) => overlap(r, b, g))\n", "\n")]))
     C.check(G, "말풍선 피하기를 뺀 사본: N6 「말풍선 겹침」이 잡는다", bool(j["bub"]), str(j["bub"][:2]))
     j = judge_watch(run("m_stay", [("      if (t < go) return;", "      return;"),
-                                   ("    const c = narrChoose(st.about, st.d, st.k, st.leg, st.p, st.said, now);", "    const c = { i: null, p: st.p.slice() };")]))
+                                   (" : narrChoose(st.about, st.d, st.k, st.leg, st.p, st.said, now);", " : { i: null, p: st.p.slice() };")]))
     C.check(G, "자리에 서 있기만 하는 사본: N6 「걸어 다님」이 잡는다", any("서 있음" in b or "걸음" in b for b in bad_watch(j)), str(bad_watch(j))[:160])
     j = judge_watch(run("m_hide", [('    el.classList.toggle("bystrip", !talk);', '    el.hidden = !talk && !st.walking; el.classList.toggle("bystrip", !talk);')]))
     C.check(G, "말풍선이 없을 때 숨는 사본: N6 「숨지 않음」이 잡는다", j["hidden"] > 0, f"숨음 {j['hidden']}표본")
