@@ -2170,7 +2170,7 @@ def motion_checks(C: Checks, page, still, url: str, url_before: str, before_name
     off = pg.evaluate(MOTION_PROBE_JS)
     ctx.close()
     # 자: 연출 켬 화면을 같은 크기로 찍어 「다름」인지
-    ctx, pg = page(1440, 900, "mode=now&motion=1", True)
+    ctx, pg = page(1440, 900, "mode=now&motion=1", True, base=url)
     pg.clock.run_for(2000)
     until(pg, "[...document.images].every((i) => i.complete) && Plaza.stats().facesPending === 0 && !(Plaza.stats().iso || {}).pending", tries=60)
     pg.clock.run_for(700)
@@ -2199,7 +2199,7 @@ def motion_checks(C: Checks, page, still, url: str, url_before: str, before_name
             f"{why_r} · 표정 가림만으로 덮이는 사람 중앙 {len(face_only)}(표정 바뀐 사람 {len(changed)})·동쪽 {len(face_only_e)}(표정 바뀐 사람 {len(changed_e)}), 안 가리면 중앙 {why_nf} · 동쪽 {why_nfe}")
 
     # ② 시간에 따라 바뀌는 transform, 끄면 빈 문자열
-    ctx, pg = page(1440, 900, "mode=now&motion=1", True)
+    ctx, pg = page(1440, 900, "mode=now&motion=1", True, base=url)
     pg.clock.run_for(2000)
     a = pg.evaluate(MOTION_PROBE_JS)
     pg.clock.run_for(400)
@@ -2216,7 +2216,7 @@ def motion_checks(C: Checks, page, still, url: str, url_before: str, before_name
             f"transform {c['anyTf']} · 기호 {c['pops']} · .mo {c['mo']}")
 
     # ③ 몸짓 도는 동안 말풍선 수 불변
-    ctx, pg = page(1440, 900, "mode=now&motion=1", True)
+    ctx, pg = page(1440, 900, "mode=now&motion=1", True, base=url)
     pg.clock.run_for(3000)
     b0 = pg.evaluate("Plaza.stats().bubblesOnStage")
     ids = pg.evaluate(MOTION_PROBE_JS)["ids"]
