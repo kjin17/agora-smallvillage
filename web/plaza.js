@@ -1207,7 +1207,7 @@
       const talk = figs.filter((q) => q.f.bubble && q.f.bub), turn = S.phone && mine && talk.length > 1 ? talk.filter((q) => q.face.left >= V.left && q.face.right <= V.right && q.face.top >= V.top) : null;
       // 걸어오는 이웃이 설 자리도 미리 비켜 둔다(도착할 때 말풍선이 튀지 않게)
       const coming = figs.filter((q) => q.go && q.f.target && distOf(q.f.target[0]) === d.i).map((q) => ({ id: q.f.id, b: strollBoxes(q.f, q.f.target, false).slice(0, 2) }));
-      const speaker = turn && turn.length ? turn[S.motion ? Math.floor(ts / LB_TURN) % turn.length : 0] : null, bubs = [];
+      const speaker = turn && turn.length ? turn[S.motion ? Math.floor(ts / LB_TURN) % turn.length : 0] : null, plans = [];
       for (const q of talk.sort((a, b) => (b === speaker) - (a === speaker) || b.y - a.y)) {
         const { f, x, y, h } = q, el = f.bub, oth = others(q), bodies = whole(q).concat(coming.filter((o) => o.id !== f.id).flatMap((o) => o.b)), tags = figs.filter((o) => o !== q && o.tag).map((o) => o.tag).concat(ntag ? [ntag] : []);
         if (!f.bm) {   // 두 줄로 접힌 말풍선은 상자 폭을 글 폭에 맞춘다(브라우저는 줄을 접어도 상자를 상한 폭으로 둔다)
@@ -1218,29 +1218,45 @@
           f.bm = [el.offsetWidth, el.offsetHeight];
         }
         const [bw, bh] = [f.bm[0] * u, f.bm[1] * u], reach = Math.max(0, bw / 2 - 16 * u + h * 0.2), gap = 9 * u, cand = [];
-        const cost = (b, c) => { const off = Math.max(0, V.left + 5 * u - b.left) + Math.max(0, b.right - V.right + 5 * u) + Math.max(0, V.top + 5 * u - b.top) + Math.max(0, b.bottom - V.bottom + 5 * u);
-          return c + (mine && off > 0 ? 40 + off * k : 0) + (hitAny(b, UI, 3) ? 60 : 0) + oth.filter((o) => overlap(b, o, 2)).length * 30 + Math.min(12, bodies.filter((o) => overlap(b, o)).length * 6) + tags.filter((o) => overlap(b, o, 2)).length * 25 + bubs.filter((o) => overlap(b, o, 4)).length * 30 + (hitAny(b, done.slice(0, 2)) ? 10 : 0) + goods.filter((o) => overlap(b, o)).length * 5; };
+        // 단단한 값(x): 화면 밖·단추·남의 얼굴·이름표(말풍선끼리는 아래에서 더한다). 무른 값: 남의 몸·물건·멀리 밀림. 단단한 것이 늘 먼저다
+        const rate = (o, c) => { const b = o.b, off = Math.max(0, V.left + 5 * u - b.left) + Math.max(0, b.right - V.right + 5 * u) + Math.max(0, V.top + 5 * u - b.top) + Math.max(0, b.bottom - V.bottom + 5 * u);
+          o.x = (mine && off > 0 ? 40 + off * k : 0) + (hitAny(b, UI, 3) ? 60 : 0) + oth.filter((t) => overlap(b, t, 2)).length * 30 + tags.filter((t) => overlap(b, t, 2)).length * 25;
+          o.s = c + Math.min(12, bodies.filter((t) => overlap(b, t)).length * 6) + (hitAny(b, done.slice(0, 2)) ? 10 : 0) + Math.min(10, goods.filter((t) => overlap(b, t)).length * 5);
+          return o; };
         if (!speaker || q === speaker) {
-          for (let i = -6; i <= 6; i++) for (const up of [0, 12, 26, 44]) { const dx = i / 6 * reach, b = box(x + dx, bw, y - h - gap - up * u - bh, y - h - gap - up * u); cand.push({ side: "top", dx: dx * k, up, b, c: cost(b, Math.abs(i) + up * 0.35) }); }
-          for (const sd of ["right", "left"]) for (const up of [0, -0.4, 0.4]) { const r = h * 0.36 + gap, cy = y - h * 0.66 + up * bh, b = { left: sd === "right" ? x + r : x - r - bw, right: sd === "right" ? x + r + bw : x - r, top: cy - bh / 2, bottom: cy + bh / 2 }; cand.push({ side: sd, dx: 0, up: up * f.bm[1], b, c: cost(b, 9 + Math.abs(up) * 4) }); }
+          for (let i = -6; i <= 6; i++) for (const up of [0, 12, 26, 44]) { const dx = i / 6 * reach, b = box(x + dx, bw, y - h - gap - up * u - bh, y - h - gap - up * u); cand.push(rate({ side: "top", dx: dx * k, up, b }, Math.abs(i) + up * 0.35)); }
+          for (const sd of ["right", "left"]) for (const up of [0, -0.4, 0.4]) { const r = h * 0.36 + gap, cy = y - h * 0.66 + up * bh, b = { left: sd === "right" ? x + r : x - r - bw, right: sd === "right" ? x + r + bw : x - r, top: cy - bh / 2, bottom: cy + bh / 2 }; cand.push(rate({ side: sd, dx: 0, up: -up * f.bm[1], b }, 9 + Math.abs(up) * 4)); }
         }
-        const best = cand.sort((a, b) => a.c - b.c)[0], old = S.motion && f.bubAt && cand.find((c) => c.side === f.bubAt.side && Math.abs(c.dx - f.bubAt.dx) < 1 && c.up === f.bubAt.up), pick = old && best && old.c < 25 && old.c <= best.c + 3 ? old : best;
-        const mini = !pick || pick.c >= 25;
+        // 그림만 남긴 말풍선도 남의 얼굴과 이름표를 비킨다: 머리 위 가운데 → 오른쪽 위 → 왼쪽 위 → 한 칸씩 더 위 → 제 가슴 앞
+        const spots = [];
+        for (const up of [0, 16, 32, 48]) for (const r of [0, 0.42, -0.42, 0.7, -0.7]) { const at = y - h - (5 + up) * u + Math.abs(r) * h * 0.5; spots.push(rate({ mini: true, r, up, b: box(x + r * h, 28 * u, at - 28 * u, at) }, Math.abs(r) + up * 0.1)); }
+        spots.push(rate({ mini: true, r: 0, up: 0, chest: 1, b: box(x, 28 * u, y - h * 0.3 - 14 * u, y - h * 0.3 + 14 * u) }, 6));
+        plans.push({ q, cand, spots, pick: null });
+      }
+      // 한 사람씩 고르고, 말풍선끼리 겹치면 서로 다시 고른다(먼저 고른 쪽도 비켜 준다). 겹침 값이 줄기만 해서 몇 바퀴 안에 멈춘다
+      for (let turnN = 0, moved = true; moved && turnN < 5; turnN++) {
+        moved = false;
+        for (const p of plans) {
+          const them = plans.filter((o) => o !== p && o.pick).map((o) => o.pick.b), f = p.q.f;
+          const hard = (o) => o.x + them.filter((b) => overlap(o.b, b, 4)).length * 30, low = (list) => { let m = null; for (const o of list) { o.h = hard(o); o.c = o.h * 4 + o.s; if (!m || o.c < m.c) m = o; } return m; };
+          const best = low(p.cand), old = S.motion && f.bubAt && p.cand.find((c) => c.side === f.bubAt.side && Math.abs(c.dx - f.bubAt.dx) < 1 && c.up === f.bubAt.up);
+          let pick = old && old.h < 25 && old.c <= best.c + 3 ? old : best;
+          if (!pick || pick.h >= 25) pick = low(p.spots);
+          if (pick !== p.pick) { p.pick = pick; moved = true; }
+        }
+      }
+      for (const { q, pick } of plans) {
+        const { f, h } = q, el = f.bub, mini = !!pick.mini, spot = mini ? pick : null;
         f.bubAt = mini ? null : { side: pick.side, dx: pick.dx, up: pick.up };
-        // 그림만 남긴 말풍선도 남의 얼굴과 이름표를 비킨다: 머리 위 가운데 → 오른쪽 위 → 왼쪽 위
-        const spots = [0, 0.42, -0.42, 0.7, -0.7].map((r) => { const b = box(x + r * h, 28 * u, y - h - 5 * u - 28 * u + Math.abs(r) * h * 0.5, y - h - 5 * u + Math.abs(r) * h * 0.5); return { r, b, c: cost(b, Math.abs(r)) }; });
-        { const b = box(x, 28 * u, y - h * 0.3 - 14 * u, y - h * 0.3 + 14 * u); spots.push({ r: 0, chest: 1, b, c: cost(b, 6) }); }   // 둘레가 다 차면 제 가슴 앞에
-        const spot = mini ? spots.find((q2) => q2.c < 25) || spots.sort((a, b) => a.c - b.c)[0] : null;
-        const key = mini ? `mini|${spot.chest ? "chest" : spot.r}` : `${pick.side}|${pick.dx.toFixed(1)}|${pick.up}`;
+        const key = mini ? `mini|${spot.chest ? "chest" : `${spot.r}|${spot.up}`}` : `${pick.side}|${pick.dx.toFixed(1)}|${pick.up}`;
         if (f.bubKey !== key) {
           f.bubKey = key;
           el.classList.toggle("mini", mini);
           el.dataset.side = mini ? "top" : pick.side;
-          el.style.setProperty("--bx", `${mini ? (spot.r * h * k).toFixed(1) : pick.dx.toFixed(1)}px`); el.style.setProperty("--by", `${mini ? (spot.chest ? h * k * 0.7 + 23 : 4 + Math.abs(spot.r) * h * 0.5 * k).toFixed(1) : -pick.up}px`);
+          el.style.setProperty("--bx", `${mini ? (spot.r * h * k).toFixed(1) : pick.dx.toFixed(1)}px`); el.style.setProperty("--by", `${mini ? (spot.chest ? h * k * 0.7 + 23 : 4 + Math.abs(spot.r) * h * 0.5 * k - spot.up).toFixed(1) : -pick.up}px`);
           el.classList.toggle("chest", !!(spot && spot.chest));
         }
-        const b = mini ? spot.b : pick.b;
-        bubs.push(b); done.push(b);
+        done.push(pick.b);
         if (mine) { out.mini += mini ? 1 : 0; }
       }
       // 4) 물건·장소 이름표, 팻말: 전부 → 이름만 → 한 줄 위 → 숨김. 폰 시작 배율에서는 물건이 작아 이름만
