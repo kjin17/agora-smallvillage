@@ -530,7 +530,7 @@
     const wrap = () => document.getElementById("pzWrap");
     const control = (t) => t.closest && t.closest("button, select, input, label, a, .pz-zoom, .pz-modechip, .pz-replaynote, .pz-scenepop, .pz-map, .pz-door");
     // 입체 폰 카메라(view = 무대 화면 크기 [w, h], 아니면 null): z 1 = 시작 배율(가운데 13 m), zMin = 동네 그림 폭이 다 들어오는 「전체」.
-    // 시작 배율 이하에서는 세로로 안 움직인다: 한 손가락 위아래는 페이지가 받는다(touch-action pan-y). 그보다 키우면 무대가 다 받는다
+    // 시작 배율 이하의 한 손가락 위아래(12-27): 무대가 그쪽으로 더 움직일 수 있으면 무대가, 끝에 닿아 있으면 페이지가 받는다(stageTakes). 그보다 키우면 무대가 다 받는다
     const ISO_PHONE_MAX = 110;   // 1 m 를 몇 화면 px 까지
     let view = null, base = 1;
     const here = () => DISTRICTS[distOf(x0)].iso;
@@ -546,9 +546,18 @@
       z = Math.min(hi, Math.max(lo, z));
       const hw = vw() / fit / z / 2, hh = vh() / fit / z / 2, L = x0 + pl, all = pt + (ph - vh() / fit / lo) * 0.7;   // 「전체」 에서 남는 높이는 하늘보다 아래 풀밭으로: 단추가 벤치 이웃을 안 가리게
       cx = Math.min(L + pw - hw, Math.max(L + hw, cx));
-      if (z <= 1) cy = mix(all, g.start.top, lo < 1 ? (z - lo) / (1 - lo) : 1) + hh;
-      else { const t = Math.min(1, (z - 1) / 0.25), mc = homeY(); cy = Math.min(mix(mc, pt + ph - hh, t), Math.max(mix(mc, pt + hh, t), cy)); }
+      // 「전체」에서는 세로로 안 움직이고(페이지 몫), 시작 배율부터는 그림 위아래 끝까지 간다
+      if (z < 1) { const t = lo < 1 ? (z - lo) / (1 - lo) : 1; cy = Math.min(mix(all + hh, pt + ph - hh, t), Math.max(mix(all + hh, pt + hh, t), cy)); }
       cy = Math.min(pt + ph - hh, Math.max(pt + hh, cy));
+    }
+    /** 시작 배율 이하에서 한 손가락을 (dx, dy) 로 밀기 시작했다: 무대가 받나(true) 페이지가 받나(false). 옆으로 밀거나, 그쪽으로 그림이 화면 6px 넘게 남았으면 무대 */
+    function stageTakes(dx, dy) {
+      if (Math.abs(dx) > Math.abs(dy)) return true;
+      const was = cy;
+      cy -= Math.sign(dy) * 1e5; clamp();
+      const room = Math.abs(cy - was) * fit * z;
+      cy = was;
+      return room > 6;
     }
     function clamp() {
       if (view) return clampPhone();
@@ -685,9 +694,18 @@
         if (control(e.target) || e.timeStamp - tapDone < 700) return;
         toggleAt(e.clientX, e.clientY);
       });
-      if (ISO) {   // 두 손가락, 그리고 키운 채 한 손가락은 무대가 받는다(시작 배율의 한 손가락 위아래는 페이지 몫)
-        el.addEventListener("touchstart", (e) => { if (view && e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
-        el.addEventListener("touchmove", (e) => { if (view && (e.touches.length > 1 || !pageGets()) && e.cancelable) e.preventDefault(); }, { passive: false });
+      if (ISO) {   // 두 손가락, 그리고 키운 채 한 손가락은 무대가 받는다. 시작 배율의 한 손가락은 처음 민 쪽을 보고 한 번 정해 손을 뗄 때까지 지킨다
+        let one = null;
+        el.addEventListener("touchstart", (e) => {
+          const t = e.touches[0];
+          one = view && e.touches.length === 1 && !control(e.target) ? { x: t.clientX, y: t.clientY, take: null } : null;
+          if (view && e.touches.length > 1 && e.cancelable) e.preventDefault();
+        }, { passive: false });
+        el.addEventListener("touchmove", (e) => {
+          if (!view || !e.cancelable) return;
+          if (one && one.take === null) { const dx = e.touches[0].clientX - one.x, dy = e.touches[0].clientY - one.y; if (dx || dy) one.take = stageTakes(dx, dy); }
+          if (e.touches.length > 1 || !pageGets() || (one && one.take)) e.preventDefault();
+        }, { passive: false });
       }
       el.addEventListener("gesturestart", (e) => e.preventDefault());   // Safari: pinch on the stage is ours, not the page's
       el.addEventListener("dragstart", (e) => e.preventDefault());      // dragging the background <img> would cancel the pointer
@@ -1156,9 +1174,16 @@
   const isoFace = (f, x, y) => { const h = isoHead(f); return { left: x - h * 0.31, right: x + h * 0.31, top: y - h, bottom: y - h * 0.36 }; };
   /** 한 번 다시 고르게 한다(연출을 꺼서 고리가 멈춰 있어도) */
   function isoSoon() { if (ISO && !LB.soon) LB.soon = requestAnimationFrame(() => { LB.soon = 0; if (S.P) isoLabels(performance.now(), true); }); }
+  /** 폰의 이웃 이름표 크기(1 = 11px): 이웃이 작게 보이면 이름표도 작아진다(12-27, 이름이 몸보다 커 보이던 것). 「전체」 .72(8px) → 시작 .84(9px) → 1.5배 확대부터 1. 말풍선·물건 이름표·PC 는 그대로 */
+  function isoTagSize(s) {
+    if (!S.phone || !s.phone) return 1;
+    const mix = (a, b, t) => a + (b - a) * Math.min(1, Math.max(0, t));
+    return s.z < 1 ? mix(0.72, 0.84, s.zMin < 1 ? (s.z - s.zMin) / (1 - s.zMin) : 1) : mix(0.84, 1, (s.z - 1) / 0.5);
+  }
   function isoMoved() {   // 배율이 바뀌면 글자의 장면 크기가 바뀐다
     const st = document.getElementById("pzStage"), s = zoom.state(), k = s.fit * s.z;
     st.style.setProperty("--pz-u", (1 / k).toFixed(5));
+    st.style.setProperty("--pz-tu", (isoTagSize(s) / k).toFixed(5));   // 이웃·이야기꾼 이름표만
     if (S.phone && s.z > 1.2 && !ISO_ON.big && S.P) isoPaint();
     isoSoon();
   }
@@ -1166,7 +1191,7 @@
   function isoLabels(ts, force) {
     if (!ISO || !S.P || (!force && ts - LB.at < LB_MS)) return;
     LB.at = ts;
-    const s = zoom.state(), k = s.fit * s.z, u = 1 / k, cur = distOf(s.x0), wrap = document.getElementById("pzWrap");
+    const s = zoom.state(), k = s.fit * s.z, u = 1 / k, tu = isoTagSize(s) / k, cur = distOf(s.x0), wrap = document.getElementById("pzWrap");
     if (!wrap.offsetParent) return;
     const V = zoom.box(), wr = wrap.getBoundingClientRect(), ui = [];
     for (const e of wrap.querySelectorAll(".pz-wrap > [data-z=follow], #pzModeChip, #pzMap, #pzWeather, #pzZoom, #pzReplayNote:not([hidden]), #pzScenePop:not([hidden]), .pz-qin")) {
@@ -1180,11 +1205,11 @@
       for (const f of S.agents.values()) if (f.shown && !f.crowd && f.pos && distOf(f.pos[0]) === d.i && f.under) {
         const av = S.motion && f.av ? f.av : [0, 0], x = f.pos[0] + av[0], y = f.pos[1] + av[1], h = isoHead(f);
         if (!f.um) f.um = [f.under.offsetWidth, f.under.offsetHeight];
-        figs.push({ f, x, y, h, face: isoFace(f, x, y), go: !!f.walking && !f.pace, w: f.um[0] * u, th: f.um[1] * u });
+        figs.push({ f, x, y, h, face: isoFace(f, x, y), go: !!f.walking && !f.pace, w: f.um[0] * tu, th: f.um[1] * tu });
       }
       const nar = NR.el && !NR.el.hidden && NR.st && NR.st.d === d.id ? NR.st.p : null, faces = figs.filter((q) => !q.go);
       const nface = nar ? { left: nar[0] - 28, right: nar[0] + 28, top: nar[1] - heightAt(0, nar[0]), bottom: nar[1] - 26 } : null;
-      const ntag = nar && !(NR.st.slip && NR.st.walking) ? { left: nar[0] - 44 * u, right: nar[0] + 44 * u, top: nar[1] + 4, bottom: nar[1] + 4 + 20 * u } : null;
+      const ntag = nar && !(NR.st.slip && NR.st.walking) ? { left: nar[0] - 44 * tu, right: nar[0] + 44 * tu, top: nar[1] + 4, bottom: nar[1] + 4 + 20 * tu } : null;
       // 문 팻말은 늘 보인다. PC 는 무대 끝에 걸리지 않게 안으로 당긴다
       for (const e of document.querySelectorAll(`#pzThings .pz-door[data-d="${d.id}"]`)) {
         const w = (e.lw = e.lw || e.offsetWidth) * u, hh = (e.lh = e.lh || e.offsetHeight) * u, x0 = +e.dataset.x, y = +e.dataset.y;
@@ -1213,7 +1238,7 @@
       const pull = (b, q) => { if (!mine) return 0; const l = V.left + 3 * u - b.left, r = b.right - V.right + 3 * u, dx = l > 0 ? l : r > 0 ? -r : 0; return Math.abs(dx) <= q.w / 2 - q.h * 0.1 ? dx : 0; };
       // 옆이나 머리 위 이름표가 남의 발밑에 놓이면 그 사람 이름으로 읽힌다: 그런 자리는 안 쓴다
       const whole = (q) => faces.filter((o) => o !== q).map((o) => box(o.x, o.h * 0.68, o.y - o.h, o.y)).concat(nface ? [nface] : []);
-      const feet = (q) => faces.filter((o) => o !== q).map((o) => box(o.x, o.h * 0.6, o.y - 4, o.y + 4 + 18 * u));
+      const feet = (q) => faces.filter((o) => o !== q).map((o) => box(o.x, o.h * 0.6, o.y - 4, o.y + 4 + 18 * tu));
       const others = (q) => faces.filter((o) => o !== q).map((o) => o.face).concat(nface ? [nface] : []);
       // 이름표는 지나가는 이웃의 얼굴도 안 덮는다(다음에 다시 고를 때까지 나아갈 만큼 넉넉히). 비킬 데가 없으면 지나는 동안 숨는다
       const passing = (q) => figs.filter((o) => o !== q && o.go).map((o) => ({ left: o.face.left - 14, right: o.face.right + 14, top: o.face.top - 8, bottom: o.face.bottom + 8 }));

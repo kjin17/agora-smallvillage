@@ -329,7 +329,7 @@ def crowd_checks(b, work, errs, masks, cap):
             off = sum(1 for p in seen if not p["tag"])
             full = sum(1 for p in seen if p["bub"] and not p["mini"])
             C.check("C1", f"{name} {label}: 겹침 0", not any(h.values()), f"{h} · 화면 안 {len(seen)}/{len(r['people'])} · 감춘 이름표 {off} · 글 말풍선 {full} · 그림만 {sum(1 for p in seen if p['mini'])}")
-            C.check("C1", f"{name} {label}: 이름표 글자 {'11' if '폰' in label else '12.5'}px 이상, 말풍선 12px 이상", min(p["tagFont"] for p in r["people"]) >= (10.9 if "폰" in label else 12.4) and all((p["bubFont"] or 99) >= 11.9 for p in r["people"]))
+            C.check("C1", f"{name} {label}: 이름표 글자 {'9' if '폰' in label else '12.5'}px 이상, 말풍선 12px 이상", min(p["tagFont"] for p in r["people"]) >= (9.1 if "폰" in label else 12.4) and all((p["bubFont"] or 99) >= 11.9 for p in r["people"]))
             rows[(name, label)] = (len(seen), off)
             if name in ("board10", "board20"):
                 k, M = r["k"], masks["center"]
@@ -339,6 +339,14 @@ def crowd_checks(b, work, errs, masks, cap):
                     C.check("C1", f"{name} {label}: 게시판 그림이 이웃에 안 가린다", hid < .06, f"가린 몫 {hid:.3f}")
                 want = 3
                 C.check("C3", f"{name} {label}: 말풍선 수 = 스냅샷", g.evaluate("() => Plaza.stats().bubblesOnStage") == want)
+            if "폰" in label and name == "board10":   # 12-27: 이웃이 작게 보이면 이름표도 작아진다
+                fs = []
+                for z in ("s.zMin", "1", "1.5", "2"):
+                    g.evaluate(f"() => {{ const s = Plaza.zoom.state(); Plaza.zoom.set({z}); }}")
+                    g.wait_for_timeout(400)
+                    q = g.evaluate(BOX_JS)
+                    fs.append((round(min(p["tagFont"] for p in q["people"]), 1), round(18 * max(p["tagFont"] for p in q["people"]) / 11 / max(p["h"] for p in q["people"]), 2), sum(hits(q).values())))
+                C.check("C1", "폰 이름표: 전체 8px·시작 9px·1.5배부터 11px, 높이는 늘 이웃 키의 6할 아래, 겹침 0", 7.8 <= fs[0][0] < 8.2 and 9.1 <= fs[1][0] < 9.5 and all(f[0] >= 10.9 for f in fs[2:]) and all(f[1] < .62 and not f[2] for f in fs), f"(글자 px, 이름표 높이/키, 겹침) {fs}")
             if "폰" in label and name == "fountain8":
                 C.check("C3", "폰은 글로 된 말풍선이 한 번에 하나", full <= 1, f"글 {full}")
             if name == "board10" and label == "PC 1440":
@@ -404,10 +412,24 @@ def touch_checks(b, url, errs):
         s0 = st()
         px1 = lambda a, b: ((a["b"]["left"] - b["b"]["left"]) * a["k"], (a["b"]["top"] - b["b"]["top"]) * a["k"])
         C.check("T1", f"{name} 시작: 무대 {w:.0f}×{h:.0f}, 1 m = {s0['k'] * geo.load(d)['k']:.1f}px, touch-action pan-y", s0["ta"] == "pan-y" and 280 <= h <= 322 and 26 <= s0["k"] * geo.load(d)["k"] <= 29, f"전체 {s0['zMin'] * s0['fit'] * geo.load(d)['k']:.1f}px")
-        drag((mx, my + 60), (mx, my - 120))
-        a = st()
-        m = px1(a, s0)
-        C.check("T1", f"{name} 시작 배율에서 위로 밀면 페이지가 내려간다", a["sy"] - base >= 100 and abs(m[0]) < .5 and abs(m[1]) < .5, f"페이지 {a['sy'] - base:.0f}px · 무대 {m[0]:.1f}, {m[1]:.1f}")
+        # 12-27: 시작 배율에서도 위아래로 움직인다. 그림 끝에 닿은 뒤에 밀면 페이지가 내려간다
+        for way, label in ((-1, "위로"), (1, "아래로")):
+            edge = lambda q: (pic[1] + pic[3] - q["b"]["bottom"]) * q["k"] if way < 0 else (q["b"]["top"] - pic[1]) * q["k"]
+            a = st()
+            room = edge(a)
+            drag((mx, my - way * 50), (mx, my + way * 50))
+            c = st()
+            m = px1(c, a)
+            C.check("T1", f"{name} 시작 배율에서 {label} 밀면 무대가 움직인다(남은 만큼), 페이지 그대로", room > 20 and abs(-way * m[1] - min(100, room)) < 14 and abs(m[0]) < .5 and c["sy"] == base, f"남은 {room:.0f}px · 무대 {-m[1]:.0f}px · 페이지 {c['sy'] - base:.0f}px")
+            for _ in range(8):
+                if edge(st()) < 1:
+                    break
+                drag((mx, my - way * 70), (mx, my + way * 70), 6, 0)
+            a = st()
+            drag((mx, my - way * 60), (mx, my + way * 60))
+            c = st()
+            C.check("T1", f"{name} 끝에 닿은 뒤 {label} 밀면 페이지가 움직인다", edge(a) < 1 and -way * (c["sy"] - base) >= 60 and abs(px1(c, a)[1]) < .5, f"페이지 {c['sy'] - base:.0f}px")
+            home()
         home()
         drag((mx + 60, my), (mx - 60, my))
         a = st()

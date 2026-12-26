@@ -747,10 +747,10 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso .pz-stage[data-mood=dusk] .pz-spr { filter: sepia(.14) saturate(1.06) brightness(.97); }
 .pz-iso .pz-stage[data-mood=gray] .pz-spr { filter: saturate(.9) brightness(.96); }
 .pz-iso .pz-under { position: absolute; left: 0; top: 0; z-index: 910; width: max-content; display: flex; flex-direction: column; align-items: center; gap: 1px;
-  transform-origin: 50% 0; transform: translate(calc(-50% + var(--tx, 0px)), 4px) scale(var(--pz-u, 1)); }
-.pz-iso .pz-agent[data-tag=above] .pz-under { transform-origin: 50% 100%; transform: translate(calc(-50% + var(--tx, 0px)), calc(-100% - var(--h) - 4px)) scale(var(--pz-u, 1)); }
-.pz-iso .pz-agent[data-tag=right] .pz-under { transform-origin: 0 50%; transform: translate(calc(var(--h) * .33 + 3px), calc(-50% - var(--h) * .3)) scale(var(--pz-u, 1)); }
-.pz-iso .pz-agent[data-tag=left] .pz-under { transform-origin: 100% 50%; transform: translate(calc(-100% - var(--h) * .33 - 3px), calc(-50% - var(--h) * .3)) scale(var(--pz-u, 1)); }
+  transform-origin: 50% 0; transform: translate(calc(-50% + var(--tx, 0px)), 4px) scale(var(--pz-tu, 1)); }
+.pz-iso .pz-agent[data-tag=above] .pz-under { transform-origin: 50% 100%; transform: translate(calc(-50% + var(--tx, 0px)), calc(-100% - var(--h) - 4px)) scale(var(--pz-tu, 1)); }
+.pz-iso .pz-agent[data-tag=right] .pz-under { transform-origin: 0 50%; transform: translate(calc(var(--h) * .33 + 3px), calc(-50% - var(--h) * .3)) scale(var(--pz-tu, 1)); }
+.pz-iso .pz-agent[data-tag=left] .pz-under { transform-origin: 100% 50%; transform: translate(calc(-100% - var(--h) * .33 - 3px), calc(-50% - var(--h) * .3)) scale(var(--pz-tu, 1)); }
 .pz-iso .pz-agent[data-tag=off] .pz-under { visibility: hidden; }
 .pz-iso .pz-tag { margin: 0; line-height: 1.25; padding: 2px 8px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
 .pz-iso .pz-tag.op, .pz-iso .pz-tag.new { max-width: 170px; }
@@ -791,7 +791,7 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso .pz-zone.ring { animation: pzringi .35s ease-in-out 6; }
 @keyframes pzringi { 50% { rotate: -5deg; } }
 /* 이야기꾼 */
-.pz-iso .pz-narr .pz-ntag { position: absolute; left: 0; top: 0; z-index: 912; margin: 0; transform-origin: 50% 0; transform: translate(-50%, 4px) scale(var(--pz-u, 1)); }
+.pz-iso .pz-narr .pz-ntag { position: absolute; left: 0; top: 0; z-index: 912; margin: 0; transform-origin: 50% 0; transform: translate(-50%, 4px) scale(var(--pz-tu, 1)); }
 .pz-iso .pz-narr .pz-nbubble { left: 0; bottom: auto; top: calc(var(--h) * -1); z-index: 955; transform: translate(-50%, calc(-100% - 6px)) scale(var(--pz-u, 1)); }
 .pz-iso .pz-narr:not([data-side="top"]) .pz-nbubble { top: calc(var(--h) * -.55); }
 .pz-iso .pz-narr[data-side$="-low"] .pz-nbubble { top: calc(var(--h) * -.2); }
