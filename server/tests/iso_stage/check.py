@@ -1,6 +1,6 @@
 """입체 무대 (2026-12-26, docs/design/motion-and-map.md 6절). 헤드리스 Chromium 으로 정적 사본을 띄워 잰다.
 
-  python3 -m server.tests.iso_stage.check [--work <폴더>] [--capture <폴더>] [--only map|occ|crowd|touch|sky|det|walk|stall|motion|flat|load|open] [--flat-before <커밋>]
+  python3 -m server.tests.iso_stage.check [--work <폴더>] [--capture <폴더>] [--only map|occ|crowd|touch|sky|det|walk|stall|motion|look|flat|load|open] [--flat-before <커밋>]
 
 기대값은 화면 코드가 아니라 렌더 배치(images/iso/layout)와 물건 마스크(images/iso/mask)에서 파이썬으로 따로 셈한다.
  M1 물건 자리·조각 네모 = 배치에서 셈한 값(1 px 안), 구역·장소가 빠짐없이 있음
@@ -19,6 +19,10 @@
  D3 노점 팻말: 부탁 수만큼 칸마다 제목 하나가 차양 위에, 보이는 팻말끼리·이름표·단추와 겹침 0(PC, 폰은 확대해서)
  D4 연출 켬: 말풍선이 뜬 이웃마다 몸이 움직인다(몸 transform 이나 그림 칸이 바뀜). 끄면 transform 빈 문자열·기호 0·선 모습
  D5 층: 이웃끼리는 발 y 순서, 이름표·말풍선은 모든 몸과 물건 위
+ K1 지나가는 이웃: 멈춘 이웃과 지나가는 이웃의 이름표가 서로의 얼굴을 안 덮는다. 고침을 뺀 사본은 덮는다
+ K2 지붕: 설 수 있는 모든 칸(자리·넘친 칸·산책·이야기꾼)에서, 지붕 있는 물건 뒤라면 발과 발밑 바닥이 보인다. 규칙을 뺀 자리 셈은 걸린다
+ K3 폰 시작 화면: 무대 단추(+ − 전체)가 이웃 몸을 안 가린다(세 동네, 벤치는 물건이 단추 아래라 뺀다). 고침을 뺀 사본은 가린다
+ K4 문 팻말: 이웃이 지나가는 동안 이웃 뒤로 간다. 고침을 뺀 사본은 몸을 가린다
  F1 ?view=flat 은 앞 판(--flat-before)과 픽셀이 같다(연출 끔, PC·폰, 날씨 셋). 자 검사: 입체는 「다름」
  L1 폰 첫 화면에서 받은 양 1.5 MB 안, 다른 동네 배경·걷기 장은 0
  P1 구역 열·장소 여섯 모두 그림과 이름표 어느 쪽을 눌러도 창이 열린다(PC), 폰은 확대해서 그림을 두드려
@@ -744,11 +748,118 @@ const G = [.1, .2, .3, .4, .5, .6, .7, .8, .9];
     g.context.close()
 
 
+def cut(work: Path, name: str, fn, subs=()) -> Path:
+    """고침을 뺀 사본: 화면 코드에서 글자를 바꾼다. 못 찾으면 멈춘다"""
+    d = site(work, name, fn)
+    f = d / "web" / "plaza.js"
+    js = f.read_text(encoding="utf-8")
+    for a, z in subs:
+        assert js.count(a) >= 1, f"변이 글자를 못 찾음: {a}"
+        js = js.replace(a, z)
+    f.write_text(js, encoding="utf-8")
+    return d
+
+
+ROOFS = {"spring", "cafe", "well", "seed", "stall", "gold", "doorway"}
+
+
+def on_roof(M, cells) -> list:
+    """지붕 있는 물건보다 뒤(발끝이 물건 발자국 가운데보다 위)에 서는데 발밑에 그 물건 그림이 걸리는 칸"""
+    h, bad = TALL[M.G["id"]], []
+    for x, y in cells:
+        for it in M.G["items"]:
+            if it["t"] in ROOFS and y < geo.px(M.G, *it["c"])[1] and M.frac(it["n"], [x - .28 * h, y - .1 * h, x + .28 * h, y + .38 * h]) > 0:
+                bad.append((M.G["id"], it["t"], x, y))
+    return bad
+
+
+def look_checks(b, work, errs, masks):
+    at = dt.datetime.fromisoformat("2026-09-26T16:43:00+09:00")
+    lap = lambda a, z: max(0, min(a[2], z[2]) - max(a[0], z[0])) if a and z and a[1] < z[3] - 2 and z[1] < a[3] - 2 else 0
+
+    # K1: 가운데 멈춘 이웃 앞을 다른 이웃이 지나간다. 앞사람 얼굴이 뒷사람 발밑(이름표 자리)을 지나는 깊이
+    def passers(name, subs):
+        url, srv = serve(cut(work, name, crowd(0, "board", 2, 0), subs))
+        g = page(b, PC, url, "mode=now&weather=off&district=center", errs, at=at)
+        ids = [p["id"] for p in g.evaluate(BOX_JS)["people"]]
+        n, worst = 0, 0
+        for x0, x1 in ((300, 640), (640, 300)):
+            g.evaluate("([a, z, x0, x1]) => { Plaza.place(a, 470, 470); Plaza.place(z, x0, 556, [x1, 556]); }", [*ids, x0, x1])
+            for _ in range(90):
+                g.clock.run_for(40)
+                P = {p["id"]: p for p in g.evaluate(BOX_JS)["people"]}
+                A, Z = P[ids[0]], P[ids[1]]
+                if not Z["walking"]:
+                    break
+                n += abs(A["x"] - Z["x"]) < 40
+                worst = max(worst, lap(A["tag"], Z["face"]), lap(Z["tag"], A["face"]))
+        g.context.close()
+        srv.shutdown()
+        return n, round(worst, 1)
+    n, w = passers("look_pass", ())
+    C.check("K1", "멈춘 이웃 앞을 지나가는 이웃: 이름표가 서로의 얼굴을 안 덮는다", n >= 10 and w <= 2, f"앞을 지난 표본 {n} · 가장 많이 덮은 폭 {w}px")
+    n, w = passers("look_pass_cut", [(" && !hitAny(b, pass)", ""), (" && !hitAny(b, passing(q))", "")])
+    C.check("K1", "자 검사: 지나가는 얼굴을 안 보는 사본은 「덮음」", w > 10, f"표본 {n} · {w}px")
+
+    # K2
+    seats_json = json.loads((REPO / "images" / "iso" / "layout" / "seats.json").read_text(encoding="utf-8"))
+    cells = lambda S: [p for z in S["slots"].values() for p in z] + S["free"] + S["narr"]
+    bad = [q for d, M in masks.items() for q in on_roof(M, cells(seats_json[d]))]
+    C.check("K2", "지붕 있는 물건 뒤의 칸은 모두 발밑 바닥이 보인다", not bad, f"칸 {sum(len(cells(seats_json[d])) for d in masks)} · 걸림 {bad[:4]}")
+    sys.path.insert(0, str(REPO / "images" / "iso"))
+    import seats
+    keep, seats.ROOF = seats.ROOF, set()
+    bad = on_roof(masks["east"], cells(seats.search("east")[3]))
+    seats.ROOF = keep
+    C.check("K2", "자 검사: 지붕 규칙을 뺀 자리 셈은 걸린다", len(bad) > 10 and {"spring", "cafe"} <= {q[1] for q in bad}, f"걸린 칸 {len(bad)}")
+
+    # K3
+    def under(name, subs):
+        out, seen = {}, 0
+        for tag, fn, d in (("게시판 열넷", crowd(10, "board", 14, 0), "center"), ("분수 여덟", crowd(0, "board", 8, 0), "center"), ("노점 여섯", crowd(6, "market", 6, 0), "west"), ("카페 넷", crowd(4, "cafe", 4, 0), "east"), ("거울샘 넷", crowd(4, "spring", 4, 0), "east")):
+            url, srv = serve(cut(work, name, fn, subs))
+            for q in ("mode=now&motion=0", "mode=replay&motion=0") if not subs and d == "center" else ("mode=now&motion=0",):
+                g = page(b, PHONE, url, f"{q}&weather=off&district={d}", errs)
+                r = g.evaluate(BOX_JS)
+                ui = g.evaluate("() => { const w = document.getElementById('pzWrap').getBoundingClientRect(); return [...document.querySelectorAll('#pzZoom, .pz-wrap > [data-z=follow]')].map((e) => e.getBoundingClientRect()).filter((q) => q.width).map((q) => [q.left - w.left, q.top - w.top, q.right - w.left, q.bottom - w.top]); }")
+                seen += len(r["people"])
+                hid = [p["name"] for p in r["people"] if any(lap([p["x"] - p["h"] * .3, p["y"] - p["h"], p["x"] + p["h"] * .3, p["y"]], z) > 1 for z in ui)]
+                if hid:
+                    out[tag + (" 리플레이" if "replay" in q else "")] = hid
+                g.context.close()
+            srv.shutdown()
+        return out, seen
+    bad, n = under("look_btn", ())
+    C.check("K3", "폰 시작 화면: 무대 단추가 이웃 몸을 안 가린다", not bad and n > 30, f"이웃 {n} · 가림 {bad}")
+    bad, n = under("look_btn_cut", [("return !!q && (overlap(body, q.zoom)", "return false && (overlap(body, q.zoom)")])
+    C.check("K3", "자 검사: 단추 자리를 안 비우는 사본은 「가림」", bool(bad), f"{bad}")
+
+    # K4
+    def sign(name, subs):
+        url, srv = serve(cut(work, name, crowd(0, "board", 2, 0), subs))
+        g = page(b, PC, url, "mode=now&weather=off&district=center", errs, at=at)
+        i = g.evaluate(BOX_JS)["people"][0]["id"]
+        g.evaluate("(i) => { const e = [...document.querySelectorAll('#pzThings .pz-door[data-d=center]')].sort((a, b) => b.dataset.x - a.dataset.x)[0], x = +e.dataset.at, y = +e.dataset.y; e.id = 'k4'; Plaza.place(i, x - 130, y + 26, [x + 50, y + 26]); }", i)
+        n = over = 0
+        for _ in range(80):
+            g.clock.run_for(40)
+            q = g.evaluate("(i) => { const e = document.getElementById('k4'), f = document.querySelector(`#pzFigures .pz-agent[data-id='${i}']`), s = f.querySelector('.pz-spr').getBoundingClientRect(), r = e.getBoundingClientRect(), z = (x) => +getComputedStyle(x).zIndex || 0; return [Math.min(s.right, r.right) - Math.max(s.left, r.left) > s.width * .5 && s.top < r.bottom && r.top < s.bottom, z(e) > z(f.querySelector('.pz-body'))  && z(e) > (+getComputedStyle(f).getPropertyValue('--z') || 0)]; }", i)
+            n += q[0]
+            over += q[0] and q[1]
+        g.context.close()
+        srv.shutdown()
+        return n, over
+    n, o = sign("look_sign", ())
+    C.check("K4", "문 팻말은 지나가는 이웃을 안 가린다", n >= 5 and o == 0, f"겹친 표본 {n} · 팻말이 위 {o}")
+    n, o = sign("look_sign_cut", [('e.classList.toggle("behind",', 'void (')])
+    C.check("K4", "자 검사: 팻말을 안 내리는 사본은 「가림」", o >= 5, f"표본 {n} · 팻말이 위 {o}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work")
     ap.add_argument("--capture")
-    ap.add_argument("--only", help="map,occ,crowd,touch,sky,det,walk,stall,motion,flat,load,open 가운데 쉼표로")
+    ap.add_argument("--only", help="map,occ,crowd,touch,sky,det,walk,stall,motion,look,flat,load,open 가운데 쉼표로")
     ap.add_argument("--flat-before", default="85c2943", help="?view=flat 이 같아야 할 앞 판 커밋")
     a = ap.parse_args()
     from playwright.sync_api import sync_playwright
@@ -758,7 +869,7 @@ def main():
     cap = Path(a.capture) if a.capture else None
     if cap:
         cap.mkdir(parents=True, exist_ok=True)
-    want = set((a.only or "map,occ,crowd,touch,sky,det,walk,stall,motion,flat,load,open").split(","))
+    want = set((a.only or "map,occ,crowd,touch,sky,det,walk,stall,motion,look,flat,load,open").split(","))
     errs: list = []
     url, srv = serve(site(work, "main"))
     with sync_playwright() as p:
@@ -780,6 +891,8 @@ def main():
             stall_checks(b, work, errs)
         if "motion" in want:
             motion_checks(b, url, errs)
+        if "look" in want:
+            look_checks(b, work, errs, masks)
         if "load" in want:
             load_checks(b, url, errs)
         if "open" in want:

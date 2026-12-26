@@ -4,6 +4,7 @@
  - 발은 바닥 안, 물건 발자국에서 0.35 m 넘게
  - 몸 상자(폭 0.7 H)가 물건 뒤로 숨지 않고(몸의 4% 안), 물건을 가리지 않는다(물건 그림의 4.5% 안). 그래서 게시판 바로 앞은 늘 비어 있다
  - 같은 구역 자리끼리, 그리고 모든 구역의 앞자리(FIRST)끼리 몸·이름표가 안 겹친다. 이름표는 폰 시작 배율(가장 빡빡함)에서 다섯 글자 폭
+ - 지붕 있는 물건(ROOF) 뒤에서는 발밑 바닥이 보여야 한다. 지붕 바로 위에 발이 놓이면 지붕에 올라선 것처럼 보인다(지나가는 것은 괜찮다)
  - 빈 땅(LOTS)과 이야기꾼 자리(NARR)는 이웃 자리와 떨어뜨린다
 """
 from __future__ import annotations
@@ -20,6 +21,8 @@ import geo
 TALL = {"west": 93, "center": 84, "east": 93}          # 1.46 m
 TAG = {"west": (150, 38), "center": (128, 33), "east": (150, 38)}   # 폰 시작 배율에서 11 px 글자 다섯 + 여백
 # 빈 땅 [발끝 가운데 x, 발끝 y, 폭, 높이]. W1 은 눈사람(폭 130, 높이 125 안팎)이 들어올 자리
+# 지붕·파라솔·차양이 있는 물건: 그 뒤에서 발밑 바닥이 안 보이면 지붕 위에 선 것처럼 읽힌다
+ROOF = {"spring", "cafe", "well", "seed", "stall", "gold", "doorway"}
 LOTS = {"west": {"W1": (452, 706, 150, 130), "W2": (1092, 734, 150, 130)}, "center": {}, "east": {}}
 # 구역: (가까이 서고 싶은 곳들 (u, w), 자리 수, 앞자리 수). 앞자리는 폰 시작 화면(중앙 x 316~1060, y ~593) 안쪽을 먼저 본다
 WANT = {
@@ -77,6 +80,8 @@ class Board:
         for it in G["items"]:
             if geo.inside(p, it["poly"]) or geo.edge_dist(p, it["poly"]) < pad:
                 return False
+            if it["t"] in ROOF and behind(p, it) and self.count(it["n"], under(d, x, y)):
+                return False
             c = self.count(it["n"], b)
             if not c:
                 continue
@@ -86,6 +91,12 @@ class Board:
             elif it["zone"] and c > max(15, self.sum[it["n"]][-1, -1] * .045):
                 return False
         return True
+
+
+def under(d, x, y):
+    """발과 발밑 바닥(이름표가 놓이는 데까지)"""
+    h = TALL[d]
+    return x - .3 * h, y - .12 * h, x + .3 * h, y + .4 * h
 
 
 def behind(p, it):

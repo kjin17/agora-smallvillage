@@ -783,6 +783,7 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso .iso-l.off { visibility: hidden; }
 .pz-iso .iso-l.short em { display: none; }
 .pz-iso .iso-l.fade { opacity: .3; }
+.pz-iso .pz-door.behind { z-index: 2; }
 .pz-iso .pz-door { font-size: 12.5px; padding: 3px 9px; border: 1.5px solid #b99a6b; background: rgba(255, 250, 236, .95); }
 .pz-iso .pz-stallsign { max-width: min(150px, calc(146px * var(--pz-k, 1))); }   /* 노점 간격(장면 156)보다 좁게. 확대하면 넓어진다 */
 .pz-iso .pz-benchmore { transform-origin: 50% 100%; transform: translate(-50%, -100%) scale(var(--pz-u, 1)); }
