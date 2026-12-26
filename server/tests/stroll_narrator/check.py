@@ -2180,10 +2180,11 @@ START_TRAP = [("sort((x, y) => far(x) - far(y));\n        // 나갈 길이", "so
 NO_WAYS = [("can = ways.length ? ways : all;", "can = all;")]
 # 입체는 자리 고르는 길이 따로다(isoNarrStart·isoNarrCells). 첫 자리를 정하는 때는 자료가 오는 순서에 따라 달라, 그 함수를 화면에서 직접 불러 잰다:
 # 고른 칸을 드나드는 길을 다 막고 다시 고르게 하면 나갈 길이 있는 다른 칸을 골라야 한다
-START_TRAP_ISO = [("    const way = (p) => { if (", "    const way = (p) => { if ([String(a), String(p)].includes(window.__trap)) return false; if ("),
+START_TRAP_ISO = [("    const way = (p, s = a) => { if (", "    const way = (p, s = a) => { if ([String(s), String(p)].includes(window.__trap)) return false; if ("),
                   ("  function narrChoose(about, d, k, leg, a, said, now) {\n", "  window.__startTest = () => { const r = isoAt(0, DISTRICTS[0].iso.narr[0]), B = narrBoxes(), n = isoNarrCells('west', r, false, B).length; window.__trap = null; const a = isoNarrStart('west', r, B); "
                    "window.__trap = String(a); const b = isoNarrStart('west', r, B), out = isoNarrCells('west', b, true, B).length; window.__trap = null; return { cells: n, a, b, out }; };\n  function narrChoose(about, d, k, leg, a, said, now) {\n")]
-NO_WAYS_ISO = [("from = can.length ? can : list;", "from = list;")]
+# PC 는 칸을 고를 때부터 한 걸음도 못 나갈 칸을 뒤로 미룬다(roomy). 사본은 두 보호를 다 뺀다
+NO_WAYS_ISO = [("from = can.length ? can : list;", "from = list;"), ("if (S.phone || roomy(p)) out.push(p);", "if (true) out.push(p);")]
 
 
 def start_checks_iso(C, browser, work: Path) -> None:
