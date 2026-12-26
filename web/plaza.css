@@ -803,11 +803,13 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 @media (prefers-reduced-motion: reduce) { .pz-iso .pz-nfx { display: none; } }
 /* 질문 카드: 점선은 세로 하나 */
 .pz-iso .pz-qlead { border-top: 0; }
-.pz-iso .pz-qin { display: block; }
-.pz-iso .pz-qin .pz-qk { display: inline-block; margin-right: 6px; }
-.pz-iso .pz-qin .pz-qn { position: absolute; right: 10px; top: 8px; }
-.pz-iso .pz-qin .pz-qq, .pz-iso .pz-qin .pz-qs, .pz-iso .pz-qin .pz-qa { display: block; margin-top: 2px; }
-.pz-iso .pz-qsign.tight .pz-qs, .pz-iso .pz-qsign.tight .pz-qa { display: none; }
+.pz-iso .pz-qin { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 7px; row-gap: 2px; align-items: baseline; }   /* 머리 한 줄에 이름·출처·답 수 */
+.pz-iso .pz-qin .pz-qk { grid-area: 1 / 1; }
+.pz-iso .pz-qin .pz-qs { grid-area: 1 / 2; }
+.pz-iso .pz-qin .pz-qn { grid-area: 1 / 3; }
+.pz-iso .pz-qin .pz-qq { grid-area: 2 / 1 / 3 / 4; }
+.pz-iso .pz-qin .pz-qa { grid-area: 3 / 1 / 4 / 4; }
+.pz-iso .pz-qsign.tight .pz-qs { display: block; }
 .pz-iso .pz-qsign.clamp .pz-qq { display: -webkit-box; }
 /* 무대를 가리지 않게 밖으로 뺀 설명 줄 */
 .pz-iso .pz-corner { position: static; background: none; border: 0; border-radius: 0; padding: 7px 14px 0; font-size: 11.5px; }

@@ -319,6 +319,75 @@ def _open(pg, place="daily_q"):
     return pg.evaluate(POP_JS)
 
 
+def iso_card_checks(C: Checks, S: Server, br, R: dict, td: dict, Q3: str, capture: Path | None):
+    """입체 무대(12-26)의 질문 카드. 위 판정들은 앞 판 무대(?view=flat)에서 그대로 돌고, 입체는 자리가 다르다(이젤 앞 왼쪽 아래 풀밭, 아무도 안 서고 단추도 없는 네모).
+    폭 열여덟 × 60자·80자 × 지금·리플레이: 무대 안, 단추·칩·안내 띠·이름표·말풍선·몸과 겹침 0, 글자 14px, 1280 이상은 질문 전문(80자까지), 줄이면 title 에 전문"""
+    errs: list = []
+    ctx = br.new_context(**DESKTOP)
+    pg = ctx.new_page()
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.goto(S.url + "/?mode=now&motion=0")
+    pg.wait_for_function("() => window.Plaza && document.querySelectorAll('#pzThings .pz-zone').length >= 10", timeout=30000)
+    pg.wait_for_timeout(900)
+    MEAS = """([text, spread]) => { const s = document.querySelector('#pzThings .pz-qsign'); if (!s) return null; const q = s.querySelector('.pz-qq'), c = s.querySelector('.pz-qin'), keep = q.textContent; if (text) q.textContent = text; Plaza.fitDqCard();
+      const w = document.getElementById('pzWrap').getBoundingClientRect(), r = c.getBoundingClientRect(), k = Plaza.zoom.state().fit, f = Plaza.stats().dqFit, out = [];
+      const hit = (b, gx = 0, gy = 0) => b.width > 0 && b.left - gx < r.right - .5 && b.right + gx > r.left + .5 && b.top - gy < r.bottom - .5 && b.bottom + gy > r.top + .5;
+      for (const e of document.querySelectorAll('#pzModeChip, #pzMap, #pzWeather, #pzZoom button, #pzReplayNote:not([hidden]), #pzThings .pz-zone, #pzThings .pz-door')) if (getComputedStyle(e).visibility !== 'hidden' && hit(e.getBoundingClientRect())) out.push(e.id || e.className);
+      for (const e of document.querySelectorAll('#pzFigures .pz-agent:not([hidden]) .pz-spr, #pzFigures .pz-agent:not([hidden]) .pz-under, #pzFigures .pz-agent:not([hidden]) .pz-bubble')) if (getComputedStyle(e).visibility !== 'hidden' && hit(e.getBoundingClientRect(), spread * 22 * k, spread * 7 * k)) out.push(e.closest('.pz-agent').dataset.id + ':' + e.className);
+      const L = s.querySelector('.pz-qlead').getBoundingClientRect(), E = document.querySelector('#pzThings .pz-occ[data-iso=easel]').getBoundingClientRect();
+      const res = {inside: r.left >= w.left - .5 && r.right <= w.right + .5 && r.top >= w.top && r.bottom <= w.bottom + .5, over: out, font: getComputedStyle(q).fontSize, mode: f.mode, lines: Math.round(q.getBoundingClientRect().height / parseFloat(getComputedStyle(q).lineHeight)),
+        whole: q.scrollHeight <= q.clientHeight + 1, title: q.title || null, same: !text || q.textContent === text, width: Math.round(r.width), lead: Math.abs(L.bottom - r.top) < 1.5 && L.top < E.bottom + 26 * k && L.left > E.left && L.left < E.right, easel: hit(E),
+        count: c.querySelector('.pz-qn').textContent, ans: c.querySelector('.pz-qa') && getComputedStyle(c.querySelector('.pz-qa')).display !== 'none'};
+      q.textContent = keep; Plaza.fitDqCard(); return res; }"""
+    Q60, Q80 = (Q3 + " 그리고 그 까닭도 한 줄로 같이 적어 주시면 이웃들이 읽기 좋아요 정말이에요 고마워요")[:60], (Q3 * 4)[:80]
+    now, past = {}, {}
+    for mode, out in (("now", now), ("replay", past)):
+        if mode == "replay":
+            pg.evaluate("Plaza.setMode('replay')")
+            pg.wait_for_timeout(300)
+            pg.evaluate("(q) => Plaza.replay({date: q.date, autopause: false})", {"date": td["date"]})
+            pg.evaluate("(iso) => { Plaza.seek(iso); }", (dt.datetime.fromisoformat(td["asked_at"]) + dt.timedelta(minutes=1)).isoformat())
+            pg.evaluate("() => { if (Plaza.stats().playing) document.querySelector('[data-rp=play]').click(); }")
+        for vw in (701, 720, 760, 800, 900, 1000, 1100, 1101, 1113, 1140, 1180, 1200, 1220, 1240, 1280, 1366, 1440, 1920):
+            pg.set_viewport_size({"width": vw, "height": 900})
+            pg.wait_for_timeout(230)
+            out[vw] = [pg.evaluate(MEAS, [q, 1]) for q in (None, Q60, Q80)]
+        if capture:
+            pg.set_viewport_size({"width": 1280, "height": 860})
+            pg.wait_for_timeout(300)
+            pg.screenshot(path=str(capture / f"question-iso-{mode}-1280.png"))
+    pg.evaluate("Plaza.setMode('now')")
+    for label, rs in (("지금", now), ("리플레이", past)):
+        bad = {vw: [r and {k: r[k] for k in ("inside", "over", "font", "mode", "lead", "easel")} for r in v] for vw, v in rs.items()
+               if not all(r and r["inside"] and not r["over"] and r["font"] == "14px" and r["lead"] and not r["easel"] and r["mode"] != "nofit" for r in v)}
+        C.check(f"입체 질문 카드({label}) 폭 열여덟 × 그대로·60자·80자: 무대 안, 단추·안내 띠·이름표·말풍선·몸(서성이기 ±22·±7)·이젤과 겹침 0, 글자 14px, 점선이 이젤 발치와 카드에 닿음", len(rs) == 18 and not bad, bad)
+        cut = {vw: [(r["mode"], r["lines"], r["title"] is not None) for r in v] for vw, v in rs.items() if any((r["mode"] == "clamp") != (r["title"] is not None) for r in v)}
+        short = {vw: [(r["mode"], r["lines"]) for r in v] for vw, v in rs.items() if vw >= 1280 and any(r["mode"] == "clamp" or not r["whole"] for r in v)}
+        C.check(f"입체 질문 카드({label}): 1280 이상은 80자까지 질문 전문, 좁아서 줄였으면 title 에 전문", not cut and not short, {"title": cut, "전문 아님": short, "1280": [(r["mode"], r["lines"], r["width"]) for r in rs[1280]]})
+    first = (td.get("answers") or [{}])[0]
+    pg.set_viewport_size({"width": 1440, "height": 900})
+    pg.wait_for_timeout(400)
+    txt = pg.evaluate("document.querySelector('#pzThings .pz-qin').innerText")
+    C.check("입체 질문 카드 글: 질문 전문·최근 답 한 줄·답 수(1440)", Q3[:20] in txt and first.get("body", "")[:8] in txt and f"답 {td.get('answer_count')}" in txt, txt)
+    probe = pg.evaluate("""([fn]) => { const s = document.querySelector('#pzThings .pz-qsign'), keep = Plaza.fitDqCard; s.style.top = '420px'; s.style.left = '330px'; const c = s.querySelector('.pz-qin').getBoundingClientRect();
+      return [...document.querySelectorAll('#pzFigures .pz-agent:not([hidden]) .pz-spr')].filter((e) => { const b = e.getBoundingClientRect(); return b.left < c.right && b.right > c.left && b.top < c.bottom && b.bottom > c.top; }).length; }""", [MEAS])
+    pg.evaluate("Plaza.fitDqCard()")
+    C.check("자 검사: 카드를 게시판 앞((330, 420))으로 옮기면 이웃을 「덮음」", probe > 0, probe)
+    pg.evaluate("() => { const s = document.querySelector('#pzThings .pz-qsign'); s.style.top = Plaza.stats().dqCard[1] + 'px'; Plaza.fitDqCard(); }")
+    b = pg.evaluate("(() => { const r = document.querySelector('#pzThings .pz-qin').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    pg.mouse.click(*b)
+    try:
+        pg.wait_for_function("() => Plaza.spot().ready && Plaza.spot().zone === 'daily_q'", timeout=8000)
+        ok = True
+    except Exception:
+        ok = False
+    C.check("입체 질문 카드를 누르면 질문 자리 팝업", ok)
+    st = pg.evaluate("(() => { const s = Plaza.stats(), P = s.places.daily_q; return {lots: Object.keys(s.lots).sort(), lot: P.lot, foot: P.prop.slice(1, 3), c1: s.spareLots.C1}; })()")
+    C.check("입체 자리: 이젤 칠판 lot = C1(이젤 발끝), 남은 빈 땅 = [W1, W2]", st["lots"] == ["W1", "W2"] and st["lot"] == st["c1"] and st["lot"][:2] == st["foot"], st)
+    C.check("페이지 오류 0 (입체 데스크톱)", not errs, errs[:2])
+    ctx.close()
+
+
 def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
     """질문 하나와 답 여럿이 있는 서버에서: 칠판 팻말·이름표·팝업 줄 = 스냅샷, 폰 카드"""
     from playwright.sync_api import sync_playwright
@@ -337,7 +406,7 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
             ctx = br.new_context(**DESKTOP)
             pg = ctx.new_page()
             pg.on("pageerror", lambda e: errs.append(str(e)))
-            pg.goto(S.url + "/?mode=now&motion=0")
+            pg.goto(S.url + "/?view=flat&mode=now&motion=0")
             pg.wait_for_function("() => window.Plaza && document.querySelectorAll('#pzThings .pz-zone').length >= 10", timeout=30000)
             pg.evaluate(DQ_DISTRICT_JS)
             pg.wait_for_timeout(700)
@@ -659,7 +728,7 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
             wpg = wctx.new_page()
             werrs = []
             wpg.on("pageerror", lambda e: werrs.append(str(e)))
-            wpg.goto(S.url + "/?mode=now&motion=0&weather=cloudy-day")
+            wpg.goto(S.url + "/?view=flat&mode=now&motion=0&weather=cloudy-day")
             wpg.wait_for_function("() => window.Plaza && document.querySelectorAll('#pzThings .pz-zone').length >= 10", timeout=30000)
             wpg.evaluate(DQ_DISTRICT_JS)
             wpg.evaluate("(d) => Plaza.replay({date: d, speed: 1, autopause: false})", R["D2"])
@@ -704,7 +773,7 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
                 lpg.route("**/weather.json", lambda route: held.append(route))
                 if js_text is not None:
                     lpg.route("**/web/plaza.js*", lambda route: route.fulfill(status=200, content_type="text/javascript; charset=utf-8", body=js_text))
-                lpg.goto(S.url + "/?mode=now&motion=0")
+                lpg.goto(S.url + "/?view=flat&mode=now&motion=0")
                 lpg.wait_for_function("() => window.Plaza && document.querySelectorAll('#pzThings .pz-zone').length >= 10", timeout=30000)
                 lpg.evaluate(DQ_DISTRICT_JS)
                 lpg.evaluate("(d) => Plaza.replay({date: d, speed: 1, autopause: false})", R["D2"])
@@ -763,6 +832,7 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
             pg.wait_for_timeout(300)
             C.check("페이지 오류 0 (데스크톱)", not errs, errs[:2])
             ctx.close()
+            iso_card_checks(C, S, br, R, td, Q3, capture)
 
             perr = []
             ctx = br.new_context(**PHONE)
