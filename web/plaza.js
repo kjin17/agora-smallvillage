@@ -5846,6 +5846,7 @@
       if (st.arrived === null) { st.arrived = st.start + walkMs; st.side = st.said || (st.via && st.via.length) ? null : narrSide(st.b, narrBoxes(), st.arrived); }
       const go = st.arrived + (st.side ? NARR_TALK_MS : st.via && st.via.length ? 0 : NARR_REST_MS);
       if (t < go) return;
+      if (ISO && (st.k + 1) * NARR_SLOT_MS - go < 800) return;   // 칸이 끝나기 직전이면 다음 칸에서 나선다(0.2초 걷다가 방향을 바꾸지 않게)
       st.said = st.said || !!st.side;   // 다 말했거나 띠로 말할 땐 또 걷는다
       narrLeg(st, go);
     }
