@@ -725,7 +725,8 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso .pz-bg, .pz-iso .pz-sky, .pz-iso .pz-night { left: var(--pl); top: var(--pt); width: var(--pw); height: var(--ph); }
 .pz-iso .pz-fx { left: -1420px; top: -260px; width: 4200px; height: 1300px; z-index: 790; }   /* 비·눈은 물건 조각과 이웃 위로(조각만 안 젖어 보이지 않게), 글자 아래로 */
 .pz-iso .pz-fx i:first-child, .pz-iso .pz-fx i:last-child { height: 1500px; }
-.pz-iso .pz-sky.lite { opacity: .55; }
+.pz-iso .pz-sky, .pz-iso .pz-night { z-index: 785; }   /* 안개·뇌우 톤과, 변형 그림이 없을 때의 덧칠은 물건 조각과 이웃까지 함께 덮는다(조각만 밝게 떠 보이지 않게). 글자는 그 위 */
+.pz-iso .pz-sky.lite { opacity: .6; }
 /* 물건 조각: 배경과 같은 그림이라 제자리에서는 안 보이고, 뒤로 간 이웃을 가릴 때만 드러난다 */
 .pz-iso .pz-thing { transform: none; }
 .pz-iso .pz-thing[data-iso=tree]:not([data-place]) { pointer-events: none; }
@@ -741,7 +742,7 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso .pz-agent:focus-visible { outline: none; }
 .pz-iso .pz-agent:focus-visible .pz-tag { outline: 2px solid var(--pz-blue); outline-offset: 2px; }
 .pz-iso .pz-stage[data-mood=night] .pz-spr, .pz-iso .pz-stage[data-mood=snow-night] .pz-spr { filter: brightness(.84) saturate(.92); }
-.pz-iso .pz-stage[data-night=tint] .pz-spr { filter: brightness(.74) saturate(.85); }
+.pz-iso .pz-stage[data-night=tint] .pz-spr { filter: none; }
 .pz-iso .pz-stage[data-mood=dusk] .pz-spr { filter: sepia(.14) saturate(1.06) brightness(.97); }
 .pz-iso .pz-stage[data-mood=gray] .pz-spr { filter: saturate(.9) brightness(.96); }
 .pz-iso .pz-under { position: absolute; left: 0; top: 0; z-index: 910; width: max-content; display: flex; flex-direction: column; align-items: center; gap: 1px;

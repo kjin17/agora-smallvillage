@@ -1203,7 +1203,7 @@
       const talk = figs.filter((q) => q.f.bubble && q.f.bub), turn = S.phone && mine && talk.length > 1 ? talk.filter((q) => q.face.left >= V.left && q.face.right <= V.right && q.face.top >= V.top) : null;
       const speaker = turn && turn.length ? turn[S.motion ? Math.floor(ts / LB_TURN) % turn.length : 0] : null, bubs = [];
       for (const q of talk.sort((a, b) => (b === speaker) - (a === speaker) || b.y - a.y)) {
-        const { f, x, y, h } = q, el = f.bub, oth = others(q), tags = figs.filter((o) => o !== q && o.tag).map((o) => o.tag).concat(ntag ? [ntag] : []);
+        const { f, x, y, h } = q, el = f.bub, oth = others(q), bodies = whole(q), tags = figs.filter((o) => o !== q && o.tag).map((o) => o.tag).concat(ntag ? [ntag] : []);
         if (!f.bm) {   // 두 줄로 접힌 말풍선은 상자 폭을 글 폭에 맞춘다(브라우저는 줄을 접어도 상자를 상한 폭으로 둔다)
           el.classList.remove("mini"); el.style.width = "";
           const rg = document.createRange(); rg.selectNodeContents(el);
@@ -1213,7 +1213,7 @@
         }
         const [bw, bh] = [f.bm[0] * u, f.bm[1] * u], reach = Math.max(0, bw / 2 - 16 * u + h * 0.2), gap = 9 * u, cand = [];
         const cost = (b, c) => { const off = Math.max(0, V.left + 5 * u - b.left) + Math.max(0, b.right - V.right + 5 * u) + Math.max(0, V.top + 5 * u - b.top) + Math.max(0, b.bottom - V.bottom + 5 * u);
-          return c + (mine && off > 0 ? 40 + off * k : 0) + (hitAny(b, UI, 3) ? 60 : 0) + oth.filter((o) => overlap(b, o, 2)).length * 30 + tags.filter((o) => overlap(b, o, 2)).length * 25 + bubs.filter((o) => overlap(b, o, 4)).length * 30 + (hitAny(b, done.slice(0, 2)) ? 10 : 0) + goods.filter((o) => overlap(b, o)).length * 5; };
+          return c + (mine && off > 0 ? 40 + off * k : 0) + (hitAny(b, UI, 3) ? 60 : 0) + oth.filter((o) => overlap(b, o, 2)).length * 30 + bodies.filter((o) => overlap(b, o)).length * 12 + tags.filter((o) => overlap(b, o, 2)).length * 25 + bubs.filter((o) => overlap(b, o, 4)).length * 30 + (hitAny(b, done.slice(0, 2)) ? 10 : 0) + goods.filter((o) => overlap(b, o)).length * 5; };
         if (!speaker || q === speaker) {
           for (let i = -6; i <= 6; i++) for (const up of [0, 12, 26, 44]) { const dx = i / 6 * reach, b = box(x + dx, bw, y - h - gap - up * u - bh, y - h - gap - up * u); cand.push({ side: "top", dx: dx * k, up, b, c: cost(b, Math.abs(i) + up * 0.35) }); }
           for (const sd of ["right", "left"]) for (const up of [0, -0.4, 0.4]) { const r = h * 0.36 + gap, cy = y - h * 0.66 + up * bh, b = { left: sd === "right" ? x + r : x - r - bw, right: sd === "right" ? x + r + bw : x - r, top: cy - bh / 2, bottom: cy + bh / 2 }; cand.push({ side: sd, dx: 0, up: up * f.bm[1], b, c: cost(b, 9 + Math.abs(up) * 4) }); }
@@ -5571,28 +5571,58 @@
   }
   /** 다음에 갈 자리(said = 이 칸 마디를 말풍선으로 이미 말함 → 말풍선 자리를 안 따진다): 몸이 설 수 있고 길이 트인 곳 가운데 말풍선이 들어가는 곳 먼저, 가까운 NARR_NEAR 개 중 씨앗으로 하나.
       길이 트인 곳이 없는데 지금 자리가 이웃과 겹치면 가장 가까운 빈 자리로 비켜난다. 그마저 없으면 stuck(제자리) */
-  /** 입체: 제 자리들이 다 붐비면(중앙에 열넷이 서면 바닥이 찬다) 설 수 있는 칸 가운데 가장 가까운 빈 칸. 셈으로 먼저 거르고 몇 곳만 실제로 잰다 */
-  function isoNarrCell(d, a, B) {
+  /** 입체 이야기꾼 자리: 제 자리와 설 수 있는 칸(free)을 다 후보로 두고, 이웃의 정해진 자리·이름표(서성이는 폭까지)와 안 닿는 칸을 셈으로 고른다.
+      말풍선이 들어가는지와 무대 위 단추는 가까운 몇 곳만 실제로 잰다. 폰은 지금 보이는 화면 안을 먼저. from = 여기서 걸어갈 곳(길이 물건과 이웃에 안 막힘) */
+  function isoNarrCells(d, a, from, B) {
+    const D = DISTRICTS.find((x) => x.id === d), u = ISO_TAG_U[D.i], V = zoom.box(), g = NARR_BODY_GAP, near = (p) => Math.hypot(p[0] - a[0], p[1] - a[1]);
+    const others = [];
+    for (const f of S.agents.values()) if (f.shown && !f.crowd && f.target && distOf(f.target[0]) === D.i) {
+      const pace = S.motion && PACERS.has(f.zone) && !f.dim && !f.rest;
+      for (const b of strollBoxes(f, f.target, S.mode === "now").slice(0, 2)) others.push(pace ? { left: b.left - 22, right: b.right + 22, top: b.top - 7, bottom: b.bottom + 7 } : b);
+    }
+    const mine = ([x, y]) => { const h = heightAt(y, x); return [box(x, h * 0.6, y - h, y), box(x, 84 * u, y + 4, y + 4 + 19 * u)]; };
+    const clear = (p) => { const m = mine(p); return !others.some((b) => m.some((q) => overlap(q, b, g))); };
+    const seen = (p) => { const m = mine(p); return !S.phone || (m[0].left > V.left && m[0].right < V.right && m[0].top > V.top && m[1].bottom < V.bottom); };
+    const way = (p) => { if (isoRoute(a, p).length > 1) return false; const n = Math.ceil(near(p) / 36); for (let i = 1; i < n; i++) if (!clear([a[0] + (p[0] - a[0]) * i / n, a[1] + (p[1] - a[1]) * i / n])) return false; return true; };
+    const all = [...D.iso.narr, ...D.iso.free].map((p) => isoAt(D.i, p)).map((p) => [p, near(p)]).filter(([p, q]) => (from ? q > 60 && q < 460 : true) && clear(p)).sort((x, y) => x[1] - y[1]);
+    const vis = all.filter(([p]) => seen(p)), list = vis.length ? vis : all, out = [], far = list.filter(([, q]) => q >= NARR_STEP);
+    for (const [p] of from && far.length ? [...far, ...list] : list) {
+      if (out.length >= 12) break;
+      if (out.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 34) || (from && !way(p)) || !narrStands(p, B)) continue;
+      out.push(p);
+    }
+    return out;
+  }
+  /** 바닥이 꽉 찼을 때: 얼굴끼리는 안 겹치고 이름표가 가장 덜 걸리는 칸에 선다(자리가 나면 다음 걸음에 옮긴다) */
+  function isoNarrLeast(d, a) {
     const D = DISTRICTS.find((x) => x.id === d), u = ISO_TAG_U[D.i], others = [...S.agents.values()].filter((f) => f.shown && !f.crowd && f.target && distOf(f.target[0]) === D.i).map((f) => strollBoxes(f, f.target, false));
-    const cells = D.iso.free.map((p) => isoAt(D.i, p)).filter(([x, y]) => { const h = heightAt(y, x), mine = [box(x, h * 0.6, y - h, y), box(x, 80 * u, y + 4, y + 4 + 18 * u)]; return !others.some((o) => o.some((b) => mine.some((m) => overlap(m, b, 6)))); });
-    const near = (p) => Math.hypot(p[0] - a[0], p[1] - a[1]), got = cells.sort((p, q) => near(p) - near(q)).slice(0, 8).find((p) => narrStands(p, B));
-    if (got) return { i: -1, p: got };
-    // 바닥이 꽉 찼으면 얼굴끼리는 안 겹치고 이름표가 가장 덜 걸리는 칸에 선다(자리가 나면 다음 걸음에 옮긴다)
     const head = (b) => ({ ...b, bottom: b.top + (b.bottom - b.top) * 0.64 });
-    const cost = (p) => { const [x, y] = p, h = heightAt(y, x), b = box(x, h * 0.6, y - h, y), t = box(x, 80 * u, y + 4, y + 4 + 18 * u);
-      return others.reduce((n, o) => n + (overlap(head(b), head(o[0]), 4) ? 5000 : 0) + (overlap(b, o[0]) ? 300 : 0) + (overlap(t, o[0]) || overlap(b, o[1]) ? 120 : 0) + (overlap(t, o[1]) ? 200 : 0), near(p) * 0.2); };
+    const cost = ([x, y]) => { const h = heightAt(y, x), b = box(x, h * 0.6, y - h, y), t = box(x, 80 * u, y + 4, y + 4 + 18 * u);
+      return others.reduce((n, o) => n + (overlap(head(b), head(o[0]), 4) ? 5000 : 0) + (overlap(b, o[0]) ? 300 : 0) + (overlap(t, o[0]) || overlap(b, o[1]) ? 120 : 0) + (overlap(t, o[1]) ? 200 : 0), Math.hypot(x - a[0], y - a[1]) * 0.2); };
     const best = [...D.iso.free, ...D.iso.narr].map((p) => isoAt(D.i, p)).map((p) => [p, cost(p)]).sort((p, q) => p[1] - q[1])[0];
-    return best && best[1] < 5000 ? { i: -1, p: best[0], stuck: true } : null;
+    return best && best[1] < 5000 ? best[0] : null;
+  }
+  function isoNarrChoose(about, d, k, leg, a, said, now, B) {
+    const open = isoNarrCells(d, a, true, B), talk = said ? [] : open.filter((p) => narrSide(p, B, now + Math.hypot(p[0] - a[0], p[1] - a[1]) / NARR_SPEED * 1000)), from = (talk.length ? talk : open).slice(0, NARR_NEAR);
+    if (from.length) return { i: -1, p: from[Math.floor(rng(`${about}~${d}~step~${k}~${leg}`)() * from.length)] };
+    if (narrStands(a, B)) return { i: null, p: a.slice() };
+    const next = isoNarrCells(d, a, false, B)[0] || isoNarrLeast(d, a);   // 길이 막혔어도 겹친 채 서 있지는 않는다
+    return next ? { i: -1, p: next, stuck: true } : { i: null, p: a.slice(), stuck: true };
+  }
+  /** 처음 나타날 자리(연출 끔이면 그대로 서 있을 자리): 씨앗 자리에서 가까운 빈 칸, 말풍선이 들어가는 곳 먼저 */
+  function isoNarrStart(d, r, B) {
+    const c = isoNarrCells(d, r, false, B);
+    return (c.find((p) => narrSide(p, B)) || c[0] || isoNarrLeast(d, r) || r).slice();
   }
   function narrChoose(about, d, k, leg, a, said, now) {
     const B = narrBoxes(), sp = NARR_SPOTS[d];
+    if (ISO) return isoNarrChoose(about, d, k, leg, a, said, now, B);
     const free = sp.map((p, i) => ({ i, p, d: Math.hypot(p[0] - a[0], p[1] - a[1]) })).filter((x) => x.d > 50 && narrStands(x.p, B)).sort((x, y) => x.d - y.d || x.i - y.i);
     const open = free.filter((x) => narrPathClear(a, x.p, B));
     const talk = said ? [] : open.filter((x) => narrSide(x.p, B, now + x.d / NARR_SPEED * 1000)), list = talk.length ? talk : open, long = list.filter((x) => x.d >= NARR_STEP);
     const from = (long.length ? long : list).slice(0, NARR_NEAR);
     if (from.length) return from[Math.floor(rng(`${about}~${d}~step~${k}~${leg}`)() * from.length)];
     if (narrStands(a, B)) return { i: null, p: a.slice() };
-    if (!free.length && ISO) { const c = isoNarrCell(d, a, B); if (c) return c; }
     return free[0] || { i: null, p: a.slice(), stuck: true };
   }
   function narrBuild() {
@@ -5645,6 +5675,7 @@
           let to = free.find((i) => narrSide(sp[i], B));
           if (to === undefined) to = free.length ? free[0] : 0;
           st = { key, d, about, k: null, leg: 0, line: elig[0], notice: null, prevLine: null, to, b: sp[to], stuck: !free.length };
+          if (ISO) Object.assign(st, { to: -1, b: isoNarrStart(d, sp[0], B), stuck: false });
         }
         st.side = narrSide(st.b, B); st.checked = now;
         NR.st = st;
@@ -5666,7 +5697,8 @@
         const all = sp.filter((p) => narrStands(p, B)).sort((x, y) => far(x) - far(y));
         // 나갈 길이 하나도 없는 자리에서 시작하면 이웃이 비켜날 때까지 내내 서 있는다(폰 중앙: 확대 단추가 오른쪽을 덮어 한 곳만 남을 때, 12-25)
         const ways = all.filter((p) => all.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) > 50 && narrPathClear(p, q, B))), can = ways.length ? ways : all;
-        at = (can.find((p) => narrSide(p, B)) || can[0] || (ISO && (isoNarrCell(d, r, B) || {}).p) || r).slice();
+        at = (can.find((p) => narrSide(p, B)) || can[0] || r).slice();
+        if (ISO) at = isoNarrStart(d, r, B);
       }
       st = { key, d, about, k, line, notice, prevLine, leg: -1, p: at };
       NR.st = st;
