@@ -1896,7 +1896,8 @@ KEEP_PACE = [("> 40) f.pace = null;", "> 40) f.pace = f.pace;")]
 
 def long_walks(w: list) -> list:
     """[(이웃, 이어 걸은 거리, 그 가운데 잔걸음(40px/s 아래)으로 이어 간 가장 긴 거리)…] 60px 넘게 이어 걸은 것만. 창 양끝에 걸친 걸음은 안 센다.
-    평균 빠르기로 재지 않는다: 칸이 바뀌기 직전의 서성이기(±22)가 산책에 바로 이어지면 멀쩡한 걸음도 평균이 느려진다. 문(한 표본에 200px 넘게)은 거리에서 뺀다"""
+    평균 빠르기로 재지 않는다: 칸이 바뀌기 직전의 서성이기(±22)가 산책에 바로 이어지면 멀쩡한 걸음도 평균이 느려진다. 문(한 표본에 200px 넘게)은 거리에서 뺀다.
+    입체는 떠난 곳에서 60px 넘게 멀어진 적이 있는 걸음만 센다: 제자리 서성이기(±22) 두 번이 쉬지 않고 이어지면 합이 60px 를 넘어 산책으로 잘못 읽힌다"""
     out, run = [], {}
     for i in range(1, len(w)):
         a, b = ({q["id"]: q for q in x["A"]} for x in (w[i - 1], w[i]))
@@ -1904,14 +1905,15 @@ def long_walks(w: list) -> list:
         for k in a.keys() & b.keys():
             d = ((a[k]["x"] - b[k]["x"]) ** 2 + (a[k]["y"] - b[k]["y"]) ** 2) ** 0.5
             if d > 3:
-                r = run.setdefault(k, {"all": 0.0, "slow": 0.0, "most": 0.0, "i": i})
+                r = run.setdefault(k, {"all": 0.0, "slow": 0.0, "most": 0.0, "i": i, "from": a[k], "far": 0.0})
+                r["far"] = max(r["far"], ((b[k]["x"] - r["from"]["x"]) ** 2 + (b[k]["y"] - r["from"]["y"]) ** 2) ** 0.5)
                 if d < 200:
                     r["all"] += d
                     r["slow"] = r["slow"] + d if d / sec < 40 else 0.0
                     r["most"] = max(r["most"], r["slow"])
             elif k in run:
                 r = run.pop(k)
-                if r["all"] > 60 and r["i"] > 1:
+                if r["all"] > 60 and r["i"] > 1 and (STAGE != "iso" or r["far"] > 60):
                     out.append((k[-4:], round(r["all"]), round(r["most"])))
     return out
 
