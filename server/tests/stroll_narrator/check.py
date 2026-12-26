@@ -1611,7 +1611,7 @@ def narrator_screen(C, browser, work: Path, cap: Path | None) -> None:
         errs += P.errs
         P.close()
         js = (REPO / "web" / "plaza.js").read_text(encoding="utf-8")
-        m = re.search(r"rumor: \{ spots: (\[\[.*?\]\]),", js)
+        m = re.search(r"rumor: \{ spots: (?:ISO \? .*? : )?(\[\[.*?\]\]),", js)
         rumor = [[1376 + p[0], p[1]] for p in (json.loads(m.group(1).replace("E + ", "")) if m else [])]
         if STAGE == "iso":
             rumor = [[1376 + p[0], p[1]] for p in SEATS["east"]["slots"]["rumor"]]
@@ -2173,9 +2173,34 @@ START_TRAP = [("sort((x, y) => far(x) - far(y));\n        // 나갈 길이", "so
               ("function narrPathClear(a, b, All) {\n", "function narrPathClear(a, b, All) {\n    if ([String(a), String(b)].includes(window.__trap)) return false;\n"),
               ("    st.leg += 1;\n", "    st.leg += 1;\n    if (window.__trap && String(st.p) !== window.__trap) window.__trap = 'left';\n")]
 NO_WAYS = [("can = ways.length ? ways : all;", "can = all;")]
+# 입체는 자리 고르는 길이 따로다(isoNarrStart·isoNarrCells). 첫 자리를 정하는 때는 자료가 오는 순서에 따라 달라, 그 함수를 화면에서 직접 불러 잰다:
+# 고른 칸을 드나드는 길을 다 막고 다시 고르게 하면 나갈 길이 있는 다른 칸을 골라야 한다
+START_TRAP_ISO = [("    const way = (p) => { if (", "    const way = (p) => { if ([String(a), String(p)].includes(window.__trap)) return false; if ("),
+                  ("  function narrChoose(about, d, k, leg, a, said, now) {\n", "  window.__startTest = () => { const r = isoAt(0, DISTRICTS[0].iso.narr[0]), B = narrBoxes(), n = isoNarrCells('west', r, false, B).length; window.__trap = null; const a = isoNarrStart('west', r, B); "
+                   "window.__trap = String(a); const b = isoNarrStart('west', r, B), out = isoNarrCells('west', b, true, B).length; window.__trap = null; return { cells: n, a, b, out }; };\n  function narrChoose(about, d, k, leg, a, said, now) {\n")]
+NO_WAYS_ISO = [("from = can.length ? can : list;", "from = list;")]
+
+
+def start_checks_iso(C, browser, work: Path) -> None:
+    R, narr = {}, {RP_DATE: narr_file(RP_DATE, LINES_RP), "2026-09-26": narr_file("2026-09-26", LINES_NOW, "evening")}
+    for name, sub in (("지금 판", START_TRAP_ISO), ("사본", START_TRAP_ISO + NO_WAYS_ISO)):
+        url, srv = serve(make_site(work, f"trapi_{len(sub)}", narr=narr, js_sub=sub))
+        try:
+            for vw, vh in ((390, 844), (1280, 800)):
+                P = open_page(browser, url, "replay", vw, vh)
+                go_district(P, "west")
+                R[name, vw] = P.ev("window.__startTest()")
+                P.close()
+        finally:
+            srv.shutdown()
+    ok = lambda q: q["cells"] >= 2 and q["b"] != q["a"] and q["out"] > 0
+    C.check("이야기꾼 (화면)", "N6 리플레이 시장(폰·PC): 나갈 길이 막힌 자리가 씨앗에서 가장 가까우면 나갈 길이 있는 다른 자리에서 시작한다", all(ok(R["지금 판", v]) for v in (390, 1280)), R)
+    C.check("이야기꾼 (자 검사)", "처음 자리에서 나갈 길을 안 보는 사본 → 위 판정 틀림", not any(ok(R["사본", v]) for v in (390, 1280)), {v: R["사본", v] for v in (390, 1280)})
 
 
 def start_checks(C, browser, work: Path) -> None:
+    if STAGE == "iso":
+        return start_checks_iso(C, browser, work)
     R, narr = {}, {RP_DATE: narr_file(RP_DATE, LINES_RP), "2026-09-26": narr_file("2026-09-26", LINES_NOW, "evening")}
     spots = []
     for name, sub in (("지금 판", START_TRAP), ("사본", START_TRAP + NO_WAYS)):
