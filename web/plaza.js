@@ -1085,7 +1085,8 @@
     return true;
   }
   function isoAct(f, name, ts, delay = 0) { if (name && S.motion) f.act = { name, t0: ts + delay, until: ts + delay + ISO_ACT_MS }; }
-  const isoHead = (f) => ISO.chars[f.isoChar || ISO_CAST[0]].tall * isoK(f.pos ? f.pos[0] : 0);   // 그 캐릭터의 키(모자·귀까지, 장면 px)
+  // 벤치에 앉으면 엉덩이가 앉는 면에 올라가 정수리가 선 키보다 높다(앉은 그림의 엉덩이~정수리 + 앉는 면)
+  const isoHead = (f) => { const C = ISO.chars[f.isoChar || ISO_CAST[0]]; return (isoSeated(f) && C.a && C.a.p.sit_0 ? Math.max(C.tall, C.a.p.sit_0[5] / ISO.cp + ISO_SEAT_UP) : C.tall) * isoK(f.pos ? f.pos[0] : 0); };   // 그 캐릭터의 키(모자·귀까지, 장면 px)
   function isoPreload(residents, waitMs) {
     const jobs = (residents || []).map((r) => isoWant(isoChar((who(r.id) || r).character), "s"));
     return Promise.race([Promise.all(jobs), new Promise((ok) => setTimeout(ok, waitMs))]);
@@ -1555,7 +1556,7 @@
     else f.el.style.zIndex = String(Math.round(y) + 2);
     f.el.classList.toggle("flip", !!f.flip);
     f.el.classList.toggle("mo", !!S.motion);
-    const hNow = heightAt(y, x);
+    const hNow = ISO ? isoHead(f) : heightAt(y, x);
     if (Math.abs(hNow - (f.painted || 0)) >= 2) { const b = f.el.querySelector(".pz-body"); if (b) { if (ISO) f.el.style.setProperty("--h", `${isoHead(f).toFixed(1)}px`); else sizeBody(b, hNow); f.painted = hNow; } }
     f.el.hidden = !f.shown || !!f.crowd;
     poseFigure(f, performance.now());
