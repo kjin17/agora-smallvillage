@@ -735,6 +735,7 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso .pz-agent .pz-body, .pz-iso .pz-narr .pz-nbody { position: absolute; left: 0; top: 0; width: 0; height: 0; display: block; transform-origin: 0 0; z-index: var(--z); }
 .pz-iso .pz-agent.flip .pz-body, .pz-iso .pz-narr.flip .pz-nbody { transform: scaleX(-1); }
 .pz-iso .pz-narr.walking .pz-nbody { animation: none; }
+.pz-iso .pz-narr.slip .pz-ntag { visibility: hidden; }
 .pz-iso .pz-spr { position: absolute; display: block; background-repeat: no-repeat; }
 .pz-iso .pz-shade { position: absolute; left: -29px; top: -15px; width: 64px; height: 30px; background: radial-gradient(closest-side, rgba(84, 54, 28, .42), rgba(84, 54, 28, .22) 50%, rgba(84, 54, 28, 0)); }
 .pz-iso .pz-agent.dim .pz-spr { opacity: .62; }

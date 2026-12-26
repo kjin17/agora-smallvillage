@@ -1,6 +1,6 @@
 """입체 무대 (2026-12-26, docs/design/motion-and-map.md 6절). 헤드리스 Chromium 으로 정적 사본을 띄워 잰다.
 
-  python3 -m server.tests.iso_stage.check [--work <폴더>] [--capture <폴더>] [--only map|occ|crowd|touch|sky|det|walk|stall|motion|look|flat|load|open] [--flat-before <커밋>]
+  python3 -m server.tests.iso_stage.check [--work <폴더>] [--capture <폴더>] [--only map|occ|crowd|touch|sky|det|walk|stall|motion|look|narr|cut|flat|load|open] [--flat-before <커밋>]
 
 기대값은 화면 코드가 아니라 렌더 배치(images/iso/layout)와 물건 마스크(images/iso/mask)에서 파이썬으로 따로 셈한다.
  M1 물건 자리·조각 네모 = 배치에서 셈한 값(1 px 안), 구역·장소가 빠짐없이 있음
@@ -24,6 +24,8 @@
  K3 폰 시작 화면: 무대 단추(+ − 전체)가 이웃 몸을 안 가린다(세 동네, 벤치는 물건이 단추 아래라 뺀다). 고침을 뺀 사본은 가린다
  K4 문 팻말: 이웃이 지나가는 동안 이웃 뒤로 간다. 고침을 뺀 사본은 몸을 가린다
  F1 ?view=flat 은 앞 판(--flat-before)과 픽셀이 같다(연출 끔, PC·폰, 날씨 셋). 자 검사: 입체는 「다름」
+ B1 연출 끔·움직임 줄이기: 그림이 늦게 와도 이야기꾼 몸(말하는 동작)과 모든 이웃 몸이 보이고, 두 번 열면 픽셀이 같다(PC·폰). 자 검사: 다 받은 뒤 다시 안 그리는 사본은 몸이 빈다
+ B2 순간 끊김: 입체 그림마다 앞의 두 번을 못 받아도 몇 초 안에 이웃 몸·배경·가림 조각이 다 온다. 아예 못 받으면(404) 정해진 횟수만 다시 받고 그만두며, 몸은 납작한 그림으로 보인다. 자 검사: 다시 안 받는 사본
  L1 폰 첫 화면에서 받은 양 1.5 MB 안, 다른 동네 배경·걷기 장은 0
  P1 구역 열·장소 여섯 모두 그림과 이름표 어느 쪽을 눌러도 창이 열린다(PC), 폰은 확대해서 그림을 두드려
 """
@@ -32,11 +34,13 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import importlib.util
+import io
 import json
 import math
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import numpy as np
@@ -669,6 +673,100 @@ def motion_checks(b, url, errs):
     g.context.close()
 
 
+def narrate(site_dir: Path) -> Path:
+    """시험 자료 날짜의 이야기 한 장을 놓는다(이야기꾼이 나오게)"""
+    d = site_dir / "spectator" / "narration"
+    d.mkdir(parents=True)
+    say = {"format": "ai-smallvillage/narration", "schema": 1, "about": "2026-09-26", "edition": "evening", "written_at": "2026-09-26T16:00:00+09:00",
+           "lines": [{"text": "분수 앞에서 이웃들이 한마디씩 주고받으며 오후를 보냈어요."}, {"text": "게시판에는 새 글이 올라와 이웃 셋이 모였어요."}]}
+    (d / "2026-09-26.json").write_text(json.dumps(say, ensure_ascii=False), encoding="utf-8")
+    (d / "index.json").write_text(json.dumps({"format": say["format"], "schema": 1, "dates": [{"about": "2026-09-26", "edition": "evening", "written_at": say["written_at"], "lines": 2}]}), encoding="utf-8")
+    return site_dir
+
+
+BODIES_JS = """() => { const n = document.getElementById('pzNarr'), q = n && !n.hidden && n.querySelector('.pz-spr'), full = (e) => /url/.test(e.style.backgroundImage) && e.getBoundingClientRect().width > 5;
+  return {narr: q ? [full(q), q.dataset.pose || null] : null, empty: [...document.querySelectorAll('#pzFigures .pz-agent:not([hidden]) .pz-spr')].filter((e) => !full(e)).length, flat: document.querySelectorAll('#pzFigures .pz-spr[data-pose=flat]').length,
+    n: document.querySelectorAll('#pzFigures .pz-agent:not([hidden])').length, bg: document.querySelector('.pz-dist[data-d=center] .pz-bg').naturalWidth, pend: Plaza.stats().iso.pending}; }"""
+
+
+def held(b, dev, url, q, errs, at, route, rm=None, secs=4, tick=True):
+    """그림 요청을 route 로 붙잡은 채 연다. 화면이 뜬 뒤 secs 초를 가짜 시계와 진짜 시간 둘 다로 흘린다"""
+    c = b.new_context(locale="ko-KR", timezone_id="Asia/Seoul", **({"reduced_motion": rm} if rm else {}), **dev)
+    g = c.new_page()
+    g.on("pageerror", lambda e: errs.append(str(e)[:200]))
+    g.clock.install(time=at)
+    g.route("**/img/iso/**", route)
+    g.goto(f"{url}/?{q}")
+    for _ in range(int(secs * 10)):
+        g.clock.run_for(100)
+        g.wait_for_timeout(100)
+    return g
+
+
+def narr_checks(b, work, errs, shots):
+    at = dt.datetime.fromisoformat("2026-09-26T16:50:00+09:00")
+    late = lambda r: (time.sleep(.12), r.continue_())   # 그림이 화면보다 늦게 오는 보통 망
+
+    def run(name, subs):
+        url, srv = serve(narrate(cut(work, name, None, subs)))
+        out, same = {}, []
+        for tag, dev, q, rm in (("PC 끔", PC, "&motion=0", None), ("PC 줄이기", PC, "", "reduce"), ("폰 끔", PHONE, "&motion=0", None), ("폰 줄이기", PHONE, "", "reduce")):
+            ims = []
+            for i in range(1 if subs else 2):
+                g = held(b, dev, url, f"mode=now&weather=clear-day{q}", errs, at, late, rm)
+                out[tag] = g.evaluate(BODIES_JS)
+                settle_raster(g, dev["viewport"]["width"], dev["viewport"]["height"])
+                ims.append(shots / f"narr_{len(out)}_{i}.png")
+                g.screenshot(path=str(ims[-1]))
+                g.context.close()
+            if len(ims) > 1:
+                same.append(same_pixels(*ims)[0])
+        srv.shutdown()
+        return out, same
+    r, same = run("narr_on", ())
+    C.check("B1", "연출 끔·움직임 줄이기 × PC·폰: 이야기꾼 몸이 말하는 동작으로 보이고 빈 이웃 0", all(x["narr"] == [True, "tell_0"] and not x["empty"] and x["n"] > 5 for x in r.values()), str({k: (x["narr"], x["empty"]) for k, x in r.items()}))
+    C.check("B1", "두 번 열면 픽셀이 같다(그림이 늦게 와도)", len(same) == 4 and all(same), str(same))
+    r, _ = run("narr_cut", [("  function narrAgain() {\n", "  function narrAgain() {\n    return;\n")])
+    C.check("B1", "자 검사: 다 받은 뒤 다시 안 그리는 사본은 이야기꾼 몸이 빈다", all(x["narr"] and not x["narr"][0] for x in r.values()), str({k: x["narr"] for k, x in r.items()}))
+
+
+def cut_checks(b, work, errs):
+    at = dt.datetime.fromisoformat("2026-09-26T16:50:00+09:00")
+
+    def run(name, subs, fails, motion=1, secs=8):
+        """주소마다 앞의 fails 번을 끊는다(None = 늘 404) → (몸 상태, 주소마다 부른 수, 가림 조각 그림이 실제로 그려졌나)"""
+        url, srv = serve(narrate(cut(work, name, None, subs)))
+        n = {}
+
+        def h(r):
+            u = r.request.url.split("?")[0].split("/img/")[1]
+            n[u] = n.get(u, 0) + 1
+            if fails is None:
+                r.fulfill(status=404, body="")
+            elif n[u] <= fails:
+                r.abort()
+            else:
+                r.continue_()
+        g = held(b, PC, url, f"mode=now&weather=clear-day&motion={motion}", errs, at, h, secs=secs)
+        x = g.evaluate(BODIES_JS)
+        g.add_style_tag(content=".pz-bg, .pz-sky, #pzFigures, .pz-zone, .pz-place, .pz-door, .pz-note { visibility: hidden !important } #pzWrap, #pzStage, .pz-dist { background: #f0f !important }")
+        g.wait_for_timeout(300)
+        box = g.locator('#pzThings .pz-occ[data-iso="fountain"]').first.bounding_box()
+        im = np.asarray(Image.open(io.BytesIO(g.screenshot(clip=box))).convert("RGB")).astype(int)
+        x["occ"] = round(float((np.abs(im - [255, 0, 255]).sum(axis=2) > 60).mean()), 2)
+        g.context.close()
+        srv.shutdown()
+        return x, n
+    good = lambda x: not x["empty"] and not x["flat"] and x["bg"] > 0 and x["occ"] > .3 and x["narr"] and x["narr"][0] and not x["pend"]
+    a, b0 = run("cut_two", (), 2)[0], run("cut_two0", (), 2, motion=0)[0]
+    C.check("B2", "입체 그림마다 앞의 두 번이 끊겨도 8초 안에 이웃·이야기꾼 몸, 배경, 가림 조각이 다 입체로 온다(연출 켬·끔)", good(a) and good(b0), f"켬 {a} · 끔 {b0}")
+    x, n = run("cut_all", (), None, motion=0, secs=16)
+    most = max(n.values())
+    C.check("B2", "아예 못 받으면 여섯 번(CSS 몫까지 여덟 번) 안에서 그만두고, 몸은 납작한 그림으로 보인다", not x["empty"] and x["flat"] >= x["n"] and not x["pend"] and 6 <= most <= 8, f"가장 많이 부른 주소 {most}번 · {x}")
+    x, _ = run("cut_none", [("const ISO_TRY_MS = [300, 700, 1500, 3000, 6000];", "const ISO_TRY_MS = [];")], 2)
+    C.check("B2", "자 검사: 다시 안 받는 사본은 입체 몸이 안 온다", not good(x) and (x["flat"] or x["empty"]), str(x))
+
+
 def load_checks(b, url, errs):
     c = b.new_context(locale="ko-KR", **PHONE)
     g = c.new_page()
@@ -859,7 +957,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work")
     ap.add_argument("--capture")
-    ap.add_argument("--only", help="map,occ,crowd,touch,sky,det,walk,stall,motion,look,flat,load,open 가운데 쉼표로")
+    ap.add_argument("--only", help="map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,flat,load,open 가운데 쉼표로")
     ap.add_argument("--flat-before", default="85c2943", help="?view=flat 이 같아야 할 앞 판 커밋")
     a = ap.parse_args()
     from playwright.sync_api import sync_playwright
@@ -869,7 +967,7 @@ def main():
     cap = Path(a.capture) if a.capture else None
     if cap:
         cap.mkdir(parents=True, exist_ok=True)
-    want = set((a.only or "map,occ,crowd,touch,sky,det,walk,stall,motion,look,flat,load,open").split(","))
+    want = set((a.only or "map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,flat,load,open").split(","))
     errs: list = []
     url, srv = serve(site(work, "main"))
     with sync_playwright() as p:
@@ -893,6 +991,10 @@ def main():
             motion_checks(b, url, errs)
         if "look" in want:
             look_checks(b, work, errs, masks)
+        if "narr" in want:
+            narr_checks(b, work, errs, shots)
+        if "cut" in want:
+            cut_checks(b, work, errs)
         if "load" in want:
             load_checks(b, url, errs)
         if "open" in want:

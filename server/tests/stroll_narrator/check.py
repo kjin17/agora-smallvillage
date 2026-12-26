@@ -1,6 +1,6 @@
 """산책(화면 속 움직임)과 관람자 전용 이야기꾼 (2026-12-23, docs/design/motion-and-map.md 2.5 · docs/spec/snapshot-plaza.md 6절).
 
-  python3 -m server.tests.stroll_narrator.check [--work <폴더>] [--capture <폴더>] [--only stroll|day|crowd|narrator|notice|poses|server|push] [--real <공개 자료 폴더>]
+  python3 -m server.tests.stroll_narrator.check [--work <폴더>] [--capture <폴더>] [--only stroll|day|crowd|narrator|notice|poses|packed|server|push] [--real <공개 자료 폴더>]
 
 산책: stage3 시험 자료(docs/stage3/data) 정적 사본, 가짜 시계 아래 연출 켬.
   S1 같은 자료·같은 시각 두 번 = 같은 산책(이웃·까닭·자리), 비어 있지 않음
@@ -48,6 +48,9 @@
   N13 걷는 이웃: 말풍선이 뜰 때 이미 걷고 있던 이웃은 그 말풍선에 안 닿는다(지나갈 길을 보고 자리·쪽을 고른다). 말하는 도중에 걷기 시작한 이웃은 스칠 수 있다.
      자 검사: 지나갈 길을 안 보는 사본
   N14 서성이던(28px/s) 이웃도 산책에 나서면 보통 걸음(110px/s)으로 걷는다. 잔걸음이 남으면 몇 배 오래 걷고 N13 의 어림에서도 빠진다. 자 검사: 안 푸는 사본
+  N17 꽉 찬 중앙(입체, --only packed): 게시판 열셋 + 분수 하나가 말풍선 없이 모인 「지금」, PC 1920·1440·1280 에서 여는 때를 셋씩 달리해 3분:
+     60초 넘게 한자리(반경 40px, 말하는 때 빼고)에 머문 것 0, 걷는 거리가 같은 자료 앞 판(?view=flat)의 절반 넘음, 이웃 몸·이름표와 겹침 0. 이웃 셋 사이 틈에 세워 두면 1분 안에 빠져나온다.
+     자 검사: 이야기꾼만 걷는 테두리 길을 뺀 사본, 갇혀도 안 빠져나오는 사본
 올리기 잡(ops/plaza_narration_push.py): 접속 실패·시간 초과는 다음 회차에 다시·종료 코드 1, 내용 거절은 한 번만·종료 코드 1, 기록과 출력에 주소·키 경로 0
 그 밖: 악사(musician)는 가입 목록에서 빠짐(예약), 그 캐릭터로 가입은 400, 시험 자료 리플레이에 악사 이웃 0
 """
@@ -2219,6 +2222,97 @@ def start_checks(C, browser, work: Path) -> None:
     C.check("이야기꾼 (자 검사)", "처음 자리에서 나갈 길을 안 보는 사본 → N6 「걸어 다님」 틀림", bool(bad_watch(R["사본"])), brief(R["사본"]))
 
 
+def packed_snapshot(snap: dict):
+    """게시판 열셋 + 분수 하나, 말풍선 없음, 마지막 행 50분 전(산책도 한다). 12-26 공개 화면이 이런 모양이었고 시험 자료(열한 명, 여러 구역)로는 이야기꾼이 갇히는 것을 못 잡았다"""
+    P, gen = snap["plaza"], dt.datetime.fromisoformat(snap["generated"])
+    who, seat = P["roster"][0], P["residents"][0]
+    names = ["물결", "나침반", "모래시계", "바람개비", "솔방울", "느티나무", "종이배", "조약돌", "하늘다리", "달팽이집", "등대", "호숫가", "은방울꽃", "새벽종"]
+    looks = ["detective", "philosopher", "merchant", "pilot", "painter", "cat", "robot", "messenger", "engineer", "gardener", "scribe", "detective", "pilot", "cat"]
+    P["residents"], P["roster"] = [], [r for r in P["roster"] if r["status"] != "active"]
+    for i, (n, c) in enumerate(zip(names, looks)):
+        me = {"id": f"ag_{(i * 7919 + 13) % 65536:04x}{i:012x}", "nickname": n, "character": c, "operator": i == 6}
+        P["roster"].append({**who, **me, "status": "active"})
+        P["residents"].append({**seat, **me, "zone": "fountain" if i == 8 else "board", "dim": False, "bubble": None, "type_tag": None, "next_visit": None,
+                               "last_action": {"kind": "post_created", "at": (gen - dt.timedelta(minutes=50)).isoformat(), "event_id": f"ev_p{i}"}})
+    P["market"] = []
+
+
+def loiter(w: list, step=0.5, r=40) -> float:
+    """어느 때부터든 반경 r(세계 px) 안에 머문 가장 긴 시간(초). 말풍선으로 말하는 때는 빼고 센다"""
+    P, best = [(x["n"]["pos"], bool(x["bubble"])) for x in w if x["n"]], 0.0
+    for i in range(0, len(P), 2):
+        c = 0.0
+        for (x, y), talk in P[i + 1:]:
+            if ((x - P[i][0][0]) ** 2 + (y - P[i][0][1]) ** 2) ** 0.5 > r:
+                break
+            c += 0 if talk else step
+        best = max(best, c)
+    return best
+
+
+NO_VERGE = [('...(D.id === "center" && !S.phone ? ISO_VERGE_CELLS : [])', "...[]"), ('new Set(D.id === "center" && !S.phone ? ISO_VERGE_CELLS.map(String) : [])', "new Set()")]
+NOOK_AT, NOOK_RING = [700, 665], [[555, 648], [845, 648], [700, 490]]      # 이야기꾼 양옆과 뒤에 이웃 셋: 앞뒤로 100px 쯤만 걸을 수 있고, 옆 이웃 뒤로는 빠져나갈 수 있다
+NOOK_HOOK = [("  function narrChoose(about, d, k, leg, a, said, now) {\n", "  window.__nook = (p) => { const st = NR.st; st.p = p.slice(); st.b = p.slice(); NR.trap = null; narrLeg(st, Date.now()); };\n  function narrChoose(about, d, k, leg, a, said, now) {\n"),
+             ("const REFRESH_MS = 60_000;", "const REFRESH_MS = 6e6;")]                 # 스냅샷을 새로 읽으면 세워 둔 이웃이 제자리로 돌아간다
+NO_SLIP = [("const NARR_TRAP_MS = 12000;", "const NARR_TRAP_MS = Infinity;")]
+
+
+# 오래 보는 판이라 그리는 고리를 50ms 로 늦춘다(이야기꾼 걸음은 그리는 간격과 상관없는 시각의 함수다)
+SLOW_DRAW = [('"use strict";', '"use strict";\n  window.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()), 50); window.cancelAnimationFrame = (i) => clearTimeout(i);')]
+
+
+def packed_checks(C, browser, work: Path) -> None:
+    G, narr = "이야기꾼 (화면)", {"2026-09-26": narr_file("2026-09-26", LINES_NOW, "evening")}
+
+    def run(name, sub, sizes, lates, secs=180, flat=False):
+        global STAGE
+        url, srv = serve(make_site(work, name, narr=narr, js_sub=SLOW_DRAW + sub, snap_fn=packed_snapshot))
+        out, keep = {}, STAGE
+        STAGE = "flat" if flat else keep
+        try:
+            for vw, vh in sizes:
+                for late in lates:
+                    P = Page(browser, url + "/?mode=now&motion=1", NOW_WALL + dt.timedelta(seconds=late), vw=vw, vh=vh)
+                    until(P.pg, UP, tries=80)
+                    P.pg.clock.run_for(8000)
+                    w = watch(P, secs)
+                    out[vw, late] = {**judge_watch(w), "loiter": loiter(w), "err": P.errs}
+                    P.close()
+        finally:
+            STAGE = keep
+            srv.shutdown()
+        return out
+    sizes, lates = ((1920, 1080), (1440, 900), (1280, 800)), (0, 134, 401)
+    a, f = run("packed", [], sizes, lates), run("packed_flat", [], sizes, lates, flat=True)
+    show = lambda q: {f"{k[0]}+{k[1]}초": (j["loiter"], j["walked"]) for k, j in q.items()}
+    C.check(G, "N17 꽉 찬 중앙(게시판 열셋): 60초 넘게 한자리에 머문 것 0, 걷는 거리는 앞 판의 절반 넘음(폭 셋 × 여는 때 셋, 3분)",
+            all(j["loiter"] <= 60 and j["walked"] > f[k]["walked"] / 2 for k, j in a.items()), f"(머문 초, 걸은 px) {show(a)} · 앞 판 {show(f)}")
+    C.check(G, "N17 꽉 찬 중앙: 이웃 몸·이름표 겹침 0, 말풍선 겹침 0, 마디가 늘 보임, 순간 이동 0", all(not (j["touch"] or j["bub"] or j["unread"] or j["jumps"] or j["err"] or j["hidden"]) for j in a.values()),
+            {k: (j["touch"][:1], j["bub"][:1], j["jumps"], j["hidden"]) for k, j in a.items() if j["touch"] or j["bub"] or j["jumps"] or j["hidden"]})
+    m = run("m_verge", NO_VERGE, sizes, lates)
+    C.check("이야기꾼 (자 검사)", "테두리 길을 뺀 사본: N17 이 폭마다 잡는다", all(any(m[k]["loiter"] > 60 or m[k]["walked"] <= f[k]["walked"] / 2 for k in m if k[0] == vw) for vw, _ in sizes), show(m))
+
+    def nook(name, sub):
+        def few(snap):
+            packed_snapshot(snap)
+            snap["plaza"]["residents"] = [{**r, "last_action": {**r["last_action"], "at": snap["generated"]}} for r in snap["plaza"]["residents"][:3]]      # 방금 행동해 산책하지 않는 셋
+        url, srv = serve(make_site(work, name, narr=narr, js_sub=SLOW_DRAW + NOOK_HOOK + sub, snap_fn=few))
+        out = {}
+        for vw, vh in sizes[1:]:      # 1920 은 글자가 장면에 견줘 작아 같은 모양이 틈이 아니다
+            P = Page(browser, url + "/?mode=now&motion=1", NOW_WALL, vw=vw, vh=vh)
+            until(P.pg, UP, tries=80)
+            P.pg.clock.run_for(4000)
+            P.ev("([c, ring]) => { Plaza.stats().iso.people.forEach((q, i) => Plaza.place(q.id, ...ring[i])); window.__nook(c); }", [NOOK_AT, NOOK_RING])
+            w = watch(P, 90)
+            out[vw, 0] = {**judge_watch(w), "loiter": loiter(w, r=80)}
+            P.close()
+        srv.shutdown()
+        return out
+    n, x = nook("nook", []), nook("m_nook", NO_SLIP)
+    C.check(G, "N17 걷다가 이웃 셋 사이에 갇히면 1분 안에 이웃 뒤로 빠져나온다(1440·1280)", all(j["loiter"] <= 60 for j in n.values()), show(n))
+    C.check("이야기꾼 (자 검사)", "갇혀도 안 빠져나오는 사본: 위 판정 틀림", all(j["loiter"] > 60 for j in x.values()), show(x))
+
+
 THIN_STRIP = [(".pz-narrstrip { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0;",
                ".pz-narrstrip { display: flex; align-items: center; gap: 10px; flex: none; align-self: flex-start; box-sizing: border-box; width: 60px; min-width: 0;")]
 
@@ -2331,6 +2425,8 @@ def iso_checks(C, br, work: Path, cap: Path | None, a) -> None:
         start_checks(T, br, work)
         strip_checks(T, br, work)
         pass_checks(T, br, work)
+    if a.only in (None, "narrator", "packed"):
+        packed_checks(T, br, work)
 
 
 def main(argv=None) -> int:
@@ -2338,7 +2434,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--work")
     ap.add_argument("--capture")
-    ap.add_argument("--only", choices=("stroll", "day", "crowd", "narrator", "strip", "notice", "poses", "server", "push"))
+    ap.add_argument("--only", choices=("stroll", "day", "crowd", "narrator", "strip", "notice", "poses", "packed", "server", "push"))
     ap.add_argument("--stage", choices=("iso", "flat", "both"), default="both", help="입체 무대, 앞 판 무대(?view=flat), 둘 다(기본)")
     ap.add_argument("--real", help="실제 공개 자료 폴더(snapshot.json·replay/)로 하루 훑기를 한 번 더")
     a = ap.parse_args(argv)
@@ -2369,7 +2465,7 @@ def main(argv=None) -> int:
         server_checks(C)
     if a.only in (None, "push"):
         push_checks(C, work)
-    if a.only in (None, "stroll", "day", "crowd", "narrator", "strip", "notice", "poses"):
+    if a.only in (None, "stroll", "day", "crowd", "narrator", "strip", "notice", "poses", "packed"):
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
             br = p.chromium.launch(args=DET_FLAGS)
