@@ -23,7 +23,8 @@ import sys
 from pathlib import Path
 
 from .. import check_public
-from ..harness import Checks, Server
+from ..harness import REPO, Checks, Server
+from ..iso_stage import util as iso_util
 from . import data
 
 DESKTOP = {"viewport": {"width": 1440, "height": 900}}
@@ -38,7 +39,7 @@ HOME = {"gold": WEST, "rumor": EAST, "well": EAST, "doorway": WEST, "seedbox": E
 BOXES_JS = """() => { const s = Plaza.stats(), z = s.zoom, w = document.getElementById('pzWrap').getBoundingClientRect(), k = z.fit * z.z;
   const back = (r) => [z.cx + (r.left - w.left - 1376 * z.fit / 2) / k, z.cy + (r.top - w.top - 768 * z.fit / 2) / k,
                        z.cx + (r.right - w.left - 1376 * z.fit / 2) / k, z.cy + (r.bottom - w.top - 768 * z.fit / 2) / k];
-  return [...document.querySelectorAll('#pzThings > *')].map((e) => ({cls: e.className, zone: e.dataset.zone || '', place: e.dataset.place || '',
+  return [...document.querySelectorAll('#pzThings > *')].map((e) => ({cls: e.className, zone: e.dataset.zone || '', place: e.dataset.place || '', iso: e.dataset.iso || '', off: getComputedStyle(e).visibility === 'hidden',
     to: e.dataset.to || '', box: back(e.getBoundingClientRect())})); }"""
 
 
@@ -56,7 +57,19 @@ def hits(items: list, mine: list) -> list[str]:
         for it in items:
             if it["place"] == m["place"]:   # 자기 그림·이름표끼리는 안 잰다(이름표는 그림 위·옆)
                 continue
+            # 12-26 입체: 물건끼리는 한 장면에 같이 렌더돼 있어 픽셀이 겹칠 수 없다(조각은 마스크대로 오린 것, iso_stage M1). 네모끼리 대는 것은 뜻이 없어 뺀다.
+            # 새싹(pz-seed)은 바닥까지 든 네모라 뺀다. 이름표 ↔ 이름표, 이름표 ↔ 남의 물건, 팻말·등은 앞 판과 같은 0
+            if ("pz-occ" in m["cls"] and "pz-occ" in it["cls"]) or "pz-seed" in m["cls"] or "pz-seed" in it["cls"]:
+                continue
+            if m["off"] or it["off"]:                       # 자리가 없어 감춘 이름표(그림을 눌러 연다)
+                continue
             a, b = m["box"], it["box"]
+            # 이름표 ↔ 남의 물건 그림: 앞 판은 네모끼리 0. 입체는 물건이 앞뒤로 겹쳐 서 있어(돌 아치 앞 들머리) 보이는 그림의 6% 까지
+            lab, pic = (m, it) if "pz-occ" in it["cls"] else (it, m) if "pz-occ" in m["cls"] else (None, None)
+            if pic is not None:
+                d = "west" if pic["box"][0] < 0 else "center" if pic["box"][0] < 1376 else "east"
+                if iso_util.covered(pic["iso"], d, lab["box"]) <= .06:
+                    continue
             if a[0] < b[2] - 0.5 and a[2] > b[0] + 0.5 and a[1] < b[3] - 0.5 and a[3] > b[1] + 0.5:
                 out.append(f"{m['place']}({'그림' if 'pz-thing' in m['cls'] else '이름표'})×{it['cls'].split()[0]}:{it['zone'] or it['place'] or it['to']}")
     return out
@@ -148,19 +161,22 @@ def screen_checks(C: Checks, browser, S, R, snap, capture: Path | None):
         HOME["daily_q"] = (pl["daily_q"]["prop"][1] + 1376) // 1376 * 1376 - 1376
     foot = {k: v for k, v in pl.items() if not (v["lot"][0] - v["lot"][2] / 2 <= v["prop"][1] <= v["lot"][0] + v["lot"][2] / 2
                                                  and abs(v["prop"][2] - v["lot"][1]) <= v["lot"][3] / 2 + 40)}
-    # 12-23 검수: 골드 장부는 lot 을 그림과 같이 옮겨 위 판정이 늘 통과한다. 그래서 「노점 줄 다섯째 칸」을 노점 정의(stalls)에서 따로 셈해 댄다
+    # 12-23 검수: 골드 장부는 lot 을 그림과 같이 옮겨 위 판정이 늘 통과한다. 그래서 자리를 화면 밖에서 따로 셈해 댄다.
+    # 12-26 입체: 노점 줄은 활처럼 휘어 「간격 하나 더, 같은 y」 가 아니다. 렌더 배치(images/iso/layout/west.json)의 장부 자리를 장면 좌표로 옮긴 값과 댄다
     stl = st.get("stalls") or []
-    g5 = [stl[-1][0] + (stl[1][0] - stl[0][0]), stl[-1][1]] if len(stl) >= 2 else None
+    led = next(i for i in json.loads((REPO / "images" / "iso" / "layout" / "west.json").read_text(encoding="utf-8"))["items"] if i["t"] == "ledger")
+    k = 1376 / 21.6
+    g5 = [round(WEST + (led["u"] + 10.8) * k), round((led["w"] / 2 + 6.65) * k)]
     gp = (pl.get("gold") or {}).get("prop") or [None, None, None]
     at5 = lambda g: g5 is not None and (g.get("prop") or [None] * 3)[1:3] == g5 and (g.get("lot") or [None, None])[:2] == g5
-    C.check("골드 장부 발끝 = 노점 줄 다섯째 칸(마지막 노점 + 노점 간격, 같은 y — 노점 정의에서 셈), lot 가운데도 그 칸",
+    C.check("골드 장부 발끝 = 렌더 배치의 장부 자리(노점 줄 오른쪽 끝), lot 가운데도 그 자리",
             at5(pl.get("gold") or {}), [g5, gp[1:3], (pl.get("gold") or {}).get("lot")])
     # 자 검사(12-23 재검수): 발끝을 옮긴 사본(그림·lot 같이, 옆 칸으로 한 간격 / 위로 20)은 위 판정에 걸려야 한다. 옛 판 실패는 stalls 칸이 없어서였다
     gd = pl.get("gold") or {}
     sp = (stl[1][0] - stl[0][0]) if len(stl) >= 2 else 0
     moved = [{"prop": [gp[0], gp[1] + dx, gp[2] + dy], "lot": [gd["lot"][0] + dx, gd["lot"][1] + dy, *gd["lot"][2:]]}
              for dx, dy in ((-sp, 0), (0, -20))] if gd.get("lot") and None not in gp[1:3] else []
-    C.check("자 검사: 골드 장부 발끝(그림·lot 같이)을 넷째 칸·위로 20 옮긴 사본은 「다섯째 칸」 판정에 걸림",
+    C.check("자 검사: 골드 장부 발끝(그림·lot 같이)을 넷째 칸·위로 20 옮긴 사본은 위 판정에 걸림",
             sp > 0 and len(moved) == 2 and not any(at5(m) for m in moved), [m["prop"][1:3] for m in moved])
     C.check("그림 발끝이 제 자리 상자 안 (골드 장부 = 12-23 노점 줄 다섯째 칸, 나머지 E1·E2·W3·E3. 상자 가로 안, 세로 ±40)", len(pl) == len(ALL_PLACES) and not foot,
             {k: v["prop"][1:] for k, v in pl.items()})
@@ -218,12 +234,13 @@ def screen_checks(C: Checks, browser, S, R, snap, capture: Path | None):
             [n for n in names_only_event if n in g["text"]] or g["kinds"])
     if capture:
         pg.screenshot(path=str(capture / "places_gold_popup_desktop.png"))
-    gone = pg.evaluate("""() => { const s = Plaza.stats(), c1 = JSON.stringify([250, 690, 150, 80]);
+    gone = pg.evaluate("""() => { const s = Plaza.stats(), c1 = JSON.stringify(s.spareLots.C1); let c1b;
+      const e = s.places.daily_q.prop; c1b = JSON.stringify([e[1], e[2], 150, 80]);   // 12-26 입체: C1 은 이젤이 선 자리로 옮겼다
       return { dom: document.querySelectorAll('#pzThings [data-place="welcome"]').length, place: 'welcome' in s.places,
-        inLots: JSON.stringify(s.lots.C1 || null) === c1, usedBy: Object.keys(s.places).filter((k) => JSON.stringify(s.places[k].lot) === c1) }; }""")
+        inLots: JSON.stringify(s.lots.C1 || null) === c1, usedBy: Object.keys(s.places).filter((k) => JSON.stringify(s.places[k].lot) === c1), here: c1 === c1b }; }""")
     # 12-22 C1 은 환영 정자 은퇴로 빈 땅이 됐고 같은 날 이젤 칠판(daily_q) 가안이 들어섰다. 자리가 옮겨지면 빈 땅으로 돌아온다 — 둘 중 정확히 하나
-    C.check("환영 정자 은퇴: 그림·이름표 없음, PLACES 에 없음, C1 상자 [250,690,150,80] 은 빈 땅 목록 또는 장소 하나의 lot 중 정확히 한쪽",
-            gone["dom"] == 0 and not gone["place"] and (gone["inLots"] + len(gone["usedBy"])) == 1, gone)
+    C.check("환영 정자 은퇴: 그림·이름표 없음, PLACES 에 없음, C1 상자(이젤 발끝, 150×80)는 빈 땅 목록 또는 장소 하나의 lot 중 정확히 한쪽",
+            gone["dom"] == 0 and not gone["place"] and gone["here"] and (gone["inLots"] + len(gone["usedBy"])) == 1, gone)
     r = popup(pg, "rumor")
     rm = (P.get("dashboard") or {}).get("rumor") or {}
     C.check("소문 나무 첫 줄: 사슬 수 = dashboard.rumor.chains, 긴 사슬 = 솔바람 → 도토리 → Pebble → Mintleaf (3단계)",
@@ -250,11 +267,9 @@ def screen_checks(C: Checks, browser, S, R, snap, capture: Path | None):
         pg.wait_for_timeout(500)
         if capture:
             pg.screenshot(path=str(capture / f"places_{d}_phone.png"))
-        b = pg.locator(f'#pzThings .pz-place[data-place="{place}"]').bounding_box()
-        if not b:
+        if not iso_util.tap(pg, place):   # 12-26 입체: 폰 시작 화면은 동네 가운데라 그 자리로 옮겨서 두드린다
             opened[place] = None
             continue
-        pg.touchscreen.tap(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
         try:
             pg.wait_for_function("() => Plaza.spot().ready", timeout=15000)
             opened[place] = pg.evaluate("Plaza.spot().zone")

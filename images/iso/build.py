@@ -8,6 +8,7 @@
 나가는 것 (images/gemini/iso/, 서버가 img/iso/ 로 낸다)
   bg/<동네>_<변형>.webp, bg/<동네>_<변형>_s.webp(폰 시작용)      배경. 물건까지 다 그려져 있다
   occ/<동네>_<변형>.webp                                        가림 조각: 배경에서 물건 마스크대로 오려 색이 늘 배경과 같다
+  small/…                                                       명단·계기판 작은 그림(옛 그림을 160px 로)
   chars/<캐릭터>_s.webp(선 모습) _w.webp(걷기 여덟 칸) _a.webp(동작)
   web/plaza.js 의 <iso-map> 줄                                  자리표·조각 자리·캐릭터 칸. 손으로 고치지 않는다
 --final: 가입 목록(chars/pool.json) 캐릭터 가운데 선 모습이 없으면 실패(종료 코드 1). 공개 전에 이걸로 잰다
@@ -187,6 +188,7 @@ def main():
     if a.sprout:
         doc["sprout"], sz = sprouts(a.sprout, doc["districts"]["east"])
         sizes.update(sz)
+    sizes["작은 그림 전부"] = small()
     chars, sz, miss = characters(a.cut)
     sizes.update(sz)
     doc["chars"] = chars
@@ -206,6 +208,19 @@ def main():
     print("선 모습이 없는 캐릭터:", miss or "없음")
     if miss and a.final:
         sys.exit(1)
+
+
+def small():
+    """명단·이야기·계기판의 작은 그림: 같은 그림을 긴 변 160px webp 로(화면에서는 20~50px)"""
+    G, n = REPO / "images" / "gemini", 0
+    for d in ("chars/out", "icons/actions", "icons/reactions", "icons/events", "icons/dashboard", "icons/elements"):
+        for f in sorted((G / d).glob("*.png")):
+            if not re.fullmatch(r"[a-z_]+", f.stem):
+                continue
+            im = Image.open(f).convert("RGBA")
+            im.thumbnail((160, 160), Image.LANCZOS)
+            n += webp(im, OUT / "small" / d / f"{f.stem}.webp", 84)
+    return n
 
 
 def sprouts(src, east):

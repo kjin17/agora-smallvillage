@@ -13,7 +13,7 @@
  C2 연출 켬 20초: 멈춘 이웃끼리 같은 겹침 0
  C3 말풍선 수 = 스냅샷(작은 그림으로 줄여도 없애지 않는다), 폰은 글로 된 말풍선이 한 번에 하나
  T1 폰 진짜 터치(CDP): 시작 배율에서 위아래는 페이지, 옆은 무대. 두 손가락, 확대 뒤 한 손가락, 네 끝 빈 곳 0, 전체 = 동네 그림 폭, 두 번 두드리기 1.9배, 단추 44px. 세 동네 모두
- S1 해 지는 시각 = 천문연 값(±4분), 노을은 앞뒤 40분·맑음/구름만. 날씨·낮밤 → 배경 변형 표, 없는 변형은 낮 그림 + 톤
+ S1 해 지는 시각 = 다른 식으로 따로 센 값(±3분), 노을은 앞뒤 40분·맑음/구름만. 날씨·낮밤 → 배경 변형 표, 없는 변형은 낮 그림 + 톤
  F1 ?view=flat 은 앞 판(--flat-before)과 픽셀이 같다(연출 끔, PC·폰, 날씨 셋). 자 검사: 입체는 「다름」
  L1 폰 첫 화면에서 받은 양 1.5 MB 안, 다른 동네 배경·걷기 장은 0
  P1 구역 열·장소 여섯 모두 그림과 이름표 어느 쪽을 눌러도 창이 열린다(PC), 폰은 확대해서 그림을 두드려
@@ -442,16 +442,36 @@ def touch_checks(b, url, errs):
         g.context.close()
 
 
-SUNSETS = {"2026-12-26": "17:20", "2026-06-21": "19:57", "2026-03-20": "18:44", "2026-09-23": "18:28", "2026-10-15": "17:56"}   # 천문연 서울 일몰
+def sunset(day: str) -> float:
+    """서울 해 지는 시각(그날 0시 KST 부터 분). Meeus 식(율리우스 세기)으로 화면과 따로 셈한다. 굴절·해 반지름 90.833도"""
+    d0 = dt.datetime.fromisoformat(day + "T00:00:00+09:00")
+    m, sin, cos, tan, rad, deg = 1080., math.sin, math.cos, math.tan, math.radians, math.degrees
+    for _ in range(3):
+        jd = (d0 + dt.timedelta(minutes=m)).timestamp() / 86400 + 2440587.5
+        T = (jd - 2451545) / 36525
+        L = (280.46646 + T * (36000.76983 + T * .0003032)) % 360
+        M = 357.52911 + T * (35999.05029 - .0001537 * T)
+        e = .016708634 - T * .000042037
+        Cq = sin(rad(M)) * (1.914602 - T * .004817) + sin(rad(2 * M)) * .019993 + sin(rad(3 * M)) * .000289
+        lam = L + Cq - .00569 - .00478 * sin(rad(125.04 - 1934.136 * T))
+        eps = 23.439291 - .0130042 * T + .00256 * cos(rad(125.04 - 1934.136 * T))
+        dec = math.asin(sin(rad(eps)) * sin(rad(lam)))
+        y = tan(rad(eps / 2)) ** 2
+        eq = 4 * deg(y * sin(2 * rad(L)) - 2 * e * sin(rad(M)) + 4 * e * y * sin(rad(M)) * cos(2 * rad(L)) - .5 * y * y * sin(4 * rad(L)) - 1.25 * e * e * sin(2 * rad(M)))
+        ha = deg(math.acos(cos(rad(90.833)) / (cos(rad(37.57)) * cos(dec)) - tan(rad(37.57)) * tan(dec)))
+        m = 720 + (135 - 126.98 + ha) * 4 - eq
+    return m
 
 
 def sky_checks(b, url, errs):
     g = page(b, PC, url, "mode=now&motion=0&weather=clear-day", errs)
     diffs = {}
-    for day, hm in SUNSETS.items():
+    for i in range(0, 365, 9):
+        day = (dt.date(2026, 1, 1) + dt.timedelta(days=i)).isoformat()
         m = g.evaluate("(t) => Plaza.isoSunset(t)", dt.datetime.fromisoformat(day + "T12:00:00+09:00").timestamp() * 1000)
-        diffs[day] = round(m - int(hm[:2]) * 60 - int(hm[3:]), 1)
-    C.check("S1", "해 지는 시각 = 천문연 서울 일몰(±4분)", all(abs(v) <= 4 for v in diffs.values()), str(diffs))
+        diffs[day] = round(m - sunset(day), 1)
+    far = max(diffs.items(), key=lambda kv: abs(kv[1]))
+    C.check("S1", "해 지는 시각 = 다른 식(Meeus)으로 따로 센 값, 한 해 마흔하나 날 ±3분", len(diffs) == 41 and abs(far[1]) <= 3, f"가장 먼 날 {far} · 12-26 은 {sunset('2026-12-26') // 60:.0f}시 {sunset('2026-12-26') % 60:.0f}분")
     g.context.close()
     moods = {d: {p.stem.split("_")[1] for p in (REPO / "images" / "gemini" / "iso" / "bg").glob(f"{d}_*.webp") if not p.stem.endswith("_s")} for d in X0}
     want = {"clear-day": "day", "cloudy-day": "gray", "rain-day": "gray", "fog-day": "gray", "storm-day": "gray", "snow-day": "snow", "clear-night": "night", "cloudy-night": "night", "rain-night": "night", "snow-night": "snow-night", "clear-dusk": "dusk", "cloudy-dusk": "dusk", "rain-dusk": "gray"}
@@ -529,7 +549,10 @@ def load_checks(b, url, errs):
     other = [k for k in iso if ("/bg/west" in k or "/bg/east" in k)]
     img = sum(v for k, v in got.items() if k.startswith("/img/"))
     allb = sum(got.values())
-    C.check("L1", "폰 첫 화면의 입체 그림이 700 KB 안, 다른 동네 배경 0", sum(iso.values()) < 700_000 and not other, f"입체 그림 {sum(iso.values()) / 1000:.0f} KB({len(iso)}장) · 모든 그림 {img / 1000:.0f} KB · 전부 {allb / 1000:.0f} KB(압축 전) · {sorted((round(v / 1000), k.split('/')[-1]) for k, v in got.items())[-6:]}")
+    import gzip
+    text = sum(len(gzip.compress((REPO / k.lstrip("/")).read_bytes())) for k in got if k.startswith("/web/"))
+    raw = sum(v for k, v in got.items() if k.startswith("/web/"))
+    C.check("L1", "폰 첫 화면에서 받는 양 1.5 MB 안(코드는 gzip), 다른 동네 배경·걷기 장 0", allb - raw + text < 1_500_000 and not other and not [k for k in iso if "/chars/" in k and k.endswith("_w.webp") and "bard" not in k], f"전부 {(allb - raw + text) / 1000:.0f} KB(코드 압축 전이면 {allb / 1000:.0f}) · 입체 그림 {sum(iso.values()) / 1000:.0f} KB({len(iso)}장) · 모든 그림 {img / 1000:.0f} KB · 큰 것 {sorted((round(v / 1000), k.split('/')[-1]) for k, v in got.items())[-6:]}")
     c.close()
     return got
 
@@ -579,7 +602,7 @@ def open_checks(b, url, errs):
         if z != k:
             bad.append((k, z))
         g.evaluate("() => Plaza.closeSpot()")
-        g.wait_for_timeout(400)
+        g.wait_for_timeout(700)   # 앞 두드림과 합쳐져 두 번 두드리기로 읽히지 않게
     C.check("P1", "폰: 확대해서 물건을 두드리면 열여섯 곳 모두 창이 열린다", ok == 16, f"열림 {ok} · 어긋남 {bad}")
     g.context.close()
 

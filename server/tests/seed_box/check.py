@@ -25,6 +25,7 @@ from pathlib import Path
 from .. import check_public
 from ..gold import _admin
 from ..harness import REPO, Checks, Server
+from ..iso_stage import util as iso_util
 from ..scenario import jrid
 
 KST = dt.timezone(dt.timedelta(hours=9))
@@ -285,14 +286,16 @@ def screen_checks(C: Checks, S: Server, R: dict, capture: Path | None):
             C.check("이름표 「씨앗함 열린 제안 N」, N = 스냅샷 open_count", bool(lab) and "씨앗함" in lab
                     and f"열린 제안 {sb.get('open_count')}" in lab, lab)
             cls = pg.evaluate("(document.querySelector('#pzThings .pz-thing[data-place=seedbox]') || {}).className || null")
-            pics = pg.evaluate("[...document.querySelectorAll('#pzThings .pz-thing[data-place=seedbox] img')].map((i) => [i.getAttribute('src'), i.complete && i.naturalWidth > 0])")
-            C.check("그림: 단계 꼴(pz-seed s-…) 흙더미 = places/seed/<단계>.png, 씨앗함 상자 = places/seedbox.png, 둘 다 읽힘(임시 rumor.png 아님)",
-                    bool(cls) and "pz-seed" in cls and len(pics) == 2 and all(ok for _, ok in pics)
-                    and pics[0][0].split("?")[0].endswith(f"places/seed/{cls.split('s-')[-1].split()[0]}.png")
-                    and pics[1][0].split("?")[0].endswith("places/seedbox.png")   # 12-23: 그림 주소엔 판번호 ?v= 가 붙는다(IMG_Q) — 꼬리를 떼고 본다
-                    and not any("rumor.png" in s for s, _ in pics), [cls, pics])
             pg.evaluate("Plaza.district('east')")
             pg.wait_for_timeout(600)
+            # 12-26 입체: 새싹은 여섯 단계가 한 줄로 든 장(iso/occ/sprout_<변형>.webp)에서 단계 칸을 보이고, 상자는 정원 배경의 가림 조각이다
+            seed = pg.evaluate(r"""async () => { const e = document.querySelector('#pzThings .pz-seed'), c = getComputedStyle(e), u = c.backgroundImage.match(/url\("?([^")]+)/)[1];
+              const w = await new Promise((ok) => { const i = new Image(); i.onload = () => ok(i.naturalWidth / i.naturalHeight); i.onerror = () => ok(0); i.src = u; });
+              return {src: u, ratio: w, stage: e.dataset.stage, cell: Math.round(-parseFloat(c.backgroundPosition) / parseFloat(e.style.width)), box: document.querySelectorAll('#pzThings .pz-occ[data-place=seedbox][data-iso=seed]').length}; }""")
+            names = ["seed", "sprout", "grown", "bloom", "rest", "wilt"]
+            C.check("그림: 단계 꼴(pz-seed s-…) 흙더미 = 새싹 장의 그 단계 칸, 씨앗함 상자 조각, 둘 다 읽힘",
+                    bool(cls) and "pz-seed" in cls and f"s-{seed['stage']}" in cls and names[int(seed["cell"])] == seed["stage"] and seed["ratio"] > 5
+                    and "iso/occ/sprout_" in seed["src"] and seed["box"] == 1 and all(v > 500 for v in iso_util.occ_ready(pg, "east")), [cls, seed])
             if capture:
                 pg.screenshot(path=str(capture / "proposal-box-east-1280.png"))
             pg.evaluate("Plaza.openSpot('seedbox')")
@@ -351,15 +354,16 @@ def stage_screen(C: Checks, capture: Path | None):
                     pg.wait_for_function("() => window.Plaza && document.querySelectorAll('#pzThings .pz-zone').length >= 10", timeout=30000)
                     pg.evaluate("Plaza.district('east')")
                     pg.wait_for_timeout(500)
-                    out[want] = pg.evaluate("(() => { const d = document.querySelector('#pzThings .pz-thing[data-place=seedbox]'), i = d.querySelector('img'); "
-                                            "return d.className + ' @' + i.getAttribute('src') + (i.complete && i.naturalWidth > 0 ? ' ok' : ' notloaded'); })()")
+                    # 12-26 입체: 단계 그림은 새싹 장의 그 칸이다
+                    out[want] = pg.evaluate(r"""async () => { const d = document.querySelector('#pzThings .pz-seed'), c = getComputedStyle(d), u = c.backgroundImage.match(/url\("?([^")]+)/)[1], n = Math.round(-parseFloat(c.backgroundPosition) / parseFloat(d.style.width));
+                      const ok = await new Promise((r) => { const i = new Image(); i.onload = () => r(true); i.onerror = () => r(false); i.src = u; }); return d.className + ' @cell/' + ['seed', 'sprout', 'grown', 'bloom', 'rest', 'wilt'][n] + (ok ? ' ok' : ' notloaded'); }""")
                     if capture:
                         pg.locator("#pzStage").screenshot(path=str(capture / f"proposal-box-stage-{want}.png"))
                     pg.close()
             finally:
                 b.close()
-        C.check("자리 그림 단계: 좋아요 0 씨앗 · 2 싹 · 5 큰 싹, 그림도 그 단계 것(places/seed/<단계>.png)이 읽힘",
-                all(f"s-{w}" in c and f"places/seed/{w}.png" in c and c.endswith(" ok") for w, c in out.items()) and len(out) == 3, out)
+        C.check("자리 그림 단계: 좋아요 0 씨앗 · 2 싹 · 5 큰 싹, 그림도 새싹 장의 그 단계 칸이 읽힘",
+                all(f"s-{w}" in c and f"@cell/{w} " in c and c.endswith(" ok") for w, c in out.items()) and len(out) == 3, out)
     finally:
         S.stop()
 

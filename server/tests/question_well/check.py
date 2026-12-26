@@ -28,6 +28,7 @@ import unicodedata
 from pathlib import Path
 
 from .. import check_public
+from ..iso_stage import util as iso_util
 from ..harness import Checks, Server
 from . import data
 
@@ -268,10 +269,8 @@ def screen_checks(C: Checks, browser, S, R, snap, capture: Path | None):
     pg.wait_for_timeout(500)
     if capture:
         pg.screenshot(path=str(capture / "well_east_phone.png"))
-    b = pg.locator('#pzThings .pz-place[data-place="well"]').bounding_box()
     opened = None
-    if b:
-        pg.touchscreen.tap(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+    if iso_util.tap(pg, "well"):   # 12-26 입체: 그 자리로 옮겨 키운 다음 두드린다
         try:
             pg.wait_for_function("() => Plaza.spot().ready", timeout=15000)
             opened = pg.evaluate("Plaza.spot().zone")
@@ -335,9 +334,15 @@ def empty_text_checks(C: Checks, browser, S, R):
         pg.wait_for_timeout(500)
         lab = pg.evaluate("(document.querySelector('#pzThings .pz-place[data-place=well]') || {}).textContent || ''")
         # 12-23: 이름표가 길어져(「하루 넘게 답을 기다리는 글 없음」) 옆 이름표·그림과 겹치지 않는지
-        ovl[name] = pg.evaluate("""() => { const me = document.querySelector('#pzThings .pz-place[data-place=well]').getBoundingClientRect(), out = [];
-          for (const e of document.querySelectorAll('#pzThings .pz-zone, #pzThings .pz-thing, #pzThings .pz-door')) { if (e.dataset.place === 'well') continue;
-            const r = e.getBoundingClientRect(); if (r.left < me.right && r.right > me.left && r.top < me.bottom && r.bottom > me.top) out.push((e.dataset.place || e.dataset.zone || e.className)); } return out; }""")
+        pg.evaluate("Plaza.district('east')")
+        pg.wait_for_timeout(500)
+        # 12-26 입체: 감춘 이름표는 빼고, 이웃 이름표·문 팻말은 겹침 0, 남의 물건 그림은 보이는 몫의 6% 까지(places 시험과 같은 자)
+        me, rest = pg.evaluate("""() => { const s = Plaza.zoom.state(), b = Plaza.zoom.box(), w = document.getElementById('pzWrap').getBoundingClientRect(), k = s.fit * s.z;
+          const back = (e) => { const r = e.getBoundingClientRect(); return [b.left + (r.left - w.left) / k, b.top + (r.top - w.top) / k, b.left + (r.right - w.left) / k, b.top + (r.bottom - w.top) / k]; };
+          return [back(document.querySelector('#pzThings .pz-place[data-place=well]')), [...document.querySelectorAll('#pzThings .pz-zone, #pzThings .pz-thing, #pzThings .pz-door')].filter((e) => e.dataset.place !== 'well' && !e.classList.contains('pz-seed') && getComputedStyle(e).visibility !== 'hidden')
+            .map((e) => ({box: back(e), iso: e.dataset.iso || '', name: e.dataset.place || e.dataset.zone || e.className}))]; }""")
+        ovl[name] = [o["name"] for o in rest if o["box"][0] < me[2] and o["box"][2] > me[0] and o["box"][1] < me[3] and o["box"][3] > me[1]
+                     and (not o["iso"] or iso_util.covered(o["iso"], "east", me) > .06)]
         w = popup(pg)
         got[name] = (lab, w["emptyText"], w["empty"])
         ctx.close()

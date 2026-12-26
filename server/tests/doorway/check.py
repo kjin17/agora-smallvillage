@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 from .. import check_public
+from ..iso_stage import util as iso_util
 from ..harness import Checks, Server
 from . import data
 
@@ -178,10 +179,11 @@ def screen_checks(C: Checks, browser, S, R, snap, capture: Path | None):
     pg.wait_for_timeout(800)
     lab = pg.evaluate("(document.querySelector('#pzThings .pz-place[data-place=doorway]') || {}).textContent || null")
     C.check("이름표 「들머리 30일 새 이웃 N」, N = 스냅샷 count", lab is not None and "들머리" in lab and f"30일 새 이웃 {dw.get('count')}" in lab, lab)
-    pic = pg.evaluate("(() => { const i = document.querySelector('#pzThings .pz-thing[data-place=doorway] img'); return i ? [i.complete, i.naturalWidth] : null; })()")
-    C.check("그림 places/doorway.png 가 읽힘", bool(pic) and pic[0] and pic[1] > 0, pic)
     pg.evaluate("Plaza.district('west')")
-    pg.wait_for_timeout(400)
+    pg.wait_for_timeout(700)
+    pic = iso_util.occ_ready(pg, "west")   # 12-26 입체: 들머리는 배경에 그려져 있고 가림 조각이 그 위에 있다
+    C.check("들머리 그림: 시장 거리 배경과 가림 조각이 읽히고 들머리 조각이 있음", pic[0] > 1000 and pic[1] > 500
+            and pg.evaluate("document.querySelectorAll('#pzThings .pz-occ[data-place=doorway]').length") == 1, pic)
     if capture:
         pg.screenshot(path=str(capture / "doorway_west_desktop.png"))
     w = popup(pg)
@@ -214,10 +216,8 @@ def screen_checks(C: Checks, browser, S, R, snap, capture: Path | None):
     pg.wait_for_function("() => window.Plaza && document.querySelectorAll('#pzThings .pz-zone').length >= 10", timeout=30000)
     pg.evaluate("Plaza.district('west')")
     pg.wait_for_timeout(500)
-    b = pg.locator('#pzThings .pz-place[data-place="doorway"]').bounding_box()
     opened = None
-    if b:
-        pg.touchscreen.tap(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+    if iso_util.tap(pg, "doorway"):   # 12-26 입체: 그 자리로 옮겨 키운 다음 두드린다
         try:
             pg.wait_for_function("() => Plaza.spot().ready", timeout=15000)
             opened = pg.evaluate("Plaza.spot().zone")

@@ -61,7 +61,7 @@ MUTANTS = {   # 변이 이름 → (plaza.js 에서 바꿀 글자, 바꾼 글자)
 READ_JS = """() => { const st = Object.fromEntries(Plaza.stats().idleStages.map((x) => [x.id, x]));
   return [...document.querySelectorAll('#pzFigures .pz-agent:not([hidden])')].map((el) => { const b = el.querySelector('.pz-body');
     return {id: el.dataset.id, zone: (st[el.dataset.id] || {}).zone, stage: (st[el.dataset.id] || {}).stage, rule: b ? b.dataset.rule || null : null,
-      src: b ? b.getAttribute('src') : null, dim: el.classList.contains('dim'), rest: el.classList.contains('rest'), title: el.getAttribute('title')}; }); }"""
+      src: b ? b.getAttribute('src') || ((b.querySelector('.pz-spr') || {dataset: {}}).dataset.pose || null) : null, dim: el.classList.contains('dim'), rest: el.classList.contains('rest'), title: el.getAttribute('title')}; }); }"""
 
 
 def synth(ids: list[str]) -> dict:
@@ -140,7 +140,8 @@ def diff(got: dict, ids: list[str], roster: dict) -> list[str]:
                 stage, hrs = exp
                 ok = (x["stage"] == stage and x["zone"] == "bench" and x["dim"] and x["rest"] == (stage == "rest")
                       and x["rule"] == ("rest" if stage == "rest" else "dim") and x["title"] == f"{nick} · 마지막 기록 {hrs}시간 전"
-                      and (("chars/out/" in (x["src"] or "")) if stage == "rest" else ("17_sleepy" in (x["src"] or "") and x["rule"] == "dim")))
+                      # 12-26 입체: 몸을 수면 표정 그림으로 바꾸지 않는다. 쉬기 = 선 모습이나 앉은 모습, 졸기 = 선 모습·앉은 모습·조는 동작(그림이 있는 캐릭터만)
+                      and (x["src"] or "").split("_")[0] in (("stand", "sit") if stage == "rest" else ("stand", "sit", "doze")))
             if not ok:
                 bad.append(f"{hms} #{w}: 기대 {exp} · 화면 {x['stage']}/{x['zone']}/{x['rule']}/dim {x['dim']}/rest {x['rest']}/{x['title']}")
     return bad
@@ -191,17 +192,17 @@ def make_crowd(work: Path, name: str, n: int, js: str | None = None, bubbles: tu
 
 CROWD_JS = """(ids) => { const R = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
   const figs = [...document.querySelectorAll('#pzFigures .pz-agent:not([hidden])')].filter((el) => ids.includes(el.dataset.id)).map((el) => {
-    const b = el.querySelector('.pz-body'), t = el.querySelector('.pz-tag');
-    return {id: el.dataset.id, body: R(b), tag: R(t), name: t.textContent, tagTitle: t.title || null, clipped: t.scrollWidth > t.clientWidth + 1,
+    const b = el.querySelector('.pz-spr'), t = el.querySelector('.pz-tag');
+    return {id: el.dataset.id, body: R(b), tag: getComputedStyle(t).visibility === 'hidden' ? null : R(t), name: t.textContent, tagTitle: t.title || null, clipped: t.scrollWidth > t.clientWidth + 1,
       tagKids: t.children.length, bubble: !!el.querySelector('.pz-bubble'), title: el.getAttribute('title')}; });
   const m = document.getElementById('pzBenchMore'), lab = document.querySelector('#pzThings .pz-zone[data-zone=bench]');
   return {figs, wrap: R(document.getElementById('pzWrap')), more: m && !m.hidden ? {text: m.textContent, title: m.title, box: R(m)} : null,
-    label: lab ? R(lab) : null, zoom: R(document.getElementById('pzZoom') || document.body),
+    label: lab && getComputedStyle(lab).visibility !== 'hidden' ? R(lab) : null, zoom: R(document.getElementById('pzZoom') || document.body),
     zbtn: [...document.querySelectorAll('#pzZoom button')].filter((b) => b.offsetParent && getComputedStyle(b).display !== 'none').map(R),
     xss: typeof window.__pzx !== 'undefined', stray: document.querySelectorAll('#pzFigures img[src="x"], #pzFigures b, #pzBenchMore *').length}; }"""
 
 
-def crowd_measure(browser, site: Path, ids: list[str], wall: dt.datetime, errs: list, vw: int, capture: Path | None = None, bubbles: int = 0) -> dict:
+def crowd_measure(browser, site: Path, ids: list[str], wall: dt.datetime, errs: list, vw: int, capture: Path | None = None, bubbles: int = 0, whole: bool = True) -> dict:
     url, srv = serve(site)
     phone = vw <= 700   # 폰: 화면 폭 700 이하(PHONE_PX). 손가락 화면으로 띄운다
     ctx = browser.new_context(viewport={"width": vw, "height": 844 if phone else 900}, device_scale_factor=2 if phone else 1, is_mobile=phone, has_touch=phone,
@@ -222,10 +223,13 @@ def crowd_measure(browser, site: Path, ids: list[str], wall: dt.datetime, errs: 
         pg.clock.run_for(200)
         pg.evaluate("Plaza.district('east')")
         pg.clock.run_for(800)
+        if phone and whole:   # 12-26 입체 폰: 시작 화면은 가운데만이라 「전체」 로 줄여 벤치 이웃을 모두 화면에 넣고 잰다
+            pg.evaluate("document.querySelector('#pzZoom [data-z=fit]').click()")
+            pg.clock.run_for(400)
         # 몸 그림(표정 그림 포함)이 다 읽혀야 상자 크기가 맞다
         for _ in range(80):
-            if pg.evaluate("Plaza.stats().facesPending === 0 && [...document.querySelectorAll('#pzFigures .pz-agent:not([hidden]) .pz-body')]"
-                           ".every((b) => b.complete && b.naturalWidth > 0)"):
+            if pg.evaluate("Plaza.stats().iso.pending === 0 && [...document.querySelectorAll('#pzFigures .pz-agent:not([hidden]) .pz-spr')]"
+                           ".every((b) => b.dataset.pose)"):
                 break
             pg.clock.run_for(250)
             pg.wait_for_timeout(50)
@@ -240,7 +244,7 @@ def crowd_measure(browser, site: Path, ids: list[str], wall: dt.datetime, errs: 
                     break
             for _ in range(10):
                 pg.clock.run_for(50)
-                if pg.evaluate("[...document.querySelectorAll('#pzFigures .pz-agent:not([hidden]) .pz-body')].every((b) => b.complete && b.naturalWidth > 0)"):
+                if pg.evaluate("Plaza.stats().iso.pending === 0 && [...document.querySelectorAll('#pzFigures .pz-agent:not([hidden]) .pz-spr')].every((b) => b.dataset.pose)"):
                     break
         out = pg.evaluate(CROWD_JS, ids)
         out["benchCrowd"] = pg.evaluate("Plaza.stats().benchCrowd")
@@ -256,7 +260,7 @@ def crowd_measure(browser, site: Path, ids: list[str], wall: dt.datetime, errs: 
 def crowd_bad(r: dict) -> list[str]:
     """겹침: 이름표끼리 0, 이름표 ↔ 다른 몸의 가운데 70%(그림 상자 양옆 투명 여백 뺌) 0, 몸끼리 가로 겹침 ≤ 작은 몸 폭의 25%(세로도 겹칠 때),
     벤치 이름표·넘침 팻말 ↔ 몸·이름표 0, 넘침 팻말 ↔ 벤치 이름표 0, 모두 무대 안"""
-    ov = lambda a, b: a[0] < b[2] - 0.5 and a[2] > b[0] + 0.5 and a[1] < b[3] - 0.5 and a[3] > b[1] + 0.5
+    ov = lambda a, b: bool(a and b) and a[0] < b[2] - 0.5 and a[2] > b[0] + 0.5 and a[1] < b[3] - 0.5 and a[3] > b[1] + 0.5   # 감춘 이름표(None)는 안 겹친다
     core = lambda b: [b[0] + (b[2] - b[0]) * 0.15, b[1], b[2] - (b[2] - b[0]) * 0.15, b[3]]
     bad, F = [], r["figs"]
     for i, A in enumerate(F):
@@ -278,7 +282,7 @@ def crowd_bad(r: dict) -> list[str]:
     w = r["wrap"]
     for A in F:
         for box in (A["body"], A["tag"]):
-            if box[0] < w[0] - 0.5 or box[2] > w[2] + 0.5 or box[3] > w[3] + 0.5:
+            if box and (box[0] < w[0] - 0.5 or box[2] > w[2] + 0.5 or box[3] > w[3] + 0.5):
                 bad.append(f"무대 밖 {A['name']}")
                 break
     return bad
@@ -300,7 +304,7 @@ def crowd_checks(C: Checks, G: str, br, work: Path, wall: dt.datetime, errs: lis
             and all(h in (r12["more"] or {}).get("title", "") for h in hidden)
             and all(len(r["figs"]) == n and r["more"] is None for n in (3, 9) for r in res[n].values()), summary)
     longs = [f for v in res.values() for r in v.values() for f in r["figs"] if f["clipped"]]
-    C.check(G, "긴 닉네임(20자 꼴)은 벤치에서 이름표 폭 72 로 줄임표, 이름표 title 에 전체 이름",
+    C.check(G, "긴 닉네임(20자 꼴)은 이름표 폭 상한(화면 120px)에서 줄임표, 이름표 title 에 전체 이름",
             bool(longs) and all(f["tagTitle"] in (CROWD_NICKS[2], HTML_NICKS["draw"]) and f["tagTitle"] == f["name"] for f in longs),
             [(f["name"], f["tagTitle"]) for f in longs[:2]])
     # 12-23 검수 하: HTML 글자 닉네임. 이름표·이름표 title 은 글자 그대로, 팻말 title 에 숨긴 이웃 이름 글자 그대로, 요소·스크립트 없음
@@ -328,10 +332,12 @@ def crowd_checks(C: Checks, G: str, br, work: Path, wall: dt.datetime, errs: lis
     # 자 검사: 앞 판 벤치 자리(셋 + 고리 +38·+14, 넘침 없음, 이름표 상한 없음)면 12명에서 겹침
     js = (REPO / "web" / "plaza.js").read_text(encoding="utf-8")
     import re
-    old = re.sub(r"    bench: \[\[E \+ 1148, 632\].*?\]\],[^\n]*\n", "    bench: [[E + 1110, 668], [E + 1210, 730], [E + 1180, 676]],\n", js, count=1, flags=re.S)
+    # 12-26 입체: 벤치 자리표는 지도 자료(iso-map)에 있다. 첫 자리 셋과 고리로 바꾼 사본
+    old = re.sub(r'"bench":\[ \[.*?\] \]', '"bench":[ [900,640],[1000,700],[970,650] ]', js, count=1)
+    old = old.replace("stand(f, s.find((q) => slotFree(f, q, placed)) || slotSpread(s).find((q) => strollFree(strollBoxes(f, q, false), placed)) || isoLeast(f, s, placed)); continue;", "stand(f, last); continue;")
     old = old.replace('f.crowd = !!seat && z === "bench" && !seat.has(f);', "f.crowd = false;")
     old = old.replace('f.el.classList.toggle("onbench", f.zone === "bench");', "")
-    if old.count("E + 1110, 668") == 1 and "f.crowd = false;" in old:
+    if old.count("[ [900,640],[1000,700]") == 1 and "stand(f, last); continue;\n      }" in old and "f.crowd = false;" in old:
         site, ids, _ = make_crowd(work, "crowd-old", 12, old)
         ob = crowd_bad(crowd_measure(br, site, ids, wall, [], 1440))
         C.check(G, "자 검사: 앞 판 벤치 자리(셋 + 고리, 넘침 없음)면 12명 1440 에서 겹침", len(ob) > 0, f"{len(ob)} {ob[:3]}")
@@ -375,33 +381,26 @@ def bubble_checks(C: Checks, G: str, br, work: Path, wall: dt.datetime, errs: li
             all(isinstance(v, int) and v > 0 for v in out.values()), out)
 
 
-PHONE_MUTANT = ("const benchSlots = () => (S.phone ? SLOTS.bench.filter(([x, y]) => x !== BENCH_PHONE_SKIP[0] || y !== BENCH_PHONE_SKIP[1]) : SLOTS.bench);",
-                "const benchSlots = () => SLOTS.bench;")
-
-
 def zoom_bad(r: dict) -> list[str]:
-    ov = lambda a, b: a[0] < b[2] - 0.5 and a[2] > b[0] + 0.5 and a[1] < b[3] - 0.5 and a[3] > b[1] + 0.5
+    ov = lambda a, b: bool(a) and a[0] < b[2] - 0.5 and a[2] > b[0] + 0.5 and a[1] < b[3] - 0.5 and a[3] > b[1] + 0.5
     return [f"확대 단추↔{f['name']}" for f in r["figs"] for z in r["zbtn"] if ov(f["body"], z) or ov(f["tag"], z)]
 
 
 def phone_checks(C: Checks, G: str, br, work: Path, wall: dt.datetime, errs: list, capture: Path | None) -> None:
-    """12-23 배포 확인: 폰 390 에서 오른쪽 아래 확대 「+」 단추가 벤치 앞줄 오른쪽 둘째 칸 이웃의 몸을 가림 → 폰은 그 칸을 빼고 여덟 칸"""
+    """12-23 배포 확인: 폰 390 에서 오른쪽 아래 확대 「+」 단추가 벤치 앞줄 오른쪽 둘째 칸 이웃의 몸을 가림 → 앞 판은 폰에서 그 칸을 뺐다. 입체는 화면을 옮길 수 있어 아홉 칸 그대로"""
     res = {}
     for n in (2, 8, 12):
         site, ids, _ = make_crowd(work, f"crowd{n}-phone", n)
         res[n] = {vw: crowd_measure(br, site, ids, wall, errs, vw, capture) for vw in (390, 430)}
     summ = {n: {vw: (len(r["figs"]), r["benchCap"], r["more"] and r["more"]["text"], zoom_bad(r)[:2], crowd_bad(r)[:2]) for vw, r in v.items()} for n, v in res.items()}
-    C.check(G, "폰 390·430(벤치 2·8·12명): 확대 단추가 벤치 이웃의 몸·이름표를 안 가림, 겹침 0, 칸 8(12명이면 여덟 + 「+4명 더 쉬는 중」, 8명 이하는 팻말 없음)",
-            all(not zoom_bad(r) and not crowd_bad(r) and r["benchCap"] == 8 and r["zbtn"] for v in res.values() for r in v.values())
-            and all(len(r["figs"]) == 8 and r["more"] and r["more"]["text"] == "+4명 더 쉬는 중" for r in res[12].values())
+    C.check(G, "폰 390·430(벤치 2·8·12명) 「전체」 에서: 확대 단추가 벤치 이웃의 몸·이름표를 안 가림, 겹침 0, 칸 9(12명이면 아홉 + 「+3명 더 쉬는 중」, 8명 이하는 팻말 없음)",
+            all(not zoom_bad(r) and not crowd_bad(r) and r["benchCap"] == 9 and r["zbtn"] for v in res.values() for r in v.values())
+            and all(len(r["figs"]) == 9 and r["more"] and r["more"]["text"] == "+3명 더 쉬는 중" for r in res[12].values())
             and all(len(r["figs"]) == n and r["more"] is None for n in (2, 8) for r in res[n].values()), summ)
-    js = (REPO / "web" / "plaza.js").read_text(encoding="utf-8")
-    if js.count(PHONE_MUTANT[0]) == 1:
-        ms, mids, _ = make_crowd(work, "crowd2-phone-mut", 2, js.replace(*PHONE_MUTANT))
-        zb = zoom_bad(crowd_measure(br, ms, mids, wall, [], 390))
-        C.check(G, "자 검사: 폰도 아홉 칸(앞 판)이면 390 벤치 두 명에서 확대 단추가 이웃을 가림", len(zb) > 0, zb[:2])
-    else:
-        C.check(G, "자 검사: 폰 칸 변이로 바꿀 글자", False, "바꿀 글자 없음")
+    # 12-26 입체: 폰 화면은 끌어서 옮길 수 있어 칸을 빼지 않는다(앞 판은 화면에 붙박이라 한 칸을 뺐다). 자는 시작 배율로 본다: 거기서는 단추가 이웃을 가린다
+    ms, mids, _ = make_crowd(work, "crowd8-phone-start", 8)
+    zb = zoom_bad(crowd_measure(br, ms, mids, wall, [], 390, whole=False))
+    C.check(G, "자 검사: 시작 배율(가운데만)에서는 확대 단추가 벤치 이웃을 가린 것으로 잡힌다", len(zb) > 0, zb[:2])
 
 
 def run(C: Checks, work: Path, capture: Path | None) -> None:
