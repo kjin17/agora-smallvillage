@@ -9,9 +9,10 @@
   bg/<동네>_<변형>.webp, bg/<동네>_<변형>_s.webp(폰 시작용)      배경. 물건까지 다 그려져 있다
   occ/<동네>_<변형>.webp                                        가림 조각: 배경에서 물건 마스크대로 오려 색이 늘 배경과 같다
   small/…                                                       명단·계기판 작은 그림(옛 그림을 160px 로)
-  chars/<캐릭터>_s.webp(선 모습) _w.webp(걷기 여덟 칸) _a.webp(동작)
+  chars/<캐릭터>_s.webp(선 모습) _w.webp(걷기 여덟 칸) _a_<동작>.webp(동작 하나에 두 칸, 그 동작을 할 때 그 장만 받는다)
+  chars/bard_a.webp                                             이야기꾼은 동작을 쉬지 않고 바꿔 한 장으로
   web/plaza.js 의 <iso-map> 줄                                  자리표·조각 자리·캐릭터 칸. 손으로 고치지 않는다
---final: 가입 목록(chars/pool.json) 캐릭터 가운데 선 모습이 없으면 실패(종료 코드 1). 공개 전에 이걸로 잰다
+--final: 가입 목록(chars/pool.json) 캐릭터 가운데 선 모습이 없거나 동작 열 가지 두 칸이 모자라면 실패(종료 코드 1). 공개 전에 이걸로 잰다
 """
 from __future__ import annotations
 
@@ -149,8 +150,15 @@ def characters(cut):
             m = re.fullmatch(rf"act_([a-z]+)_{c}_(\d)", k) or (re.fullmatch(r"bard_([a-z_]+?)(?:_(\d))?", k) if c == "bard" else None)
             if m:
                 acts.append((f"{m.group(1)}_{m.group(2) or 0}", k))
-        if acts:
+        if acts and c == "bard":
             e["a"], sizes[f"{c}_a"], _ = sheet(cut, M, acts, OUT / "chars" / f"{c}_a.webp", 84)
+        elif acts:   # a.f = 동작마다 그 장의 [폭, 높이], a.p = 칸(자리는 그 장 안에서)
+            e["a"] = {"f": {}, "p": {}}
+            for act in sorted({p.rsplit("_", 1)[0] for p, _ in acts}):
+                sh, n, _ = sheet(cut, M, [x for x in acts if x[0].rsplit("_", 1)[0] == act], OUT / "chars" / f"{c}_a_{act}.webp", 84)
+                e["a"]["f"][act] = [sh["w"], sh["h"]]
+                e["a"]["p"].update(sh["p"])
+                sizes[f"{c}_a"] = sizes.get(f"{c}_a", 0) + n
         out[c] = e
     return out, sizes, [c for c in want if c not in out]
 
@@ -189,6 +197,8 @@ def main():
         doc["sprout"], sz = sprouts(a.sprout, doc["districts"]["east"])
         sizes.update(sz)
     sizes["작은 그림 전부"] = small()
+    for f in (OUT / "chars").glob("*_a*.webp"):   # 앞서 묶은 동작 장이 남지 않게
+        f.unlink()
     chars, sz, miss = characters(a.cut)
     sizes.update(sz)
     doc["chars"] = chars
@@ -206,8 +216,21 @@ def main():
     print("변형:", {d: v["moods"] for d, v in doc["districts"].items()})
     print("걷기 없는 캐릭터:", [c for c, e in chars.items() if "w" not in e] or "없음", "· 동작 있는 캐릭터:", [c for c, e in chars.items() if "a" in e] or "없음")
     print("선 모습이 없는 캐릭터:", miss or "없음")
-    if miss and a.final:
+    # 동작 대조: 가입 목록 캐릭터마다 공통 여덟 + 개성 둘, 동작마다 두 칸
+    short = {c: e for c in chars if c != "bard" and (e := act_gaps(chars[c]))}
+    print("동작이 모자란 캐릭터:", short or "없음", "· 동작", sum(len(e["a"]["f"]) for c, e in chars.items() if c != "bard" and "a" in e), "가지")
+    if (miss or short) and a.final:
         sys.exit(1)
+
+
+COMMON = ["cheer", "doze", "sit", "talk", "thanks", "wave", "wonder", "write"]
+
+
+def act_gaps(e) -> list:
+    """그 캐릭터에 없는 것: 공통 여덟, 개성 둘, 두 칸"""
+    have = e.get("a", {}).get("p", {})
+    names = {k.rsplit("_", 1)[0] for k in have}
+    return [n for n in COMMON if n not in names] + (["개성 둘"] if len(names - set(COMMON)) < 2 else []) + [f"{n} 두 칸" for n in names if f"{n}_0" not in have or f"{n}_1" not in have]
 
 
 def small():

@@ -792,6 +792,8 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 @keyframes pzringi { 50% { rotate: -5deg; } }
 /* 이야기꾼 */
 .pz-iso .pz-narr .pz-ntag { position: absolute; left: 0; top: 0; z-index: 912; margin: 0; transform-origin: 50% 0; transform: translate(-50%, 4px) scale(var(--pz-tu, 1)); }
+.pz-iso .pz-narr[data-tag=above] .pz-ntag { transform-origin: 50% 100%; transform: translate(-50%, calc(-100% - var(--h) - 4px)) scale(var(--pz-tu, 1)); }
+.pz-iso .pz-narr[data-tag=off] .pz-ntag { visibility: hidden; }
 .pz-iso .pz-narr .pz-nbubble { left: 0; bottom: auto; top: calc(var(--h) * -1); z-index: 955; transform: translate(-50%, calc(-100% - 6px)) scale(var(--pz-u, 1)); }
 .pz-iso .pz-narr:not([data-side="top"]) .pz-nbubble { top: calc(var(--h) * -.55); }
 .pz-iso .pz-narr[data-side$="-low"] .pz-nbubble { top: calc(var(--h) * -.2); }

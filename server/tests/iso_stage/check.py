@@ -1,6 +1,6 @@
 """입체 무대 (2026-12-26, docs/design/motion-and-map.md 6절). 헤드리스 Chromium 으로 정적 사본을 띄워 잰다.
 
-  python3 -m server.tests.iso_stage.check [--work <폴더>] [--capture <폴더>] [--only map|occ|crowd|touch|sky|det|walk|stall|motion|look|narr|cut|flat|load|open] [--flat-before <커밋>]
+  python3 -m server.tests.iso_stage.check [--work <폴더>] [--capture <폴더>] [--only map|occ|crowd|touch|sky|det|walk|stall|motion|look|narr|cut|act|home|flat|load|open] [--flat-before <커밋>]
 
 기대값은 화면 코드가 아니라 렌더 배치(images/iso/layout)와 물건 마스크(images/iso/mask)에서 파이썬으로 따로 셈한다.
  M1 물건 자리·조각 네모 = 배치에서 셈한 값(1 px 안), 구역·장소가 빠짐없이 있음
@@ -26,7 +26,13 @@
  F1 ?view=flat 은 앞 판(--flat-before)과 픽셀이 같다(연출 끔, PC·폰, 날씨 셋). 자 검사: 입체는 「다름」
  B1 연출 끔·움직임 줄이기: 그림이 늦게 와도 이야기꾼 몸(말하는 동작)과 모든 이웃 몸이 보이고, 두 번 열면 픽셀이 같다(PC·폰). 자 검사: 다 받은 뒤 다시 안 그리는 사본은 몸이 빈다
  B2 순간 끊김: 입체 그림마다 앞의 두 번을 못 받아도 몇 초 안에 이웃 몸·배경·가림 조각이 다 온다. 아예 못 받으면(404) 정해진 횟수만 다시 받고 그만두며, 몸은 납작한 그림으로 보인다. 자 검사: 다시 안 받는 사본
- L1 폰 첫 화면에서 받은 양 1.5 MB 안, 다른 동네 배경·걷기 장은 0
+ L1 폰 첫 화면에서 받은 양 1.1 MB 안(12-27 동작 서른 종을 넣은 뒤. 앞 판은 1.2 MB 였다), 다른 동네 배경·걷기 장·동작 장은 0. 1분 뒤에는 보이는 이웃의 동작 장만. 자 검사: 처음부터 받는 사본
+ A1 동작 목록: 가입 목록 30종 × (공통 여덟 + 개성 둘 이상) × 두 칸이 지도와 그림에 다 있다. 자 검사: 한 칸 뺀 지도는 걸린다
+ A2 개성 동작 빈도: 한가한 이웃 한 명이 1분에 0.7~1.3번, 모두가 한 번은 하고 두 가지를 다 하며, 같은 때 둘을 넘지 않고 셋 중 둘 이상의 시간은 한 명 이하. 자 검사: 뜸한 사본·몰리는 사본
+ A3 한 일이 없으면 공통 동작(글쓰기·인사·환호·말하기·고마움·갸웃·졸기)이 안 나온다. 말풍선이 뜬 이웃은 그 일의 동작만 하고 개성 동작은 안 한다. 자 검사: 공통까지 고르는 사본
+ A4 발 자리: 두 칸 모두 발끝이 선 모습과 같은 바닥(뛰는 칸만 떠 있다), 정수리도 안 튄다. 뛰는 칸은 바닥에서 떠올랐다 내려앉는다. 자 검사: 한 칸을 12px 내린 지도, 떠오름을 뺀 사본
+ A5 앉는 자리: 벤치에 앉은 이웃의 엉덩이가 앉는 면(0.48 m) 높이에 있고 발이 바닥 아래로 안 나간다(30종)
+ H1 작은 폰(375×667)을 눕혔다 세우면 시작 자리로 돌아온다(손으로 옮겼으면 그 자리). H2 폰 따라가기 카메라 배율 1~1.25 의 세로 범위. H3 폰 이야기꾼 이름표가 단추 밑에 안 걸린다. 자 검사 셋
  P1 구역 열·장소 여섯 모두 그림과 이름표 어느 쪽을 눌러도 창이 열린다(PC), 폰은 확대해서 그림을 두드려
 """
 from __future__ import annotations
@@ -808,27 +814,283 @@ def cut_checks(b, work, errs):
     C.check("B2", "자 검사: 다시 안 받는 사본은 입체 몸이 안 온다", not good(x) and (x["flat"] or x["empty"]), str(x))
 
 
-def load_checks(b, url, errs):
-    c = b.new_context(locale="ko-KR", **PHONE)
-    g = c.new_page()
-    g.add_init_script("window.__walked = new Set(); setInterval(() => { try { for (const p of Plaza.stats().iso.people) if (p.walking) __walked.add(p.char); } catch (e) {} }, 60)")
-    got = {}
-    g.on("response", lambda r: got.__setitem__(r.url.split("?")[0].replace(url, ""), int(r.headers.get("content-length") or 0)))
-    g.goto(f"{url}/?mode=now&motion=1")
-    g.wait_for_function("() => window.Plaza && document.querySelector('#pzFigures .pz-agent')")
-    g.wait_for_timeout(2500)
+def load_checks(b, url, errs, work):
+    import gzip
+
+    def run(u):
+        c = b.new_context(locale="ko-KR", **PHONE)
+        g = c.new_page()
+        g.on("pageerror", lambda e: errs.append(str(e)[:200]))
+        g.add_init_script("window.__walked = new Set(); window.__seen = new Set(); setInterval(() => { try { const V = Plaza.zoom.box(); for (const p of Plaza.stats().iso.people) { if (p.walking) __walked.add(p.char); if (p.at[0] > V.left - 60 && p.at[0] < V.right + 60 || p.bubble) __seen.add(p.char); } } catch (e) {} }, 60)")
+        got = {}
+        g.on("response", lambda r: got.__setitem__(r.url.split("?")[0].replace(u, ""), int(r.headers.get("content-length") or 0)))
+        g.goto(f"{u}/?mode=now&motion=1")
+        g.wait_for_function("() => window.Plaza && document.querySelector('#pzFigures .pz-agent')")
+        g.wait_for_timeout(2000)
+        first = dict(got)
+        walked = g.evaluate("() => [...__walked]")
+        return c, g, got, first, walked
+
+    act = lambda k: "/chars/" in k and "_a_" in k and not k.endswith("_a_sit.webp")
+    c, g, all_, got, walked = run(url)
     iso = {k: v for k, v in got.items() if k.startswith("/img/iso/")}
     other = [k for k in iso if ("/bg/west" in k or "/bg/east" in k)]
-    img = sum(v for k, v in got.items() if k.startswith("/img/"))
     allb = sum(got.values())
-    walked = g.evaluate("() => [...__walked]")
     early = [k for k in iso if "/chars/" in k and k.endswith("_w.webp") and "bard" not in k and k.split("/")[-1][:-7] not in walked]   # 걷기 장은 정말 걸은 이웃 것만 받는다
-    import gzip
+    acts = [k for k in iso if act(k)]
     text = sum(len(gzip.compress((REPO / k.lstrip("/")).read_bytes())) for k in got if k.startswith("/web/"))
     raw = sum(v for k, v in got.items() if k.startswith("/web/"))
-    C.check("L1", "폰 첫 화면에서 받는 양 1.5 MB 안(코드는 gzip), 다른 동네 배경 0, 안 걸은 이웃의 걷기 장 0", allb - raw + text < 1_500_000 and not other and not early, f"먼저 받은 걷기 장 {early} · 전부 {(allb - raw + text) / 1000:.0f} KB(코드 압축 전이면 {allb / 1000:.0f}) · 입체 그림 {sum(iso.values()) / 1000:.0f} KB({len(iso)}장) · 모든 그림 {img / 1000:.0f} KB · 큰 것 {sorted((round(v / 1000), k.split('/')[-1]) for k, v in got.items())[-6:]}")
+    C.check("L1", "폰 첫 화면에서 받는 양 1.1 MB 안(코드는 gzip), 다른 동네 배경 0, 안 걸은 이웃의 걷기 장 0, 동작 장 0", allb - raw + text < 1_100_000 and not other and not early and not acts,
+            f"먼저 받은 걷기 장 {early} · 동작 장 {acts[:3]} · 전부 {(allb - raw + text) / 1000:.0f} KB(코드 압축 전이면 {allb / 1000:.0f}) · 입체 그림 {sum(iso.values()) / 1000:.0f} KB({len(iso)}장) · 큰 것 {sorted(((v // 1000, k.split('/')[-1]) for k, v in got.items()))[-6:]}")
+    g.wait_for_timeout(60_000)
+    late = {k: v for k, v in all_.items() if act(k)}
+    seen = set(g.evaluate("() => [...__seen]"))
+    far = [k for k in late if k.split("/")[-1].split("_a_")[0] not in seen]
+    C.check("L1", "그 뒤 1분: 동작 장은 화면에 보이거나 말풍선이 뜬 이웃 것만, 한 장씩(장마다 25 KB 안), 합쳐 0.4 MB 안", late and not far and max(late.values()) < 25_000 and sum(late.values()) < 400_000,
+            f"동작 {len(late)}장 {sum(late.values()) / 1000:.0f} KB · 안 보이는 이웃 {far} · 그때까지 전부 {(sum(all_.values()) - raw + text) / 1000:.0f} KB")
     c.close()
-    return got
+    u2, srv = serve(cut(work, "acts-now", None, [("const ISO_LATE = { open: false,", "const ISO_LATE = { open: true,")]))
+    c, _, _, got, _ = run(u2)
+    C.check("L1", "자 검사: 동작을 처음부터 받는 사본은 「먼저 받음」", any(act(k) for k in got), str([k.split("/")[-1] for k in got if act(k)][:4]))
+    c.close()
+    srv.shutdown()
+
+
+COMMON = {"write", "wave", "cheer", "talk", "thanks", "sit", "wonder", "doze"}
+
+
+def iso_map(js: str | None = None) -> dict:
+    js = js or (REPO / "web" / "plaza.js").read_text(encoding="utf-8")
+    return json.loads(next(ln for ln in js.splitlines() if ln.startswith("  const ISO_MAP = "))[len("  const ISO_MAP = "):-1])
+
+
+def act_gaps(M: dict, pool: list) -> list:
+    """지도와 그림에서 빠진 동작"""
+    out = []
+    for c in pool:
+        a = M["chars"].get(c, {}).get("a", {})
+        names = {k.rsplit("_", 1)[0] for k in a.get("p", {})}
+        out += [(c, n) for n in COMMON - names] + ([(c, "개성 둘")] if len(names - COMMON) < 2 else [])
+        for n in names:
+            f = REPO / "images" / "gemini" / "iso" / "chars" / f"{c}_a_{n}.webp"
+            cells = [a["p"].get(f"{n}_{i}") for i in (0, 1)]
+            if None in cells or not f.exists():
+                out.append((c, n, "칸이나 그림 없음"))
+                continue
+            w, h = Image.open(f).size
+            if [w, h] != a["f"].get(n) or any(q[0] + q[2] > w or q[3] > h for q in cells) or cells[1][0] < cells[0][0] + cells[0][2]:
+                out.append((c, n, "그림 크기와 칸이 다름"))
+    return out
+
+
+RISE = {("athlete", "jump"), ("puppy", "hop"), ("bunny", "hop"), ("rainwalker", "splash")}      # 발이 뜨는 동작. 화면이 떠오름을 셈한다
+TOPS = RISE | {("rainwalker", "umbrella")}                                                      # 정수리가 높아지는 동작(우산)
+
+
+def feet(M: dict, pool: list) -> tuple[list, dict]:
+    """동작 칸마다 그림에서 직접 잰 발끝·정수리가 선 모습과 얼마나 다른가(화면 px, 1 m = 60 px)"""
+    px, bad, worst = 60 / M["cp"], [], {}
+
+    def ends(c, kind, cell):
+        x, y, w, h, _, ay = cell
+        al = np.asarray(Image.open(REPO / "images" / "gemini" / "iso" / "chars" / f"{c}_{kind}.webp").convert("RGBA").crop((x, y, x + w, y + h)).getchannel("A")) > 128
+        ys = np.nonzero(al.any(1))[0]
+        return (ys[-1] + 1 - ay) * px, (ay - ys[0]) * px
+    for c in pool:
+        e = M["chars"][c]
+        foot, top = ends(c, "s", e["s"]["p"]["stand"])
+        for n in e["a"]["f"]:
+            if n == "sit":
+                continue
+            v = [ends(c, f"a_{n}", e["a"]["p"][f"{n}_{i}"]) for i in (0, 1)]
+            df = [abs(q[0] - foot) for q in v]
+            if df[0] > 2.5 or (df[1] > 2.5 and (c, n) not in RISE):
+                bad.append((c, n, "발", [round(d, 1) for d in df]))
+            if abs(v[1][1] - v[0][1]) > 4.5 and (c, n) not in TOPS:
+                bad.append((c, n, "정수리", round(v[1][1] - v[0][1], 1)))
+            if (c, n) not in RISE:
+                worst[(c, n)] = max(df)
+    return bad, worst
+
+
+WATCH_JS = """() => { const C = new Set(['write','wave','cheer','talk','thanks','sit','wonder','doze']), M = new Set(['walkf','walkb','stand','flat','null']), L = window.__W = {log: [], conc: {}, on: {}, common: {}, talkOwn: 0, common0: 0, n: 0};
+  window.__watch = () => { let k = 0; L.n++; for (const p of Plaza.stats().iso.people) { const a = String(p.pose).replace(/_\\d$/, ''), own = !C.has(a) && !M.has(a);
+      if (own) { k++; if (L.on[p.id] !== a) L.log.push([p.char, a]); if (p.bubble) L.talkOwn++; }
+      if (C.has(a)) { L.common[a] = (L.common[a] || 0) + 1; if (!p.bubble) L.common0++; }
+      L.on[p.id] = own ? a : null; } L.conc[k] = (L.conc[k] || 0) + 1; }; }"""
+
+
+def watch(b, d, errs, mins, dev=PC):
+    """가짜 시계로 mins 분을 흘리며 0.2초마다 이웃 모습을 적는다"""
+    at = dt.datetime.fromisoformat(json.loads((DATA / "snapshot.json").read_text(encoding="utf-8"))["generated"]) + dt.timedelta(minutes=1)
+    url, srv = serve(d)
+    g = page(b, dev, url, "mode=now&motion=1", errs, wait=300, at=at)
+    g.evaluate(WATCH_JS)
+    for i in range(int(mins * 300)):
+        g.clock.run_for(200)
+        g.evaluate("__watch()")
+        if i < 60 or i % 5 == 0:
+            g.wait_for_timeout(15)      # 그림이 올 틈
+    out = g.evaluate("() => ({...__W, people: Plaza.stats().iso.people.map((p) => [p.char, !!p.bubble])})")
+    g.context.close()
+    srv.shutdown()
+    out["conc"] = {int(k): v / out["n"] for k, v in out["conc"].items()}
+    return out
+
+
+def act_checks(b, work, errs):
+    pool = [p["id"] for p in json.loads((REPO / "images" / "gemini" / "chars" / "pool.json").read_text(encoding="utf-8"))["pool"]]
+    M = iso_map()
+    gaps = act_gaps(M, pool)
+    n = sum(len(M["chars"][c]["a"]["f"]) for c in pool)
+    C.check("A1", "가입 목록 30종 모두 공통 여덟 + 개성 둘, 동작마다 두 칸, 그림 크기 = 지도", len(pool) == 30 and not gaps and n == 300, f"{len(pool)}종 · 동작 {n} · 빠짐 {gaps[:4]}")
+    broke = iso_map()
+    del broke["chars"]["tailor"]["a"]["p"]["sew_1"]
+    C.check("A1", "자 검사: 한 칸 뺀 지도는 「빠짐」", act_gaps(broke, pool) == [("tailor", "sew", "칸이나 그림 없음")], str(act_gaps(broke, pool)))
+
+    bad, worst = feet(M, pool)
+    far = max(worst, key=worst.get)
+    C.check("A4", "동작 칸마다 발끝이 선 모습과 같은 바닥(2.5px 안), 두 칸 정수리 차이 4.5px 안(뛰기·우산 빼고)", not bad, f"{len(worst)}동작 · 가장 먼 발 {far} {worst[far]:.1f}px · 어긋남 {bad[:4]}")
+    broke = iso_map()
+    broke["chars"]["chef"]["a"]["p"]["flip_1"][5] -= 25
+    C.check("A4", "자 검사: 한 칸을 12px 내린 지도는 「어긋남」", [q[:2] for q in feet(broke, pool)[0]][:1] == [("chef", "flip")], str(feet(broke, pool)[0][:2]))
+
+    seat = .48 * math.sqrt(3) / 2
+    legs = {c: [seat - (q[3] - q[5]) / M["cp"] for q in (M["chars"][c]["a"]["p"][f"sit_{i}"] for i in (0, 1))] for c in pool}
+    low = min(min(v) for v in legs.values())
+    slip = {c: abs(M["chars"][c]["a"]["p"]["sit_0"][5] - M["chars"][c]["a"]["p"]["sit_1"][5]) / M["cp"] * 60 for c in pool}
+    C.check("A5", "앉은 그림 30종: 엉덩이를 앉는 면에 대면 발이 바닥 위(0~0.3 m)에 있고 두 칸의 앉은 높이가 1.5px 안", low >= 0 and max(max(v) for v in legs.values()) < .3 and max(slip.values()) < 1.5, f"가장 낮은 발 {low:.2f} m · 가장 큰 흔들림 {max(slip.values()):.1f}px")
+    url, srv = serve(site(work, "sit", crowd(4, "bench", 4, 0)))
+    g = page(b, PC, url, "mode=now&motion=0&district=east", errs)
+    sit = g.evaluate("""(cp) => { const st = document.getElementById('pzStage').getBoundingClientRect(), k = Plaza.zoom.state().fit * Plaza.zoom.state().z; return Plaza.stats().iso.people.filter((p) => p.pose === 'sit_0').map((p) => {
+      const e = document.querySelector(`#pzFigures .pz-agent[data-id="${p.id}"]`), r = e.querySelector('.pz-spr').getBoundingClientRect(), a = e.getBoundingClientRect(); return [p.char, (a.top - r.top) / k, r.height / k]; }); }""", M["cp"])
+    m1 = geo.load("east")["k"]
+    off = [(c, round(top - (M["chars"][c]["a"]["p"]["sit_0"][5] / M["cp"] + seat) * m1, 1)) for c, top, _ in sit]
+    C.check("A5", "벤치에 앉은 이웃 둘: 엉덩이가 앉는 면 높이(1px 안)", len(sit) == 2 and all(abs(o) < 1 for _, o in off), str(off))
+    g.context.close()
+    srv.shutdown()
+
+    W = watch(b, site(work, "own", crowd(14, "board", 14, 0)), errs, 6)
+    rate = len(W["log"]) / 6 / 14
+    kinds = {c: {a for q, a in W["log"] if q == c} for c, _ in W["people"]}
+    few = lambda W: sum(v for k, v in W["conc"].items() if k <= 1)
+    good = lambda W, r: .7 <= r <= 1.3 and max(W["conc"]) <= 2 and few(W) > .67
+    C.check("A2", "게시판 열넷 6분: 한 이웃이 1분에 0.7~1.3번, 모두 두 가지 다, 같은 때 많아야 둘·대부분 한 명 이하", good(W, rate) and all(len(v) >= 2 for v in kinds.values()),
+            f"한 이웃 1분에 {rate:.2f}번 · 같은 때 {({k: f'{v:.0%}' for k, v in sorted(W['conc'].items())})} · 한 가지만 {[c for c, v in kinds.items() if len(v) < 2]}")
+    C.check("A3", "한 일이 없는 열넷에게서 공통 동작은 한 번도 안 나온다", not W["common"], str(W["common"]))
+    T = watch(b, site(work, "own-talk", crowd(14, "board", 14, 6)), errs, 2)
+    C.check("A3", "말풍선 여섯: 그 일의 동작을 하고, 말풍선이 뜬 동안 개성 동작 0, 말풍선 없는 이웃의 공통 동작 0", T["common"] and not T["talkOwn"] and not T["common0"] and T["log"], f"공통 {T['common']} · 개성 {len(T['log'])}번")
+    for name, subs, ok in (("뜸한 사본", [("OWN_EVERY = 60000", "OWN_EVERY = 240000")], lambda W, r: r < .7),
+                           ("몰리는 사본", [("OWN_EVERY = 60000, OWN_MAX = 2", "OWN_EVERY = 14000, OWN_MAX = 9")], lambda W, r: max(W["conc"]) > 2 or few(W) <= .67)):
+        X = watch(b, cut(work, "own-x", crowd(14, "board", 14, 0), subs), errs, 2)
+        r = len(X["log"]) / 2 / 14
+        C.check("A2", f"자 검사: {name}은 걸린다", not good(X, r) and ok(X, r), f"{r:.2f}번 · 같은 때 최대 {max(X['conc'])}")
+    X = watch(b, cut(work, "own-c", crowd(14, "board", 14, 0), [("Object.keys(C.a.f).filter((n) => !ISO_COMMON.has(n))", "Object.keys(C.a.f).filter((n) => n !== \"sit\")")]), errs, 1.5)
+    C.check("A3", "자 검사: 공통 동작까지 고르는 사본은 「한 일 없이 나옴」", bool(X["common0"]), str(X["common"]))
+
+    # 뛰는 칸: 20ms 마다 발끝(그림 아래 끝 + 몸의 움직임)을 재서 칸이 바뀌는 순간의 튐을 본다
+    def hops(subs):
+        def bunnies(s):
+            crowd(2, "board", 2, 0)(s)
+            for q in s["plaza"]["residents"] + s["plaza"]["roster"]:
+                if q["id"] in ids(s):
+                    q["character"] = "puppy"
+        ids = lambda s: {q["id"] for q in s["plaza"]["residents"]}
+        at = dt.datetime.fromisoformat(json.loads((DATA / "snapshot.json").read_text(encoding="utf-8"))["generated"]) + dt.timedelta(minutes=1)
+        url, srv = serve(cut(work, "hop", bunnies, [("OWN_EVERY = 60000", "OWN_EVERY = 9000"), *subs]))
+        g = page(b, PC, url, "mode=now&motion=1", errs, wait=300, at=at)
+        row = []
+        for i in range(2600):
+            g.clock.run_for(20)
+            row.append(g.evaluate("""() => { const p = Plaza.stats().iso.people.find((q) => q.own === 'hop'); if (!p) return null; const e = document.querySelector(`#pzFigures .pz-agent[data-id="${p.id}"]`), s = e.querySelector('.pz-spr'), t = new DOMMatrix(e.querySelector('.pz-body').style.transform);
+              return [p.pose, parseFloat(s.style.top) + parseFloat(s.style.height) + t.f]; }"""))
+            if sum(1 for q in row if q and q[0] == "hop_1") > 60:
+                break
+        g.context.close()
+        srv.shutdown()
+        step = [abs(q[1] - p[1]) for p, q in zip(row, row[1:]) if p and q and p[0] != q[0]]
+        up = [q[1] for q in row if q and q[0] == "hop_1"]
+        return (max(step) if step else None), (max(up) - min(up) if up else 0), len(step)
+    s1, h1, n1 = hops([])
+    s0, h0, n0 = hops([("if (ISO && f.own && !f.walking) ty += isoLift(f, pose, ts);", "")])
+    C.check("A4", "뛰는 칸: 바닥에서 떠올랐다(6px 넘게) 내려앉고, 칸이 바뀔 때 발끝이 3px 안에서 이어진다", s1 is not None and s1 < 3 and h1 > 6, f"칸 바뀜 {n1}번 · 가장 큰 튐 {s1} · 뛴 높이 {h1:.1f}")
+    C.check("A4", "자 검사: 떠오름을 뺀 사본은 「튐」", s0 is not None and s0 > 6, f"{n0}번 · {s0}")
+
+
+def home_checks(b, work, errs):
+    small = {"viewport": {"width": 375, "height": 667}, "device_scale_factor": 2, "is_mobile": True, "has_touch": True}
+    VIEW = "() => { const z = Plaza.zoom.state(); return [z.cx, z.cy, z.z]; }"
+
+    def turn(g, w, h):
+        g.set_viewport_size({"width": w, "height": h})
+        g.wait_for_timeout(500)
+
+    def spin(url, move=False):
+        """세워 열고 눕히기, 눕혀 열고 세우기: 돌린 뒤 자리와 그 방향으로 새로 연 자리의 거리. move = 손으로 옮긴 뒤 눕혔다 세우면 옮긴 자리와의 거리"""
+        out, sizes = {}, ((375, 667), (667, 375))
+        for d in X0:
+            q, at = f"mode=now&motion=0&district={d}", {}
+            for w, h in sizes:
+                g = page(b, {**small, "viewport": {"width": w, "height": h}}, url, q, errs, wait=400)
+                a = g.evaluate(VIEW)
+                if move:
+                    g.evaluate("() => { const z = Plaza.zoom.state(); Plaza.zoom.set(1.6, z.cx - 60, z.cy); }")
+                    a = g.evaluate(VIEW)
+                turn(g, h, w)
+                if move:
+                    turn(g, w, h)
+                at[(w, h)] = (a, g.evaluate(VIEW))
+                g.context.close()
+            far = lambda p, q: round(math.hypot(p[0] - q[0], p[1] - q[1]), 1)
+            out[d] = [far(at[s][0], at[s][1]) for s in sizes] if move else [far(at[sizes[0]][1], at[sizes[1]][0]), far(at[sizes[1]][1], at[sizes[0]][0])]
+        return out
+    url, srv = serve(site(work, "home", crowd(14, "board", 14, 0)))
+    r, m = spin(url), spin(url, True)
+    C.check("H1", "375×667 을 돌리면 그 방향으로 새로 연 시작 자리(1px 안, 눕히기·세우기, 세 동네), 손으로 옮긴 자리는 시작 자리로 안 끌려간다", max(max(v) for v in r.values()) < 1 and max(max(v) for v in m.values()) < 20, f"{r} · 옮긴 뒤 {m}")
+    # 따라가기 카메라: 배율 1 은 시작 높이, 1.25 부터 그림 끝까지. 사이는 곧은 비례(따로 셈)
+    CAM = """([z, y]) => { const s = Plaza.zoom.state(); Plaza.camLook(z, s.x0 + 688, y); return Plaza.zoom.state().cy; }"""
+
+    def cam(u):
+        g = page(b, PHONE, u, "mode=now&motion=1", errs, wait=300)
+        h0 = g.evaluate("() => { Plaza.zoom.reset(); const z = Plaza.zoom.state(), b = Plaza.zoom.box(); return [z.cy, b.bottom - b.top]; }")
+        pic, off = geo.load("center")["pic"], []
+        for z in (1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.5):
+            for y in (-400, 1400):
+                hh, t = h0[1] / z / 2, min(1, (z - 1) / .25)
+                edge = pic[1] + hh if y < 0 else pic[1] + pic[3] - hh
+                off.append(abs(g.evaluate(CAM, [z, y]) - (h0[0] + (edge - h0[0]) * t)))
+        g.context.close()
+        return max(off)
+    v = cam(url)
+    C.check("H2", "폰 따라가기 카메라의 세로 범위 = 시작 높이(1배)에서 그림 끝(1.25배)까지 비례해 풀림", v < 1.5, f"가장 큰 차이 {v:.1f}")
+    srv.shutdown()
+    url2, srv2 = serve(cut(work, "home-x", crowd(14, "board", 14, 0), [("if (fresh || (view && home0))", "if (fresh)"), ("if (view) cy = camY(nz, cy);", "if (view && nz <= 1) cy = homeY();")]))
+    r2, v2 = spin(url2), cam(url2)
+    C.check("H1", "자 검사: 앞 판처럼 가운데만 지키는 사본은 「어긋남」", max(max(v) for v in r2.values()) > 40, str(r2))
+    C.check("H2", "자 검사: 세로를 안 묶는 사본은 「다름」", v2 > 20, f"{v2:.1f}")
+    srv2.shutdown()
+    # 이야기꾼 이름표: 이야기꾼이 확대 단추 바로 위 바닥에 올 때까지 화면을 민다
+    NTAG = """() => { const t = document.querySelector('#pzNarr .pz-ntag'); if (!t) return null; const r = t.getBoundingClientRect(), z = document.getElementById('pzZoom').getBoundingClientRect(), on = getComputedStyle(t).visibility !== 'hidden';
+      return [on && r.left < z.right - 1 && z.left < r.right - 1 && r.top < z.bottom - 1 && z.top < r.bottom - 1, document.getElementById('pzNarr').dataset.tag || 'below']; }"""
+
+    def under(u):
+        out = []
+        for dx, dy in ((-20, -30), (0, -20), (20, -34), (-50, -26), (0, 0), (0, 30)):
+            g = page(b, PHONE, u, "mode=now&motion=0", errs, wait=700, at=dt.datetime.fromisoformat("2026-09-26T16:50:00+09:00"))
+            g.evaluate("""([dx, dy]) => { const n = document.getElementById('pzNarr'), w = document.getElementById('pzWrap').getBoundingClientRect(), z = document.getElementById('pzZoom').getBoundingClientRect(), s = Plaza.zoom.state(), k = s.fit * s.z * 1.3;
+              const x = parseFloat(n.style.left), y = parseFloat(n.style.top), px = (z.left + z.right) / 2 - w.left + dx, py = z.top - w.top + dy; Plaza.zoom.set(1.3, x + (w.width / 2 - px) / k, y + (w.height / 2 - py) / k); }""", [dx, dy])
+            g.clock.run_for(500)
+            g.wait_for_timeout(200)
+            out.append(g.evaluate(NTAG))
+            g.context.close()
+        return out
+    u, srv = serve(narrate(site(work, "ntag", crowd(6, "board", 6, 0))))
+    ux, srvx = serve(narrate(cut(work, "ntag-x", crowd(6, "board", 6, 0), [("if (S.phone && hitAny(low, UI, 2)) {", "if (false) {")])))
+    r, rx = under(u), under(ux)
+    C.check("H3", "폰: 이야기꾼이 확대 단추 곁에 와도 이름표가 단추 밑에 안 걸린다(머리 위로 가거나 숨는다)", all(q and not q[0] for q in r) and any(q[1] == "above" for q in r), str(r))
+    C.check("H3", "자 검사: 안 비키는 사본은 「걸림」", any(q and q[0] for q in rx), str(rx))
+    srv.shutdown()
+    srvx.shutdown()
 
 
 def open_checks(b, url, errs):
@@ -998,7 +1260,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work")
     ap.add_argument("--capture")
-    ap.add_argument("--only", help="map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,flat,load,open 가운데 쉼표로")
+    ap.add_argument("--only", help="map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,act,home,flat,load,open 가운데 쉼표로")
     ap.add_argument("--flat-before", default="85c2943", help="?view=flat 이 같아야 할 앞 판 커밋")
     a = ap.parse_args()
     from playwright.sync_api import sync_playwright
@@ -1008,7 +1270,7 @@ def main():
     cap = Path(a.capture) if a.capture else None
     if cap:
         cap.mkdir(parents=True, exist_ok=True)
-    want = set((a.only or "map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,flat,load,open").split(","))
+    want = set((a.only or "map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,act,home,flat,load,open").split(","))
     errs: list = []
     url, srv = serve(site(work, "main"))
     with sync_playwright() as p:
@@ -1036,8 +1298,12 @@ def main():
             narr_checks(b, work, errs, shots)
         if "cut" in want:
             cut_checks(b, work, errs)
+        if "act" in want:
+            act_checks(b, work, errs)
+        if "home" in want:
+            home_checks(b, work, errs)
         if "load" in want:
-            load_checks(b, url, errs)
+            load_checks(b, url, errs, work)
         if "open" in want:
             open_checks(b, url, errs)
         if "flat" in want:
