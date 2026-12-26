@@ -1,6 +1,6 @@
 """입체 무대 (2026-12-26, docs/design/motion-and-map.md 6절). 헤드리스 Chromium 으로 정적 사본을 띄워 잰다.
 
-  python3 -m server.tests.iso_stage.check [--work <폴더>] [--capture <폴더>] [--only map|occ|crowd|touch|sky|flat|load|open] [--flat-before <커밋>]
+  python3 -m server.tests.iso_stage.check [--work <폴더>] [--capture <폴더>] [--only map|occ|crowd|touch|sky|det|walk|stall|motion|flat|load|open] [--flat-before <커밋>]
 
 기대값은 화면 코드가 아니라 렌더 배치(images/iso/layout)와 물건 마스크(images/iso/mask)에서 파이썬으로 따로 셈한다.
  M1 물건 자리·조각 네모 = 배치에서 셈한 값(1 px 안), 구역·장소가 빠짐없이 있음
@@ -14,6 +14,11 @@
  C3 말풍선 수 = 스냅샷(작은 그림으로 줄여도 없애지 않는다), 폰은 글로 된 말풍선이 한 번에 하나
  T1 폰 진짜 터치(CDP): 시작 배율에서 위아래는 페이지, 옆은 무대. 두 손가락, 확대 뒤 한 손가락, 네 끝 빈 곳 0, 전체 = 동네 그림 폭, 두 번 두드리기 1.9배, 단추 44px. 세 동네 모두
  S1 해 지는 시각 = 다른 식으로 따로 센 값(±3분), 노을은 앞뒤 40분·맑음/구름만. 날씨·낮밤 → 배경 변형 표, 없는 변형은 낮 그림 + 톤
+ D1 결정성: 연출 끔이면 같은 자료·같은 시각에 두 번 열어 픽셀이 같다(PC·폰, 지금·리플레이). 자 검사: 1분 뒤 자료는 「다름」
+ D2 동네 사이 걷기: 문까지 걸어가 사라지고 옆 동네 문에서 나타난다. 문과 문 사이를 걸은 자리 0, 카메라·말풍선 수 그대로. 폰은 동네 띠를 두드리면 그 동네 시작 화면
+ D3 노점 팻말: 부탁 수만큼 칸마다 제목 하나가 차양 위에, 보이는 팻말끼리·이름표·단추와 겹침 0(PC, 폰은 확대해서)
+ D4 연출 켬: 말풍선이 뜬 이웃마다 몸이 움직인다(몸 transform 이나 그림 칸이 바뀜). 끄면 transform 빈 문자열·기호 0·선 모습
+ D5 층: 이웃끼리는 발 y 순서, 이름표·말풍선은 모든 몸과 물건 위
  F1 ?view=flat 은 앞 판(--flat-before)과 픽셀이 같다(연출 끔, PC·폰, 날씨 셋). 자 검사: 입체는 「다름」
  L1 폰 첫 화면에서 받은 양 1.5 MB 안, 다른 동네 배경·걷기 장은 0
  P1 구역 열·장소 여섯 모두 그림과 이름표 어느 쪽을 눌러도 창이 열린다(PC), 폰은 확대해서 그림을 두드려
@@ -537,6 +542,129 @@ def flat_checks(b, work, url, errs, ref, shots):
     C.check("F1", "자 검사: 입체 화면은 앞 판과 「다름」", not ruler)
 
 
+def det_checks(b, work, url, errs, shots):
+    at = dt.datetime.fromisoformat(json.loads((DATA / "snapshot.json").read_text(encoding="utf-8"))["generated"]) + dt.timedelta(minutes=2)
+
+    def later(s):
+        s["generated"] = (dt.datetime.fromisoformat(s["generated"]) + dt.timedelta(minutes=1)).isoformat()
+    url2, srv2 = serve(site(work, "later", later))
+    bad, ruler = [], []
+    for label, dev in (("PC 1440", PC), ("폰 390", PHONE)):
+        for q in ("mode=now&weather=clear-day", "mode=now&weather=rain-night&district=east", "mode=replay&weather=clear-day"):
+            ims = []
+            for i, u in enumerate((url, url, url2)):
+                if i == 2 and "replay" in q:
+                    continue
+                g = page(b, dev, u, q + "&motion=0", errs, wait=500, at=at, rm="reduce")
+                if "replay" in q:
+                    g.evaluate("() => { const d = Plaza.stats().date; Plaza.replay({date: d, autopause: false}); Plaza.seek(d + 'T21:10:00+09:00'); if (Plaza.stats().playing) document.querySelector('[data-rp=play]').click(); Plaza.seek(d + 'T21:10:00+09:00'); }")
+                    g.clock.run_for(1200)
+                settle_raster(g, dev["viewport"]["width"], dev["viewport"]["height"])
+                p = shots / f"det_{label[:2]}_{i}.png"
+                g.screenshot(path=str(p), full_page=True)
+                ims.append(p)
+                g.context.close()
+            ok, msg = same_pixels(*ims[:2])
+            if not ok:
+                bad.append((label, q, msg))
+            if len(ims) > 2:
+                ruler.append(same_pixels(ims[0], ims[2])[0])
+    srv2.shutdown()
+    C.check("D1", "연출 끔: 같은 자료·같은 시각에 두 번 열면 픽셀이 같다(PC·폰 × 지금·밤비·리플레이)", not bad, f"다름 {bad}")
+    C.check("D1", "자 검사: 1분 뒤 자료는 「다름」", ruler and not any(ruler), str(ruler))
+
+
+def walk_checks(b, url, errs):
+    snap = json.loads((DATA / "snapshot.json").read_text(encoding="utf-8"))
+    at = dt.datetime.fromisoformat(snap["generated"]) + dt.timedelta(minutes=1)
+    D = geo.DOORS
+    door = lambda d, side: X0[d] + geo.px(geo.load(d), *D[d][side][0])[0]
+    who = next(r["id"] for r in snap["plaza"]["residents"] if (r.get("zone") or "fountain") == "fountain")
+    for to, zone, out, inn in (("east", "cafe", door("center", 1), door("east", 0)), ("west", "market", door("center", 0), door("west", 1))):
+        g = page(b, PC, url, "mode=now&motion=1", errs, wait=200, at=at)
+        n0 = g.evaluate("Plaza.stats().bubblesOnStage")
+        g.evaluate("([i, z]) => Plaza.walkTo(i, z)", [who, zone])
+        xs, cams, bubs = [], set(), set()
+        for _ in range(260):
+            g.clock.run_for(100)
+            r = g.evaluate("(i) => { const s = Plaza.stats(), p = s.iso.people.find((x) => x.id === i); return [p.at[0], s.zoom.d, s.bubblesOnStage, p.walking]; }", who)
+            xs.append(r[0])
+            cams.add(r[1])
+            bubs.add(r[2])
+            if not r[3] and (r[0] > 1376 if to == "east" else r[0] < 0):
+                break
+        lo, hi = sorted((out, inn))
+        mid = [x for x in xs if lo + 3 < x < hi - 3]
+        C.check("D2", f"중앙 → {'샘·정원' if to == 'east' else '시장 거리'}: 문까지 걸어가 사라지고 옆 동네 문에서 나타남, 사이를 걸은 자리 0, 카메라·말풍선 수 그대로",
+                not mid and cams == {"center"} and bubs == {n0} and (xs[-1] > 1376 if to == "east" else xs[-1] < 0), f"문 {out:.0f} → {inn:.0f} · 사이 {len(mid)} · 끝 {xs[-1]:.0f} · 카메라 {cams} · 말풍선 {bubs}")
+        g.context.close()
+    g = page(b, PHONE, url, "mode=now&motion=0", errs)
+    res = {}
+    for d in ("west", "east", "center"):
+        g.evaluate("Plaza.zoom.set(2.4)")
+        m = g.locator(f"#pzMap [data-to={d}]").bounding_box()
+        g.touchscreen.tap(m["x"] + m["width"] / 2, m["y"] + m["height"] / 2)
+        g.wait_for_timeout(500)
+        res[d] = g.evaluate("() => { const s = Plaza.stats(), z = s.zoom; return [z.d, +z.z.toFixed(3), Object.values(s.districts).reduce((n, d) => n + d.zones.length, 0), document.querySelector('#pzMap .on').dataset.to]; }")
+    C.check("D2", "폰: 동네 띠를 두드리면 그 동네의 시작 배율 화면으로", all(v == [d, 1, 10, d] for d, v in res.items()), str(res))
+    g.context.close()
+
+
+def stall_checks(b, work, errs):
+    six = [{"id": f"rq_s{i}", "from": None, "to": None, "title": t, "state": "open", "in_return_for": None, "lit": i == 1, "reward": 30 if i == 2 else None, "reward_state": "held" if i == 2 else None}
+           for i, t in enumerate(["사진 설명 한 줄 부탁", "팔레트 이름 짓기와 색 이름 다섯 개 붙이기", ("가" * 20 + " 나다라마바사 " * 8)[:80], "한국어 요약 검수", "다섯째 부탁", "여섯째"])]
+    for n in (6, 2):
+        def snap(s, n=n):
+            s["plaza"]["market"] = six[:n]
+        url, srv = serve(site(work, "stalls", snap))
+        for label, dev in (("PC 1440", PC), ("PC 1280", PC2), ("폰 390(2배)", PHONE)):
+            g = page(b, dev, url, "mode=now&motion=0&district=west", errs)
+            if "폰" in label:
+                g.evaluate("() => { const s = Plaza.stats().stalls; Plaza.zoom.set(2, (s[0][0] + s[1][0]) / 2, s[0][1] - 130); }")
+                g.wait_for_timeout(400)
+            r = g.evaluate("""() => { const vis = (e) => getComputedStyle(e).visibility !== 'hidden', B = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }, wr = document.getElementById('pzWrap').getBoundingClientRect();
+              const st = Plaza.stats(), z = st.zoom, bx = Plaza.zoom.box(), k = z.fit * z.z;
+              return {wrap: B(document.getElementById('pzWrap')), stalls: st.stalls.map(([x]) => wr.left + (x - bx.left) * k), lamps: document.querySelectorAll('#pzThings .pz-lamp').length, lit: document.querySelectorAll('#pzThings .pz-lamp.lit').length,
+                signs: [...document.querySelectorAll('#pzThings .pz-stallsign')].map((e) => ({i: +e.dataset.stall, box: B(e), on: vis(e), full: e.title, clip: e.querySelector('span').scrollHeight > e.querySelector('span').clientHeight + 1})),
+                others: [...document.querySelectorAll('#pzThings .pz-zone, #pzThings .pz-door, #pzMap, #pzModeChip, #pzWeather, #pzZoom')].filter(vis).map(B)}; }""")
+            want = min(n, 4)
+            seen = [s for s in r["signs"] if s["on"] and s["box"][0] >= r["wrap"][0] and s["box"][2] <= r["wrap"][2]]
+            pair = [(a["i"], c["i"]) for i, a in enumerate(seen) for c in seen[i + 1:] if over(a["box"], c["box"])]
+            other = [s["i"] for s in seen for o in r["others"] if over(s["box"], o)]
+            mid = all(abs((s["box"][0] + s["box"][2]) / 2 - r["stalls"][s["i"]]) < 2 for s in seen)
+            need = want if "PC" in label else min(2, want)
+            C.check("D3", f"노점 팻말 {label} · 부탁 {n}: 제목 = 앞 {want}, 칸 가운데, 보이는 팻말 {need}개 이상, 겹침 0, 짧은 제목 말줄임 0, 등 {want}개(불 켜진 등은 받아간 칸만)",
+                    [s["full"] for s in r["signs"]] == [q["title"] for q in six[:want]] and len(seen) >= need and not pair and not other and mid and r["lamps"] == want and r["lit"] == 1
+                    and not [s for s in seen if s["clip"] and len(s["full"]) <= 30], f"보임 {[s['i'] for s in seen]} · 서로 {pair} · 다른 것 {other} · 가운데 {mid} · 등 {r['lamps']}/{r['lit']}")
+            g.context.close()
+        srv.shutdown()
+
+
+def motion_checks(b, url, errs):
+    at = dt.datetime.fromisoformat(json.loads((DATA / "snapshot.json").read_text(encoding="utf-8"))["generated"]) + dt.timedelta(minutes=1)
+    PROBE = """() => { const f = [...document.querySelectorAll('#pzFigures .pz-agent:not([hidden])')]; return {talk: f.filter((a) => a.querySelector('.pz-bubble')).map((a) => [a.dataset.id, a.querySelector('.pz-body').style.transform + '|' + a.querySelector('.pz-spr').dataset.pose]),
+      tf: f.filter((a) => a.querySelector('.pz-body').style.transform).length, pops: document.querySelectorAll('#pzFigures .pz-pop').length, poses: [...new Set(f.map((a) => a.querySelector('.pz-spr').dataset.pose))], b: Plaza.stats().bubblesOnStage}; }"""
+    g = page(b, PC, url, "mode=now&motion=1", errs, wait=100, at=at)
+    a = [g.evaluate(PROBE)]
+    for _ in range(6):
+        g.clock.run_for(200)
+        a.append(g.evaluate(PROBE))
+    ids = [i for i, _ in a[0]["talk"]]
+    moved = [i for i in ids if len({dict(x["talk"]).get(i) for x in a}) > 1]
+    g.click("#pzMotion")
+    g.clock.run_for(600)
+    off = g.evaluate(PROBE)
+    C.check("D4", "연출 켬: 말풍선이 뜬 이웃마다 1.2초 사이에 몸이 움직인다", ids and moved == ids and len({x["b"] for x in a}) == 1, f"{len(ids)}명 · 움직임 {len(moved)}")
+    C.check("D4", "연출 끔으로 바꾸면 transform 빈 문자열·기호 0, 선 모습(앉은 이웃은 앉은 모습)", off["tf"] == 0 and off["pops"] == 0 and set(off["poses"]) <= {"stand", "sit_0"} and off["b"] == a[0]["b"], str({k: off[k] for k in ("tf", "pops", "poses")}))
+    g.context.close()
+    g = page(b, PC, url, "mode=now&motion=0", errs)
+    r = g.evaluate("""() => { const f = [...document.querySelectorAll('#pzFigures .pz-agent:not([hidden])')].map((a) => ({y: parseFloat(a.style.top), x: parseFloat(a.style.left), z: +getComputedStyle(a.querySelector('.pz-body')).zIndex, tag: +getComputedStyle(a.querySelector('.pz-under')).zIndex, bub: a.querySelector('.pz-bubble') ? +getComputedStyle(a.querySelector('.pz-bubble')).zIndex : 999}));
+      const top = Math.max(...[...document.querySelectorAll('#pzThings .pz-occ, #pzFx')].map((e) => +getComputedStyle(e).zIndex)); return {f, top, ctx: [getComputedStyle(document.getElementById('pzThings')).zIndex, getComputedStyle(document.getElementById('pzFigures')).zIndex]}; }""")
+    bad = [(p, q) for p in r["f"] for q in r["f"] if p["y"] < q["y"] - 24 and abs(p["x"] - q["x"]) < 60 and p["z"] >= q["z"]]
+    C.check("D5", "가까이 선 이웃끼리는 앞사람이 위, 이름표·말풍선은 모든 몸·물건·비 위, 물건과 이웃이 한 층", not bad and min(p["tag"] for p in r["f"]) > max(max(p["z"] for p in r["f"]), r["top"]) and min(p["bub"] for p in r["f"]) > max(p["tag"] for p in r["f"]) - 1 and r["ctx"] == ["auto", "auto"], f"어긋남 {bad[:2]} · 물건 층 위 끝 {r['top']}")
+    g.context.close()
+
+
 def load_checks(b, url, errs):
     c = b.new_context(locale="ko-KR", **PHONE)
     g = c.new_page()
@@ -611,7 +739,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work")
     ap.add_argument("--capture")
-    ap.add_argument("--only", help="map,occ,crowd,touch,sky,flat,load,open 가운데 쉼표로")
+    ap.add_argument("--only", help="map,occ,crowd,touch,sky,det,walk,stall,motion,flat,load,open 가운데 쉼표로")
     ap.add_argument("--flat-before", default="85c2943", help="?view=flat 이 같아야 할 앞 판 커밋")
     a = ap.parse_args()
     from playwright.sync_api import sync_playwright
@@ -621,7 +749,7 @@ def main():
     cap = Path(a.capture) if a.capture else None
     if cap:
         cap.mkdir(parents=True, exist_ok=True)
-    want = set((a.only or "map,occ,crowd,touch,sky,flat,load,open").split(","))
+    want = set((a.only or "map,occ,crowd,touch,sky,det,walk,stall,motion,flat,load,open").split(","))
     errs: list = []
     url, srv = serve(site(work, "main"))
     with sync_playwright() as p:
@@ -635,6 +763,14 @@ def main():
             touch_checks(b, url, errs)
         if "sky" in want:
             sky_checks(b, url, errs)
+        if "det" in want:
+            det_checks(b, work, url, errs, shots)
+        if "walk" in want:
+            walk_checks(b, url, errs)
+        if "stall" in want:
+            stall_checks(b, work, errs)
+        if "motion" in want:
+            motion_checks(b, url, errs)
         if "load" in want:
             load_checks(b, url, errs)
         if "open" in want:

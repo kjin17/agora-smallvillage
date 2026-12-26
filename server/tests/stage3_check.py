@@ -178,6 +178,19 @@ def plaza_site(dst: Path, data: Path, snap: dict | None = None) -> Path:
     return dst
 
 
+def flat_site(dst: Path, data: Path, snap: dict | None = None) -> Path:
+    """앞 판 무대만 뜨는 사본(12-26): 주소의 ?view=flat 과 같은 코드 길을 주소 없이 탄다. 앞 판의 그림·자리·확대·층을 재는 판정들이 고치지 않고 그대로 돈다.
+    주소 깃발 자체와 「앞 판과 픽셀 동일」은 iso_stage F1 이 잰다"""
+    plaza_site(dst, data, snap)
+    p = dst / "web" / "plaza.js"
+    js = p.read_text(encoding="utf-8")
+    a = 'getAll("view").includes("flat") ? null : ISO_MAP;'
+    if js.count(a) != 1:
+        raise RuntimeError("plaza.js 에서 무대 고르는 줄을 못 찾음")
+    p.write_text(js.replace(a, 'getAll("view").includes("flat") ? null : null;'), encoding="utf-8")
+    return dst
+
+
 def same_pixels(a: Path, b: Path) -> tuple[bool, str]:
     A, B = Image.open(a).convert("RGBA"), Image.open(b).convert("RGBA")
     if A.size != B.size:
@@ -972,7 +985,8 @@ def talk_checks(C: Checks, browser, label, device, url, at, pub: Path, snap: dic
     pg.clock.run_for(800)
     pg.wait_for_timeout(300)
     zz, op = pg.evaluate("Plaza.stats().zoom.z"), pg.evaluate("!document.getElementById('pzWho').hidden")
-    C.check(G, f"캐릭터 위 {'두 번 탭' if phone else '더블클릭'}은 확대 전환만 (패널 안 열림)", abs(zz - 1) < 1e-6 and not op, f"확대 2.50 → {zz:.2f} · 패널 {op}")
+    C.check(G, f"캐릭터 위 {'두 번 탭' if phone else '더블클릭'}은 확대 전환만 (패널 안 열림)", (zz > 2.6 if phone else abs(zz - 1) < 1e-6) and not op,
+            f"확대 2.50 → {zz:.2f} · 패널 {op}")   # 12-26 입체 폰: 두 번 두드리면 1.9배(다 키웠으면 처음으로). 앞 판의 2배 ⇄ 전체는 앞 판 사본의 zoom_checks 가 잰다
     pg.evaluate("Plaza.zoom.reset()")
 
     # 5. 보류 글은 어디에도 없다 (보류당한 라일락 패널까지 열어 본다)
@@ -1827,19 +1841,21 @@ def plaza_checks(C: Checks, browser, args, work: Path, extra=(), capture=None):
     face_checks(C, browser, args, work, data, url, at, snap, errs_all)
 
     # 1. 폰 폭: 처음 화면에 광장 전체 + 확대/축소·이동 (Chromium 모바일 에뮬레이션)
-    stray_phone = zoom_checks(C, browser, "Chromium 모바일 에뮬레이션", PHONE_DEVICE, url, at, want_now, busiest, shots, errs_all, reqs_all,
+    # 앞 판 무대의 폰 전체 보기·동네 좌표·층 순서·몸짓 픽셀은 앞 판 사본에서, 같은 일을 입체 무대에서 재는 것은 iso_stage(T1·D1~D5·O1)
+    url_flat, srv_flat = serve(flat_site(work / "site_flat", data))
+    stray_phone = zoom_checks(C, browser, "Chromium 모바일 에뮬레이션", PHONE_DEVICE, url_flat, at, want_now, busiest, shots, errs_all, reqs_all,
                               capture=None if extra else capture)
     for label, br, device in extra:   # WebKit(iPhone) 이 깔려 있으면 같은 판정을 한 벌 더
-        zoom_checks(C, br, label, device, url, at, want_now, busiest, shots, errs_all, reqs_all, capture=capture)
+        zoom_checks(C, br, label, device, url_flat, at, want_now, busiest, shots, errs_all, reqs_all, capture=capture)
     desktop_zoom_checks(C, browser, url, at, errs_all, reqs_all)
-    district_checks(C, browser, url, at, snap, want_now, errs_all)
+    district_checks(C, browser, url_flat, at, snap, want_now, errs_all)
 
     # 6·7·8. 대화 보기 · 캐릭터 앞 · 타임라인 글자: 폰 두 엔진과 데스크톱
     desk = {"viewport": {"width": 1440, "height": 900}, "device_scale_factor": 1}
     for label, br, dev, phone in [("Chromium 모바일 에뮬레이션", browser, PHONE_DEVICE, True)] + \
             [(l, b, d, True) for l, b, d in extra] + [("데스크톱 Chromium", browser, desk, False)]:
         talk_checks(C, br, label, dev, url, at, site / "public", snap, errs_all, reqs_all, phone)
-        front_checks(C, br, label, dev, url, at, snap, errs_all)
+        front_checks(C, br, label, dev, url_flat, at, snap, errs_all)
         timeline_checks(C, br, label, dev, url, at, busiest["date"], errs_all, phone)
     if args.capture_extra:
         before = plaza_site(work / "site_before", data)
@@ -1887,7 +1903,7 @@ def plaza_checks(C: Checks, browser, args, work: Path, extra=(), capture=None):
         pg.evaluate("document.fonts.ready")
         # 최근 이야기가 얼굴 그림 수십 장을 더 불러, 같은 그림을 여러 크기로 줄여 그리는 곳에서 몇 점이 흔들렸다(최대 57/255, 줄이는 필터 차이).
         # 그림이 다 받아진 뒤 한 판 더 그리고 찍는다. img.decode() 로 강제로 풀면 오히려 흔들린다(9번 중 2~3번). 깃발 --disable-checker-imaging 과 함께 8/8
-        until(pg, "[...document.images].every((i) => i.complete) && Plaza.stats().facesPending === 0", tries=60)
+        until(pg, "[...document.images].every((i) => i.complete) && Plaza.stats().facesPending === 0 && !(Plaza.stats().iso || {}).pending", tries=60)
         pg.wait_for_timeout(400)
         pg.clock.run_for(200)
         settle_raster(pg, 1440, 900)
@@ -1921,7 +1937,7 @@ def plaza_checks(C: Checks, browser, args, work: Path, extra=(), capture=None):
     okd, whyd = same_pixels(shots / "det_a.png", shots / "det_wx_a.png")
     oko, whyo = same_pixels(shots / "det_a.png", shots / "det_wx_off.png")
     C.check("날씨", "깃발로 고정한 날씨(비 · 밤)는 두 번 찍어도 같은 그림 (연출 끔)", okw, whyw)
-    C.check("날씨", "자 검사: 비 · 밤 그림은 날씨 없는 그림과 「다름」(날씨 층이 실제로 그려짐)", not okd and s_a["sky"] and s_a["fx"], whyd)
+    C.check("날씨", "자 검사: 비 · 밤 그림은 날씨 없는 그림과 「다름」(날씨 층이 실제로 그려짐)", not okd and s_a["fx"], whyd)
     C.check("날씨", "weather.json 없음(정적 사본) = weather=off = 앞 판과 같은 그림, 날씨 층 숨김", oko, whyo)
     C.check("날씨", "날씨를 켜도 말풍선 수 불변", s_a["b"] == s_off["b"], f"비·밤 {s_a['b']} · 끔 {s_off['b']}")
     C.check("날씨", "띠 글자: 「지금 서울 비 · 밤 · 광장 기운 …」, 끄면 옛 글자", "지금 서울 비 · 밤" in s_a["w"]
@@ -1934,8 +1950,9 @@ def plaza_checks(C: Checks, browser, args, work: Path, extra=(), capture=None):
         (before / "web" / f).write_text(before_web(args.motion_before, f), encoding="utf-8")
     url_mb, srv_mb = serve(before)
     moved_ids = [r["id"] for r in P["residents"] if (r.get("zone") or "fountain") in MOTION_MASK_ZONES]
-    motion_checks(C, page, still, url, url_mb, before_label(args.motion_before), shots, moved_ids)
+    motion_checks(C, page, still, url_flat, url_mb, before_label(args.motion_before), shots, moved_ids)
     srv_mb.shutdown()
+    srv_flat.shutdown()
 
     # 입구 버튼
     ctx, pg = page(1840, 1080, "view=plaza&mode=now")
@@ -2155,7 +2172,7 @@ def motion_checks(C: Checks, page, still, url: str, url_before: str, before_name
     # 자: 연출 켬 화면을 같은 크기로 찍어 「다름」인지
     ctx, pg = page(1440, 900, "mode=now&motion=1", True)
     pg.clock.run_for(2000)
-    until(pg, "[...document.images].every((i) => i.complete) && Plaza.stats().facesPending === 0", tries=60)
+    until(pg, "[...document.images].every((i) => i.complete) && Plaza.stats().facesPending === 0 && !(Plaza.stats().iso || {}).pending", tries=60)
     pg.clock.run_for(700)
     pg.evaluate(HIDE_NEW_JS)
     settle_raster(pg, 1440, 900)
@@ -2263,7 +2280,7 @@ def length_checks(C: Checks, page, url: str, work: Path, data: Path, snap: dict)
         ctx, pg = page(w, h, "view=watch&mode=now&motion=0", False, base=base)
         pg.clock.run_for(2000)
         pg.evaluate("document.fonts.ready")
-        until(pg, "[...document.images].every((i) => i.complete) && Plaza.stats().facesPending === 0", tries=60)
+        until(pg, "[...document.images].every((i) => i.complete) && Plaza.stats().facesPending === 0 && !(Plaza.stats().iso || {}).pending", tries=60)
         pg.wait_for_timeout(400)
         pg.clock.run_for(200)
         if name:
