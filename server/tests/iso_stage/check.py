@@ -12,7 +12,7 @@
     게시판 물건 그림이 이웃 몸에 가리지 않는다(6% 안). 자 검사: 이름표를 옆 이웃 자리로 옮기면 겹침으로 잡힌다
  C2 연출 켬 20초: 멈춘 이웃끼리 같은 겹침 0
  C3 말풍선 수 = 스냅샷(작은 그림으로 줄여도 없애지 않는다), 폰은 글로 된 말풍선이 한 번에 하나
- T1 폰 진짜 터치(CDP): 시작 배율에서 위아래는 페이지, 옆은 무대. 두 손가락, 확대 뒤 한 손가락, 네 끝 빈 곳 0, 전체 = 동네 그림 폭, 두 번 두드리기 1.9배, 단추 44px. 세 동네 모두
+ T1 폰 진짜 터치(CDP): 시작 배율에서 위아래는 무대가 끝까지, 끝에 닿으면 페이지. 두 손가락, 확대 뒤 한 손가락, 네 끝 빈 곳 0, 전체 = 동네 그림 폭, 두 번 두드리기 1.9배, 단추 44px. 세 동네 모두
  S1 해 지는 시각 = 다른 식으로 따로 센 값(±3분), 노을은 앞뒤 40분·맑음/구름만. 날씨·낮밤 → 배경 변형 표, 없는 변형은 낮 그림 + 톤
  D1 결정성: 연출 끔이면 같은 자료·같은 시각에 두 번 열어 픽셀이 같다(PC·폰, 지금·리플레이). 자 검사: 1분 뒤 자료는 「다름」
  D2 동네 사이 걷기: 문까지 걸어가 사라지고 옆 동네 문에서 나타난다. 문과 문 사이를 걸은 자리 0, 카메라·말풍선 수 그대로. 폰은 동네 띠를 두드리면 그 동네 시작 화면
@@ -347,6 +347,13 @@ def crowd_checks(b, work, errs, masks, cap):
                     q = g.evaluate(BOX_JS)
                     fs.append((round(min(p["tagFont"] for p in q["people"]), 1), round(18 * max(p["tagFont"] for p in q["people"]) / 11 / max(p["h"] for p in q["people"]), 2), sum(hits(q).values())))
                 C.check("C1", "폰 이름표: 전체 8px·시작 9px·1.5배부터 11px, 높이는 늘 이웃 키의 6할 아래, 겹침 0", 7.8 <= fs[0][0] < 8.2 and 9.1 <= fs[1][0] < 9.5 and all(f[0] >= 10.9 for f in fs[2:]) and all(f[1] < .62 and not f[2] for f in fs), f"(글자 px, 이름표 높이/키, 겹침) {fs}")
+            if "폰" in label and name in ("board10", "board20"):   # 가로로 돌렸다 세워도 그린 이름표와 셈이 맞다
+                was = min(p["tagFont"] for p in r["people"])
+                for size in ({"width": 844, "height": 390}, dev["viewport"]):
+                    g.set_viewport_size(size)
+                    g.wait_for_timeout(900)
+                q = g.evaluate(BOX_JS)
+                C.check("C1", f"{name} 폰을 가로로 돌렸다 세워도 이름표 크기 그대로, 겹침 0", abs(min(p["tagFont"] for p in q["people"]) - was) < .1 and abs(max(p["tagFont"] for p in q["people"]) - was) < .1 and not any(hits(q).values()), f"{was:.1f} → {min(p['tagFont'] for p in q['people']):.1f}px · {hits(q)}")
             if "폰" in label and name == "fountain8":
                 C.check("C3", "폰은 글로 된 말풍선이 한 번에 하나", full <= 1, f"글 {full}")
             if name == "board10" and label == "PC 1440":
@@ -458,6 +465,18 @@ def touch_checks(b, url, errs):
         drag((mx, my + 60), (mx, my - 120))
         c = st()
         C.check("T1", f"{name} 전체에서 위로 밀면 페이지가 내려간다", c["sy"] - base >= 100 and abs(px1(c, a)[1]) < .5, f"페이지 {c['sy'] - base:.0f}px")
+        # 첫 움직임이 살짝 옆이어도, 더 갈 데가 없으면 페이지 몫으로 둔다(막으면 아이폰은 그 손짓 내내 페이지가 안 내려간다)
+        first = lambda dx, dy: g.evaluate("""([x, y, dx, dy]) => { const el = document.getElementById('pzWrap'), ev = (type, X, Y) => { const t = new Touch({identifier: 7, target: el, clientX: X, clientY: Y}), e = new TouchEvent(type, {bubbles: true, cancelable: true, touches: type === 'touchend' ? [] : [t], targetTouches: [], changedTouches: [t]}); el.dispatchEvent(e); return e.defaultPrevented; };
+          ev('touchstart', x, y); const out = [ev('touchmove', x + dx, y + dy), ev('touchmove', x + dx, y + dy - 40)]; ev('touchend', x, y); return out; }""", [mx, my, dx, dy])
+        full = [first(1, 0), first(2, -1), first(0, -3)]
+        home()
+        mid = [first(0, -3), first(0, 3), first(2, -1)]
+        for _ in range(8):
+            drag((mx, my + 70), (mx, my - 70), 6, 0)
+            if (pic[1] + pic[3] - st()["b"]["bottom"]) * st()["k"] < 1:
+                break
+        low = [first(1, 0), first(2, -1), first(0, -3)]
+        C.check("T1", f"{name} 첫 움직임이 옆이어도 전체·아래 끝에서는 페이지를 안 막고, 가운데에서는 무대가 받는다", not any(map(any, full + low)) and all(map(all, mid)), f"전체 {full} · 끝 {low} · 가운데 {mid}")
         home()
         a = st()
         tap(mx, my)

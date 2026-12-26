@@ -550,14 +550,11 @@
       if (z < 1) { const t = lo < 1 ? (z - lo) / (1 - lo) : 1; cy = Math.min(mix(all + hh, pt + ph - hh, t), Math.max(mix(all + hh, pt + hh, t), cy)); }
       cy = Math.min(pt + ph - hh, Math.max(pt + hh, cy));
     }
-    /** 시작 배율 이하에서 한 손가락을 (dx, dy) 로 밀기 시작했다: 무대가 받나(true) 페이지가 받나(false). 옆으로 밀거나, 그쪽으로 그림이 화면 6px 넘게 남았으면 무대 */
+    /** 시작 배율 이하에서 한 손가락을 (dx, dy) 로 밀기 시작했다: 무대가 받나(true) 페이지가 받나(false). 그쪽으로 그림이 화면 6px 넘게 남았으면 무대.
+        첫 움직임이 옆이면 위아래 어디로 이어질지 몰라 양쪽 다 남았을 때만 막는다(끝에 닿았을 때 막으면 아이폰에서 그 손짓 내내 페이지가 안 내려간다). 막지 않아도 옆 이동은 touch-action: pan-y 가 무대에 넘긴다 */
     function stageTakes(dx, dy) {
-      if (Math.abs(dx) > Math.abs(dy)) return true;
-      const was = cy;
-      cy -= Math.sign(dy) * 1e5; clamp();
-      const room = Math.abs(cy - was) * fit * z;
-      cy = was;
-      return room > 6;
+      const was = cy, room = (way) => { cy = was - way * 1e5; clamp(); const px = Math.abs(cy - was) * fit * z; cy = was; return px > 6; };
+      return Math.abs(dx) >= Math.abs(dy) ? room(1) && room(-1) : room(Math.sign(dy));
     }
     function clamp() {
       if (view) return clampPhone();
@@ -627,7 +624,7 @@
       }
       const nx0 = DISTRICTS[distOf(ncx)].x0, moved = nx0 !== x0;
       x0 = nx0; z = nz; cx = ncx; cy = ncy; auto = nz > 1.001;
-      if (ISO) { refit(); if (moved) isoShow(distOf(nx0)); if (view) auto = Math.abs(cx - homeX()) > 1 || nz > 1.001; }
+      if (ISO) { refit(); if (moved) isoShow(distOf(nx0)); if (view && nz <= 1) cy = homeY(); if (view) auto = Math.abs(cx - homeX()) > 1 || nz > 1.001; }
       apply();
       if (moved) drawMap();
     }
@@ -1176,7 +1173,7 @@
   function isoSoon() { if (ISO && !LB.soon) LB.soon = requestAnimationFrame(() => { LB.soon = 0; if (S.P) isoLabels(performance.now(), true); }); }
   /** 폰의 이웃 이름표 크기(1 = 11px): 이웃이 작게 보이면 이름표도 작아진다(12-27, 이름이 몸보다 커 보이던 것). 「전체」 .72(8px) → 시작 .84(9px) → 1.5배 확대부터 1. 말풍선·물건 이름표·PC 는 그대로 */
   function isoTagSize(s) {
-    if (!S.phone || !s.phone) return 1;
+    if (!s.phone) return 1;   // S.phone 은 화면을 돌린 직후 한 박자 늦다(layoutStage)
     const mix = (a, b, t) => a + (b - a) * Math.min(1, Math.max(0, t));
     return s.z < 1 ? mix(0.72, 0.84, s.zMin < 1 ? (s.z - s.zMin) / (1 - s.zMin) : 1) : mix(0.84, 1, (s.z - 1) / 0.5);
   }
