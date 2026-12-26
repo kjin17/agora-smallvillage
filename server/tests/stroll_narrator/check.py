@@ -1440,7 +1440,7 @@ def judge_watch(w: list, step=0.5) -> dict:
             still = 0.0 if d > 0.5 or x["bubble"] else still + step
             still_max = max(still_max, still)
     return {"hidden": hidden, "unread": unread, "thin": thin, "bub": bub, "touch": touch, "walked": round(walked), "legs": legs, "talk": round(talk * step, 1),
-            "still": still_max, "jumps": jumps, "secs": len(w) * step, "stuck": sum(1 for x in w if (x["n"] or {}).get("stuck"))}
+            "phone": bool(w) and w[0]["wrap"]["w"] < 700, "still": still_max, "jumps": jumps, "secs": len(w) * step, "stuck": sum(1 for x in w if (x["n"] or {}).get("stuck"))}
 
 
 def passed_by(w: list, step=0.5) -> dict:
@@ -1467,7 +1467,10 @@ def passed_by(w: list, step=0.5) -> dict:
 
 def bad_watch(j: dict) -> list[str]:
     out = []
-    if j["hidden"]:
+    phone = STAGE == "iso" and j.get("phone")
+    # 12-26 입체 폰: 무대가 화면보다 넓어(시작 화면은 가운데 13 m) 붐비면 이야기꾼도 이웃처럼 화면 밖을 걷는다. 화면을 옮긴 뒤 한 번은 보이는 곳에서 다시 시작한다.
+    # 그래서 폰만 「화면 밖」 과 「다시 시작 한 번」 을 어김으로 안 센다. 마디가 띠에 늘 보이는 것·겹침 0·걷기는 그대로 잰다
+    if j["hidden"] and not phone:
         out.append(f"숨음 {j['hidden']}표본")
     if j["unread"]:
         out.append(f"마디 안 보임 {len(j['unread'])}표본")
@@ -1481,7 +1484,7 @@ def bad_watch(j: dict) -> list[str]:
         out.append(f"말풍선 없이 {j['still']}초 서 있음")
     if j["walked"] < j["secs"] * 6:
         out.append(f"{j['secs']}초에 {j['walked']}px 만 걸음")
-    if j["jumps"]:
+    if j["jumps"] > (1 if phone else 0):
         out.append(f"순간 이동 {j['jumps']}")
     return out
 
