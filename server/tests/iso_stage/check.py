@@ -1093,7 +1093,7 @@ def home_checks(b, work, errs):
     srvx.shutdown()
 
 
-def open_checks(b, url, errs):
+def open_checks(b, url, errs, work):
     g = page(b, PC, url, "mode=now&motion=0", errs)
     keys = g.evaluate("() => [...new Set([...document.querySelectorAll('#pzThings .pz-zone')].map((e) => e.dataset.zone || e.dataset.place))]")
     ok, bad = 0, []
@@ -1120,16 +1120,26 @@ def open_checks(b, url, errs):
             g.evaluate("() => Plaza.closeSpot()")
     C.check("P1", "구역 열·장소 여섯: 그림과 이름표 어느 쪽을 눌러도 그 창이 열린다", len(keys) == 16 and not bad and ok >= 26, f"{len(keys)}곳 · 열림 {ok} · 어긋남 {bad}")
     g.context.close()
-    g = page(b, PHONE, url, "mode=now&motion=0", errs)
+    ok, bad = phone_open(b, url, errs, keys)
+    C.check("P1", "폰: 확대해서 물건(없으면 이름표)을 두드리면 열여섯 곳 모두 창이 열린다", ok == 16, f"열림 {ok} · 어긋남 {bad}")
+    u2, srv = serve(site(work, "sat", crowd(6, "bench", 6, 0)))
+    ok, bad = phone_open(b, u2, errs, ["bench"], "&district=east")
+    C.check("P1", "폰: 벤치 둘에 다 앉아 있어도 쉬는 자리 창이 열린다", ok == 1, f"어긋남 {bad}")
+    srv.shutdown()
+
+
+def phone_open(b, url, errs, keys, q="") -> tuple[int, list]:
+    """그 구역의 물건 조각들(벤치는 둘)과 이름표 가운데 손가락 둘레가 가장 넓게 비는 점을 두드린다"""
+    g = page(b, PHONE, url, "mode=now&motion=0" + q, errs)
     ok, bad = 0, []
     for k in keys:
         g.evaluate("() => Plaza.closeSpot()")   # 앞 창이 늦게 열려 뒤 칸을 다 막지 않게
         g.evaluate("""(k) => { const it = Plaza.stats().iso.items.find((i) => i.zone === k), [l, t, w, h] = it.box; Plaza.zoom.set(1.6, l + w / 2, t + h / 2); }""", k)
         g.wait_for_timeout(300)   # 말풍선·이름표가 새 배율에서 자리를 다시 고른 뒤
-        pt = g.evaluate("""(k) => { const e = document.querySelector(`#pzThings .pz-occ[data-zone="${k}"], #pzThings .pz-occ[data-place="${k}"]`).getBoundingClientRect();
+        pt = g.evaluate("""(k) => { const E = ['.pz-occ', '.pz-zone'].flatMap((c) => [...document.querySelectorAll(`#pzThings ${c}[data-zone="${k}"], #pzThings ${c}[data-place="${k}"]`)]).filter((e) => getComputedStyle(e).visibility !== 'hidden').map((e) => e.getBoundingClientRect()), wr = document.getElementById('pzWrap').getBoundingClientRect();
           const mine = (x, y) => { const q = document.elementFromPoint(x, y); return !!(q && q.closest(`[data-zone="${k}"], [data-place="${k}"]`)); };   // 손가락 폭: 크롬은 손가락 둘레의 작은 것(이웃)을 먼저 고른다. 둘레가 그 물건인 점을 넓은 쪽부터 찾는다
-const G = [.1, .2, .3, .4, .5, .6, .7, .8, .9];
-          for (const r of [30, 24, 18, 12, 6]) for (const fy of G) for (const fx of G) { const x = e.left + e.width * fx, y = e.top + e.height * fy; if ([[0, 0], [r, 0], [-r, 0], [0, r], [0, -r], [r, r], [r, -r], [-r, r], [-r, -r]].every(([a, b]) => mine(x + a, y + b))) return [x, y, r]; } return null; }""", k)
+const G = [-.3, -.2, -.1, 0, .1, .2, .3, .4, .5, .6, .7, .8, .9, 1, 1.1, 1.2, 1.3];   // 그림 둘레까지(벤치는 둘레도 받는다)
+          for (const r of [30, 24, 18, 12, 6]) for (const e of E) for (const fy of G) for (const fx of G) { const x = e.left + e.width * fx, y = e.top + e.height * fy; if (x > wr.left && x < wr.right && y > wr.top && y < wr.bottom && [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r], [r, r], [r, -r], [-r, r], [-r, -r]].every(([a, b]) => mine(x + a, y + b))) return [x, y, r]; } return null; }""", k)
         if not pt:
             bad.append((k, "누를 곳 없음"))
             continue
@@ -1145,8 +1155,8 @@ const G = [.1, .2, .3, .4, .5, .6, .7, .8, .9];
             g.keyboard.press("Escape")   # 다른 창이 열렸으면 닫고 다음 칸으로
         g.evaluate("() => Plaza.closeSpot()")
         g.wait_for_timeout(700)   # 앞 두드림과 합쳐져 두 번 두드리기로 읽히지 않게
-    C.check("P1", "폰: 확대해서 물건을 두드리면 열여섯 곳 모두 창이 열린다", ok == 16, f"열림 {ok} · 어긋남 {bad}")
     g.context.close()
+    return ok, bad
 
 
 def cut(work: Path, name: str, fn, subs=()) -> Path:
@@ -1305,7 +1315,7 @@ def main():
         if "load" in want:
             load_checks(b, url, errs, work)
         if "open" in want:
-            open_checks(b, url, errs)
+            open_checks(b, url, errs, work)
         if "flat" in want:
             flat_checks(b, work, url, errs, a.flat_before, shots)
         b.close()

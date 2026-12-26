@@ -730,6 +730,8 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 /* 물건 조각: 배경과 같은 그림이라 제자리에서는 안 보이고, 뒤로 간 이웃을 가릴 때만 드러난다 */
 .pz-iso .pz-thing { transform: none; }
 .pz-iso .pz-thing[data-iso=tree]:not([data-place]) { pointer-events: none; }
+/* 폰: 벤치 둘에 다 앉으면 벤치 그림이 거의 가려진다. 손가락을 받는 둘레를 화면 18px 넓힌다(이웃·이름표보다 아래층이라 그쪽 두드림은 안 뺏는다) */
+.pz-iso.pz-phone .pz-thing[data-iso=bench]::after { content: ""; position: absolute; inset: calc(var(--pz-u, 1) * -18px); }
 /* 이웃: .pz-agent 는 발끝 점이고 몸·이름표·말풍선이 따로 층을 가진다(글자는 늘 물건과 몸 위) */
 .pz-iso .pz-agent, .pz-iso .pz-narr { width: 0; height: 0; transform: none; }
 .pz-iso .pz-agent .pz-body, .pz-iso .pz-narr .pz-nbody { position: absolute; left: 0; top: 0; width: 0; height: 0; display: block; transform-origin: 0 0; z-index: var(--z); }
