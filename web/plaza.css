@@ -718,6 +718,7 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 
 /* ════════ 입체 무대 (12-26, docs/design/motion-and-map.md 6절). body.pz-iso 일 때만 — ?view=flat 이면 하나도 안 걸린다 ════════
    글자는 확대와 상관없이 화면 픽셀 크기: --pz-u = 1 / 무대 배율(plaza.js isoMoved). 자리(data-tag·data-side·--up·--bx)는 plaza.js isoLabels 가 고른다 */
+.pz-iso #pzThings, .pz-iso #pzFigures { z-index: auto; }   /* 물건 조각과 이웃이 한 층에서 발자국 깊이로 앞뒤를 가린다 */
 .pz-iso .pz-dist { visibility: hidden; }
 .pz-iso .pz-dist.on, .pz-iso .pz-stage.pz-glide .pz-dist { visibility: visible; }
 .pz-iso .pz-dist { background: #cbe4ec; }
@@ -744,8 +745,8 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso .pz-stage[data-mood=dusk] .pz-spr { filter: sepia(.14) saturate(1.06) brightness(.97); }
 .pz-iso .pz-stage[data-mood=gray] .pz-spr { filter: saturate(.9) brightness(.96); }
 .pz-iso .pz-under { position: absolute; left: 0; top: 0; z-index: 910; width: max-content; display: flex; flex-direction: column; align-items: center; gap: 1px;
-  transform-origin: 50% 0; transform: translate(-50%, 4px) scale(var(--pz-u, 1)); }
-.pz-iso .pz-agent[data-tag=above] .pz-under { transform-origin: 50% 100%; transform: translate(-50%, calc(-100% - var(--h) - 4px)) scale(var(--pz-u, 1)); }
+  transform-origin: 50% 0; transform: translate(calc(-50% + var(--tx, 0px)), 4px) scale(var(--pz-u, 1)); }
+.pz-iso .pz-agent[data-tag=above] .pz-under { transform-origin: 50% 100%; transform: translate(calc(-50% + var(--tx, 0px)), calc(-100% - var(--h) - 4px)) scale(var(--pz-u, 1)); }
 .pz-iso .pz-agent[data-tag=right] .pz-under { transform-origin: 0 50%; transform: translate(calc(var(--h) * .33 + 3px), calc(-50% - var(--h) * .3)) scale(var(--pz-u, 1)); }
 .pz-iso .pz-agent[data-tag=left] .pz-under { transform-origin: 100% 50%; transform: translate(calc(-100% - var(--h) * .33 - 3px), calc(-50% - var(--h) * .3)) scale(var(--pz-u, 1)); }
 .pz-iso .pz-agent[data-tag=off] .pz-under { visibility: hidden; }
@@ -758,7 +759,7 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso .pz-pop { left: 0; z-index: 940; }
 .pz-iso .pz-typetag, .pz-iso .pz-quiet { left: 0; bottom: auto; top: 0; z-index: 945; transform-origin: 50% 100%; transform: translate(-50%, calc(-100% - var(--h) - 6px)) scale(var(--pz-u, 1)); }
 /* 말풍선: 위(top)·오른쪽·왼쪽, 자리가 없으면 종류 그림만(mini) */
-.pz-iso .pz-bubble { left: 0; top: 0; bottom: auto; z-index: 950; display: block; width: max-content; max-width: 208px; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; text-align: left; line-height: 1.38;
+.pz-iso .pz-bubble { text-wrap: balance; left: 0; top: 0; bottom: auto; z-index: 950; display: block; width: max-content; max-width: 208px; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; text-align: left; line-height: 1.38;
   transform-origin: 50% 100%; transform: translate(-50%, calc(-100% - var(--h) - 9px * var(--pz-u, 1))) scale(var(--pz-u, 1)) translate(var(--bx, 0px), var(--by, 0px)); }
 .pz-iso .pz-bubble img { width: 20px; height: 20px; vertical-align: -5px; margin-right: 4px; }
 .pz-iso .pz-bubble .pz-bs { max-width: none; overflow: visible; margin-left: 5px; }
@@ -769,6 +770,7 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso .pz-bubble.mini { padding: 3px; border-radius: 999px; line-height: 0; }
 .pz-iso .pz-bubble.mini .pz-bk, .pz-iso .pz-bubble.mini .pz-bs { display: none; }
 .pz-iso .pz-bubble.mini img { margin: 0; vertical-align: 0; }
+.pz-iso .pz-bubble.chest::after { display: none; }
 /* 물건 이름표·팻말·문: 아래 가운데가 자리에 닿는다 */
 .pz-iso .pz-zone, .pz-iso .pz-door, .pz-iso .iso-l { transform-origin: 50% 100%; transform: translate(-50%, -100%) scale(var(--pz-u, 1)) translateY(calc(var(--up, 0px) * -1)); }
 .pz-iso .pz-zone { font-size: 12px; padding: 2px 9px 2px 7px; background: rgba(255, 250, 240, .9); border: 1.2px solid rgba(74, 59, 47, .55); gap: 5px; }
@@ -789,6 +791,16 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso .pz-narr[data-side$="-low"] .pz-nbubble { top: calc(var(--h) * -.2); }
 .pz-iso .pz-narr[data-side^="right"] .pz-nbubble { left: calc(var(--h) * .36 + 10px); right: auto; transform: translate(0, -50%) scale(var(--pz-u, 1)); }
 .pz-iso .pz-narr[data-side^="left"] .pz-nbubble { left: auto; right: calc(var(--h) * .36 + 10px); transform: translate(0, -50%) scale(var(--pz-u, 1)); }
+/* 음표·반짝이(그림에 없는 것): 머리 옆에서 떠오르며 사라진다 */
+.pz-iso .pz-nfx { position: absolute; left: calc(var(--h) * .3); top: calc(var(--h) * -.95); z-index: 906; width: 0; height: 0; font: 700 17px/1 system-ui, sans-serif; color: #b4762f; pointer-events: none; }
+.pz-iso .pz-narr.flip .pz-nfx { left: calc(var(--h) * -.45); }
+.pz-iso .pz-narr[data-fx=note] .pz-nfx::before, .pz-iso .pz-narr[data-fx=note] .pz-nfx::after { content: "♪"; position: absolute; left: 0; top: 0; text-shadow: 0 0 2px #fffdf6, 0 0 2px #fffdf6; animation: pznote 2.2s ease-out infinite; opacity: 0; }
+.pz-iso .pz-narr[data-fx=note] .pz-nfx::after { content: "♫"; left: 9px; animation-delay: 1.1s; }
+.pz-iso .pz-narr[data-fx=spark] .pz-nfx::before, .pz-iso .pz-narr[data-fx=spark] .pz-nfx::after { content: "✦"; position: absolute; left: 2px; top: 0; color: #f0b93a; text-shadow: 0 0 2px #fffdf6; animation: pzspark 1.4s ease-in-out infinite; }
+.pz-iso .pz-narr[data-fx=spark] .pz-nfx::after { left: calc(var(--h) * -.68); top: 10px; font-size: 13px; animation-delay: .7s; }
+@keyframes pznote { 0% { opacity: 0; transform: translate(0, 6px) rotate(-8deg); } 25% { opacity: .95; } 100% { opacity: 0; transform: translate(9px, -26px) rotate(10deg); } }
+@keyframes pzspark { 0%, 100% { opacity: .15; transform: scale(.6); } 50% { opacity: 1; transform: scale(1.1); } }
+@media (prefers-reduced-motion: reduce) { .pz-iso .pz-nfx { display: none; } }
 /* 질문 카드: 점선은 세로 하나 */
 .pz-iso .pz-qlead { border-top: 0; }
 .pz-iso .pz-qin { display: block; }

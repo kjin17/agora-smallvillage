@@ -2,7 +2,7 @@
 
 규칙(docs/design/motion-and-map.md 6절):
  - 발은 바닥 안, 물건 발자국에서 0.35 m 넘게
- - 몸 상자(폭 0.7 H)가 물건 뒤로 숨지 않고(몸의 4% 안), 물건을 가리지 않는다(물건 그림의 6% 안). 그래서 게시판 바로 앞은 늘 비어 있다
+ - 몸 상자(폭 0.7 H)가 물건 뒤로 숨지 않고(몸의 4% 안), 물건을 가리지 않는다(물건 그림의 4.5% 안). 그래서 게시판 바로 앞은 늘 비어 있다
  - 같은 구역 자리끼리, 그리고 모든 구역의 앞자리(FIRST)끼리 몸·이름표가 안 겹친다. 이름표는 폰 시작 배율(가장 빡빡함)에서 다섯 글자 폭
  - 빈 땅(LOTS)과 이야기꾼 자리(NARR)는 이웃 자리와 떨어뜨린다
 """
@@ -83,7 +83,7 @@ class Board:
             if behind(p, it):
                 if c > area * .04:
                     return False
-            elif it["zone"] and c > max(20, self.sum[it["n"]][-1, -1] * .06):
+            elif it["zone"] and c > max(15, self.sum[it["n"]][-1, -1] * .045):
                 return False
         return True
 
@@ -109,6 +109,11 @@ def search(d):
     if d == "center":
         x, y, w, h = geo.CARD
         lots.append((x, y - h, x + w, geo.H))
+    for o in geo.SIGNS[d]:                                # 동네 문 팻말도 안 가린다
+        if o:
+            x, y = geo.px(G, *o)
+            x = max(75, min(geo.W - 75, x))
+            lots.append((x - 70, y - 44, x + 70, y + 2))
     grid = [p for p in grid if not any(hit(b, L, 4) for L in lots for b in boxes(d, *p))]
     got, first = {z: [] for z in WANT[d]}, []
 
