@@ -719,12 +719,16 @@ def open_checks(b, url, errs):
     ok, bad = 0, []
     for k in keys:
         g.evaluate("() => Plaza.closeSpot()")   # 앞 창이 늦게 열려 뒤 칸을 다 막지 않게
-        pt = g.evaluate("""(k) => { const it = Plaza.stats().iso.items.find((i) => i.zone === k), [l, t, w, h] = it.box; Plaza.zoom.set(1.6, l + w / 2, t + h / 2); const e = document.querySelector(`#pzThings .pz-occ[data-zone="${k}"], #pzThings .pz-occ[data-place="${k}"]`).getBoundingClientRect();
-          for (const [fx, fy] of [[.5, .5], [.5, .3], [.3, .5], [.7, .5], [.5, .8]]) { const x = e.left + e.width * fx, y = e.top + e.height * fy, q = document.elementFromPoint(x, y); if (q && q.closest(`[data-zone="${k}"], [data-place="${k}"]`)) return [x, y]; } return null; }""", k)
+        g.evaluate("""(k) => { const it = Plaza.stats().iso.items.find((i) => i.zone === k), [l, t, w, h] = it.box; Plaza.zoom.set(1.6, l + w / 2, t + h / 2); }""", k)
+        g.wait_for_timeout(300)   # 말풍선·이름표가 새 배율에서 자리를 다시 고른 뒤
+        pt = g.evaluate("""(k) => { const e = document.querySelector(`#pzThings .pz-occ[data-zone="${k}"], #pzThings .pz-occ[data-place="${k}"]`).getBoundingClientRect();
+          const mine = (x, y) => { const q = document.elementFromPoint(x, y); return !!(q && q.closest(`[data-zone="${k}"], [data-place="${k}"]`)); };   // 손가락 폭: 크롬은 손가락 둘레의 작은 것(이웃)을 먼저 고른다. 둘레가 그 물건인 점을 넓은 쪽부터 찾는다
+const G = [.1, .2, .3, .4, .5, .6, .7, .8, .9];
+          for (const r of [30, 24, 18, 12, 6]) for (const fy of G) for (const fx of G) { const x = e.left + e.width * fx, y = e.top + e.height * fy; if ([[0, 0], [r, 0], [-r, 0], [0, r], [0, -r], [r, r], [r, -r], [-r, r], [-r, -r]].every(([a, b]) => mine(x + a, y + b))) return [x, y, r]; } return null; }""", k)
         if not pt:
             bad.append((k, "누를 곳 없음"))
             continue
-        g.touchscreen.tap(*pt)
+        g.touchscreen.tap(pt[0], pt[1])
         try:
             g.wait_for_function("() => Plaza.spot().zone", timeout=2500)
         except Exception:
@@ -732,7 +736,8 @@ def open_checks(b, url, errs):
         z = g.evaluate("() => Plaza.spot().zone")
         ok += z == k
         if z != k:
-            bad.append((k, z))
+            bad.append((k, z, [round(v) for v in pt]))
+            g.keyboard.press("Escape")   # 다른 창이 열렸으면 닫고 다음 칸으로
         g.evaluate("() => Plaza.closeSpot()")
         g.wait_for_timeout(700)   # 앞 두드림과 합쳐져 두 번 두드리기로 읽히지 않게
     C.check("P1", "폰: 확대해서 물건을 두드리면 열여섯 곳 모두 창이 열린다", ok == 16, f"열림 {ok} · 어긋남 {bad}")

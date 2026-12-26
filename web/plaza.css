@@ -769,6 +769,8 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso .pz-bubble[data-side=right]::after { left: auto; right: 100%; top: calc(50% - var(--by, 0px)); transform: translateY(-50%); border-color: transparent var(--pz-ink) transparent transparent; }
 .pz-iso .pz-bubble[data-side=left]::after { left: 100%; top: calc(50% - var(--by, 0px)); transform: translateY(-50%); border-color: transparent transparent transparent var(--pz-ink); }
 .pz-iso .pz-bubble { box-sizing: border-box; }
+/* 확대해도 물건은 「누를 수 있음」 그대로: 표시가 없으면 폰 브라우저가 두드림을 곁에 선 이웃에게 붙인다 */
+.pz-iso .pz-wrap.zoomed:not(.grabbing) #pzThings .pz-zone, .pz-iso .pz-wrap.zoomed:not(.grabbing) #pzThings .pz-thing[data-zone], .pz-iso .pz-wrap.zoomed:not(.grabbing) #pzThings .pz-thing[data-place] { cursor: pointer; }
 .pz-iso .pz-bubble.mini { width: auto !important; padding: 3px; border-radius: 999px; line-height: 0; }
 .pz-iso .pz-bubble.mini .pz-bk, .pz-iso .pz-bubble.mini .pz-bs { display: none; }
 .pz-iso .pz-bubble.mini img { margin: 0; vertical-align: 0; }
