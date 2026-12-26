@@ -157,7 +157,7 @@ def search(d):
             p = min(c, key=lambda p: math.hypot(p[0] - x, p[1] - y))
             if math.hypot(p[0] - x, p[1] - y) < 110:
                 narr.append(list(p))
-    free = [list(p) for p in grid if (p[0] - 24) % 24 == 0 and (p[1] - 330) % 18 == 0]      # 넘친 이웃과 산책이 고르는 칸
+    free = [list(p) for p in grid if (p[0] - 24) % 16 == 0 and (p[1] - 330) % 12 == 0]      # 넘친 이웃과 산책이 고르는 칸
     return G, B, grid, {"slots": got, "free": free, "narr": narr, "lots": {k: [x, y - 40, w, 80] for k, (x, y, w, h) in LOTS[d].items()}, "lotRoom": LOTS[d]}, miss
 
 

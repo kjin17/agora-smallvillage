@@ -186,6 +186,18 @@ def quiet_snapshot(snap: dict):
             r["last_action"] = {"kind": "post_created", "at": (gen - dt.timedelta(minutes=50)).isoformat(), "event_id": "ev_quiet"}
 
 
+# 무대(12-26): iso = 지금 기본인 입체, flat = 앞 판(?view=flat). 앞 판은 이 파일의 판정을 자 검사까지 전부 그대로 돌리고,
+# 입체는 규칙이 같은 것(산책·하루 훑기·붐빔·이야기꾼 화면)을 새 자리표에서 같은 기준(겹침 0)으로 돌린다. 말풍선 밀기(C5~C8)는 입체에서 쓰지 않는 셈이라
+# iso_stage C1~C3 이 대신 잰다(말풍선이 남의 얼굴·이름표를 가린 쌍 0)
+STAGE = "iso"
+SEATS = json.loads((REPO / "images" / "iso" / "layout" / "seats.json").read_text(encoding="utf-8"))
+X0 = {"west": -1376, "center": 0, "east": 1376}
+
+
+def dist_of(x: float) -> str:
+    return "west" if x < 0 else "center" if x < 1376 else "east"
+
+
 class Page:
     def __init__(self, browser, url, wall, vw=1440, vh=900, motion=True, phone=False, reqs=None, resps=None):
         kw = dict(viewport={"width": vw, "height": vh}, device_scale_factor=2 if phone else 1, timezone_id="Asia/Seoul",
@@ -201,7 +213,7 @@ class Page:
         if resps is not None:
             self.pg.on("response", lambda r: resps.append((r.url, r.status)))
         self.pg.clock.install(time=wall)
-        self.pg.goto(url)
+        self.pg.goto(url + ("&view=flat" if STAGE == "flat" else ""))
         self.pg.wait_for_load_state("load")
         self.pg.clock.run_for(2500)
         until(self.pg, "!!(window.Plaza && Plaza.stats && Plaza.stats().faceTable)", tries=100)
@@ -362,10 +374,10 @@ STROLL_MUTANTS = {
 DAY_JS = """() => { const st = Plaza.stats(), g = document.getElementById('pzStage'), k = g.getBoundingClientRect().width / g.offsetWidth, rel = {};
   for (const el of document.querySelectorAll('#pzFigures .pz-agent:not([hidden])')) {
     const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, R = (e) => { const q = e.getBoundingClientRect(); return [(q.left - cx) / k, (q.top - r.bottom) / k, (q.right - cx) / k, (q.bottom - r.bottom) / k]; };
-    rel[el.dataset.id] = {tags: [...el.querySelectorAll('.pz-tag, .pz-sub, .pz-owe')].map(R), bub: [...el.querySelectorAll('.pz-bubble, .pz-typetag')].map(R), face: el.querySelector('.pz-body').classList.contains('pz-face')}; }
+    rel[el.dataset.id] = {tags: [...el.querySelectorAll('.pz-tag, .pz-sub, .pz-owe')].filter((e) => e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== 'hidden').map(R), bub: [...el.querySelectorAll('.pz-bubble, .pz-typetag')].map(R), face: el.querySelector('.pz-body').classList.contains('pz-face')}; }
   const a0 = document.querySelector('#pzFigures .pz-agent:not([hidden])'), r0 = a0 && a0.getBoundingClientRect(), ox = a0 ? r0.left + r0.width / 2 - parseFloat(a0.style.left) * k : 0, oy = a0 ? r0.bottom - parseFloat(a0.style.top) * k : 0;
   const Wd = (e) => { const q = e.getBoundingClientRect(); return [(q.left - ox) / k, (q.top - oy) / k, (q.right - ox) / k, (q.bottom - oy) / k]; };
-  const signs = [...document.querySelectorAll('#pzThings .pz-zone, #pzThings .pz-place')].filter((e) => !e.querySelector('img') && e.tagName !== 'IMG').map((e) => ({k: e.dataset.zone || e.dataset.place, box: Wd(e)}));
+  const signs = [...document.querySelectorAll('#pzThings .pz-zone, #pzThings .pz-place')].filter((e) => !e.querySelector('img') && e.tagName !== 'IMG' && getComputedStyle(e).visibility !== 'hidden').map((e) => ({k: e.dataset.zone || e.dataset.place, box: Wd(e)}));
   const props = [...document.querySelectorAll('#pzThings .pz-thing')].map((e) => ({k: e.dataset.zone || e.dataset.place || '', box: Wd(e)}));
   return {signs, props, stands: st.stands.filter((s) => !s.crowd), rel, strolls: st.strolls, wants: st.strollWants, st: Object.fromEntries(st.idleStages.map((x) => [x.id, x])), t: st.mode === 'replay' ? st.t : Date.now(), mode: st.mode}; }"""
 # 칸을 빨리 넘기면 1분마다 새로 읽는 요청과 다시 그리는 그림이 이 기기의 임시 포트를 다 쓴다.
@@ -419,6 +431,9 @@ def props_snapshot(snap: dict):
 
 def day_boxes(s: dict, rel: dict):
     x, y = s["at"]
+    if STAGE == "iso":   # 직교 투영: 키가 같고 발끝이 자리에 닿는다. 몸 폭은 키의 0.7(앞 판의 0.53 보다 넓게 본다)
+        h = 84 if dist_of(x) == "center" else 93
+        return (x - .35 * h, y - h, x + .35 * h, y), [(x + a, y + b, x + c, y + d) for a, b, c, d in rel["tags"]]
     h = round(0.105 * y + 22)                                  # plaza.js heightAt
     foot = y + min(t[1] for t in rel["tags"])                  # 이름표 줄 위 = 몸 발끝
     w = h * (1.07 if rel["face"] else 0.753) * 0.7             # 그림 폭의 가운데 70%
@@ -462,7 +477,12 @@ def day_hidden(m: dict, only=lambda s: s["stroll"]) -> list:
             if any(hit([x + a, y + b, x + c, y + d], q) for a, b, c, d in m["rel"][j]["bub"] for q in mine):
                 out.append(("말풍선에", i, j))
         out += [("이름표에", i, g["k"]) for g in m["signs"] if any(hit(g["box"], q) for q in mine)]
-        out += [("소품에", i, p["k"]) for p in m["props"] if p["box"][3] >= s["at"][1] and hit(p["box"], body)]
+        if STAGE == "iso":   # 물건을 가리거나 물건 뒤로 숨지 않는 칸은 마스크로 미리 골라 두었다(iso_stage M2 가 그 칸 전부를 잰다): 그 칸들 안에만 서는지 본다
+            d = dist_of(s["at"][0])
+            ok = [p for ps in SEATS[d]["slots"].values() for p in ps] + SEATS[d]["free"]
+            out += [("소품에", i, "고른 칸 밖")] if not any(abs(p[0] + X0[d] - s["at"][0]) + abs(p[1] - s["at"][1]) < 1.5 for p in ok) else []
+        else:
+            out += [("소품에", i, p["k"]) for p in m["props"] if p["box"][3] >= s["at"][1] and hit(p["box"], body)]
     return out
 
 
@@ -546,6 +566,10 @@ def day_rule_bad(ms: list, edges: list) -> list:
     return bad
 
 
+ISO_DAY_MUTANTS = {
+    "피하기 끔(입체)": ([("&& !others.some((o) => o.some((b) => mine.some((m) => overlap(m, b, STROLL_GAP))));   // 바닥", ";   // 바닥")], "now", "S5"),
+    "말풍선 이웃도 산책": ([("f.shown && !f.crowd && !f.bubble && !f.typeTag", "f.shown && !f.crowd && !f.typeTag")], "now", "말풍선 이웃 산책"),
+}
 NO_STROLL = [("const H = S.motion && !isNight(t) ?", "const H = false ?")]
 DAY_MUTANTS = {
     "말풍선 피하기 끔": ([('bub = kind === "now";', "bub = false;")], "now", "말풍선에 가림"),
@@ -584,7 +608,7 @@ def day_checks(C, browser, work: Path, real: Path | None) -> None:
         bench_haunts(site)
         return site
     base, edges = group("산책 (하루 훑기)", mk, date, [RP_DATE])
-    for i, (name, (sub, mode, want)) in enumerate(DAY_MUTANTS.items()):
+    for i, (name, (sub, mode, want)) in enumerate((ISO_DAY_MUTANTS if STAGE == "iso" else DAY_MUTANTS).items()):
         if want == "소품에 가림":
             ok_, m = (day_sweep(browser, mk(f"day_m{i}_{len(x)}", x, props_snapshot), date, []) for x in ((), sub))
             bad0, bad = ([x for x in day_hidden_bad(q["now"]) if x.startswith(want)] for q in (ok_, m))
@@ -612,6 +636,7 @@ OLD_BOARD = (BOARD, "board: [[440, 500], [495, 505], [550, 505], [470, 548], [52
 # 12-24 첫 시안: 간격 86 격자 아홉. 겹침은 0 이지만 왼쪽 두 칸(285·199)이 이젤 칠판 점선을 가렸다(실제 자료 「지금」 480칸 중 342칸)
 GRID9 = (BOARD, "board: [[457, 486], [543, 486], [371, 486], [457, 595], [285, 486], [371, 595], [199, 486], [457, 712], [371, 712]],")
 LEAD_BOX = (200, 251, 203, 534)   # 이젤 이름표 위 끝(534)에서 질문 카드(아래 모서리 244)로 오르는 점선. 세계 좌표를 여기 따로 적는다
+ISO_RING = [("const p = s.find((q) => slotFree(f, q, placed));", "const p = [s[0][0] + (k - 1) * 30, s[0][1] + (k - 1) * 8];")]
 RING = ("if (p) stand(f, p); else rest.push([f, s, last]);", "stand(f, last);")
 CROWD_ZONES = ("board", "fountain", "cafe", "market", "stage", "stele", "spring", "bell", "arch")
 
@@ -630,6 +655,9 @@ def crowd_snapshot(zone: str, n: int):
 def on_lead(s: dict, rel: dict) -> bool:
     """몸(서성이기 가로 ±22·세로 ±7 포함)이나 이름표가 이젤 점선에 걸치나"""
     body, tags = day_boxes(s, rel)
+    if STAGE == "iso":   # 입체는 질문 카드가 이젤 앞 왼쪽 아래 풀밭에 있다: 그 네모에 아무도 안 선다
+        a = (14, 576, 484, 756)
+        return dist_of(s["at"][0]) == "center" and any(b[0] < a[2] and b[2] > a[0] and b[1] < a[3] and b[3] > a[1] for b in [body, *tags])
     a = LEAD_BOX
     return any(b[0] < a[2] and b[2] > a[0] and b[1] < a[3] and b[3] > a[1] for b in [(body[0] - 22, body[1] - 7, body[2] + 22, body[3] + 7), *tags])
 
@@ -818,11 +846,17 @@ def crowd_checks(C, browser, work: Path) -> None:
     bad = {k: v["pairs"] for k, v in R.items() if v["pairs"]}
     C.check(G, "C1 구역 아홉 × 3·6·9·11명: 선 이웃끼리 몸·이름표 겹침 0", not bad and all(v["n"] == k[1] for k, v in R.items()), bad or f"{len(R)}판")
     C.check(G, "C2 게시판 여섯 명은 모두 자리표(일곱 칸) 안에 선다", R["board", 6]["off"] <= 1, f"자리표 밖 {R['board', 6]['off']} (운영자 표시 이웃은 아랫줄이 있어 한 칸 비킬 수 있다)")
+    if STAGE == "iso":
+        C.check(G, "C2 게시판 아홉 명 가운데 일곱 이상이 게시판 자리표(열 칸) 안에 선다(이름이 긴 이웃은 옆 빈 칸으로)", R["board", 9]["off"] <= 2, f"자리표 밖 {R['board', 9]['off']}")
     lead = {k: v["lead"] for k, v in R.items() if v["lead"]}
     C.check(G, "C4 어느 구역이 붐벼도 이젤 칠판 점선을 몸·이름표로 안 가림", not lead, lead)
     hid = {k: v["hid"] for k, v in R.items() if v["hid"]}
     C.check(G, "C3 자리표가 차서 가까운 바닥에 선 이웃은 구역·장소 이름표나 소품에 안 가림", not hid and sum(v["off"] for v in R.values()) > 0, hid or f"자리표 밖 {sum(v['off'] for v in R.values())}명")
     C.check(G, "페이지 오류 0", not any(v["errs"] for v in R.values()), "")
+    if STAGE == "iso":
+        m = crowd_run(browser, work, ("board",), (6,), ISO_RING)
+        C.check("자리 붐빔 (자 검사)", "입체: 겹침을 안 보고 자리표 첫 칸부터 고리로 세우는 사본 → C1 틀림", bool(m["board", 6]["pairs"]), m["board", 6]["pairs"])
+        return
     a, b = talk_run(browser, work), talk_run(browser, work, NO_SHIFT)
     n = {f"{z} {k}": f"{len(b[z, k]['over'])}→{len(a[z, k]['over'])}" for z, k in a}
     bad = talk_bad(a, b)
@@ -1204,19 +1238,21 @@ UP = "!!(Plaza.stats().narrator && Plaza.stats().narrator.shown)"
 # 한 표본: 이야기꾼 몸(가운데 70%)·꼬리표·말풍선·띠와 이웃 상자를 DOM 에서 잰다(plaza.js 의 피하기 계산을 쓰지 않는다)
 # 동작 그림(12-24)은 폭이 음표·팔까지라 몸은 키로 셈한다: 정사각 360 캔버스에서 여백 12 를 뺀 키 × 247/328 의 가운데 70%
 WATCH_JS = """() => { const FILE = (e) => (e.currentSrc || e.src).split('/').pop().split('?')[0];
-  const BODY = (e) => { const r = e.getBoundingClientRect(), sq = FILE(e).endsWith('.webp'), p = sq ? r.height / 30 : 0, h = r.height - 2 * p, w = h * 247 / 328 * .7, c = (r.left + r.right) / 2;
+  const ISO = document.body.classList.contains('pz-iso'), KK = (() => { const g = document.getElementById('pzStage'); return g.getBoundingClientRect().width / g.offsetWidth; })();
+  const BODY = (e) => { if (ISO) { const q = e.parentElement.getBoundingClientRect(), h = parseFloat(e.parentElement.style.getPropertyValue('--h')) * KK, w = h * .55; return {l: q.left - w / 2, r: q.left + w / 2, t: q.top - h, b: q.top, w, h}; }
+    const r = e.getBoundingClientRect(), sq = FILE(e).endsWith('.webp'), p = sq ? r.height / 30 : 0, h = r.height - 2 * p, w = h * 247 / 328 * .7, c = (r.left + r.right) / 2;
     return {l: c - w / 2, r: c + w / 2, t: r.top + p, b: r.bottom - p, w, h}; };
-  const POSE = (el) => { const e = el.querySelector('.pz-nbody'), r = e.getBoundingClientRect(), q = el.getBoundingClientRect(), g = document.getElementById('pzStage'), k = g.getBoundingClientRect().width / g.offsetWidth;
+  const POSE = (el) => { if (ISO) return null; const e = el.querySelector('.pz-nbody'), r = e.getBoundingClientRect(), q = el.getBoundingClientRect(), g = document.getElementById('pzStage'), k = g.getBoundingClientRect().width / g.offsetWidth;
     const bob = parseFloat((getComputedStyle(e).translate || '').split(' ')[1]) || 0, si = document.querySelector('#pzNarrStrip img');   // 걸을 때 까딱임(최대 3px)은 빼고 잰다
     return {file: FILE(e), strip: FILE(si), drawn: e.complete && e.naturalWidth > 0 && si.complete && si.naturalWidth > 0, l: r.left, t: r.top - bob * k, w: r.width, h: r.height,
       ax: (q.left + q.right) / 2, at: q.top, y: parseFloat(el.style.top), nh: parseFloat(el.style.getPropertyValue('--pz-nh')), k, flip: el.classList.contains('flip')}; };
   const R = (e, s = 0) => { const r = e.getBoundingClientRect(), c = r.width * s; return {l: r.left + c, t: r.top, r: r.right - c, b: r.bottom, w: r.width - 2 * c, h: r.height}; };
   const el = document.getElementById('pzNarr'), n = Plaza.stats().narrator, b = document.querySelector('#pzNarr .pz-nbubble.on'), nt = b && b.querySelector('.pz-nt');
   const A = [...document.querySelectorAll('#pzFigures .pz-agent:not([hidden])')].map((a) => ({id: a.dataset.id, x: parseFloat(a.style.left), y: parseFloat(a.style.top),
-    body: a.querySelector('.pz-body') ? R(a.querySelector('.pz-body'), .15) : null, tags: [...a.querySelectorAll('.pz-tag, .pz-sub')].map((e) => R(e)),
+    body: a.querySelector('.pz-body') ? R(a.querySelector(ISO ? '.pz-spr' : '.pz-body'), .15) : null, tags: [...a.querySelectorAll('.pz-tag, .pz-sub')].filter((e) => e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== 'hidden').map((e) => R(e)),
     bub: [...a.querySelectorAll('.pz-bubble, .pz-typetag, .pz-quiet')].map((e) => R(e))}));
   const fixed = [...document.querySelectorAll('#pzThings .pz-zone, #pzThings .pz-place, .pz-qin, #pzZoom, #pzMap, #pzWeather, #pzModeChip, #pzReplayNote:not([hidden])')]
-    .map((e) => ({k: e.id || String(e.className), ...R(e)})).filter((x) => x.w > 0 && x.h > 0);
+    .filter((e) => getComputedStyle(e).visibility !== 'hidden').map((e) => ({k: e.id || String(e.className), ...R(e)})).filter((x) => x.w > 0 && x.h > 0);
   const s = document.getElementById('pzNarrStrip'), si = s && s.querySelector('img');
   return {at: Date.now(), n: n ? {...n} : null, vis: !!el && !el.hidden && getComputedStyle(el).visibility === 'visible', opa: el ? +getComputedStyle(el).opacity : 0,
     body: el ? BODY(el.querySelector('.pz-nbody')) : null, pose: el ? POSE(el) : null, tag: el ? R(el.querySelector('.pz-ntag')) : null, wrap: R(document.getElementById('pzWrap')),
@@ -1573,6 +1609,8 @@ def narrator_screen(C, browser, work: Path, cap: Path | None) -> None:
         js = (REPO / "web" / "plaza.js").read_text(encoding="utf-8")
         m = re.search(r"rumor: \{ spots: (\[\[.*?\]\]),", js)
         rumor = [[1376 + p[0], p[1]] for p in (json.loads(m.group(1).replace("E + ", "")) if m else [])]
+        if STAGE == "iso":
+            rumor = [[1376 + p[0], p[1]] for p in SEATS["east"]["slots"]["rumor"]]
         pts = [p for z in st["slots"].values() for p in z] + rumor
         near = [(d, sp, p) for d, sps in st["spots"].items() for sp in sps for p in pts if ((sp[0] - p[0]) ** 2 + (sp[1] - p[1]) ** 2) ** 0.5 < 70]
         C.check(G, "N6 제 자리는 모두 이웃 자리표(SLOTS)·산책 장소 자리에서 70 이상", not near and rumor, near[:3] or {d: len(v) for d, v in st["spots"].items()})
@@ -2242,11 +2280,35 @@ def narrator_mutants(C, browser, work: Path) -> None:
     C.check(G, "이야기꾼을 .pz-agent 로 그린 사본: N4 판정(.pz-agent 아님)이 잡는다", any(x["narrIsAgent"] for x in w), "")
 
 
+def iso_checks(C, br, work: Path, cap: Path | None, a) -> None:
+    """입체 무대에서 같은 규칙·같은 기준으로"""
+    class T:
+        @staticmethod
+        def check(group, name, ok, detail=""):
+            return C.check("입체 · " + group, name, ok, detail)
+    if a.only in (None, "stroll"):
+        site = make_site(work, "stroll", snap_fn=quiet_snapshot)
+        bench_haunts(site)
+        for k, (ok, d) in stroll_judge(stroll_measure(br, site)).items():
+            T.check("산책", k, ok, d)
+    if a.only in (None, "day"):
+        day_checks(T, br, work, Path(a.real).expanduser() if a.real else None)
+    if a.only in (None, "crowd"):
+        crowd_checks(T, br, work)
+    if a.only in (None, "narrator"):
+        narrator_screen(T, br, work, cap)
+        start_checks(T, br, work)
+        strip_checks(T, br, work)
+        pass_checks(T, br, work)
+
+
 def main(argv=None) -> int:
+    global STAGE
     ap = argparse.ArgumentParser()
     ap.add_argument("--work")
     ap.add_argument("--capture")
     ap.add_argument("--only", choices=("stroll", "day", "crowd", "narrator", "strip", "notice", "poses", "server", "push"))
+    ap.add_argument("--stage", choices=("iso", "flat", "both"), default="both", help="입체 무대, 앞 판 무대(?view=flat), 둘 다(기본)")
     ap.add_argument("--real", help="실제 공개 자료 폴더(snapshot.json·replay/)로 하루 훑기를 한 번 더")
     a = ap.parse_args(argv)
     work = Path(a.work).expanduser() if a.work else Path(tempfile.mkdtemp(prefix="plaza-stroll-"))
@@ -2281,35 +2343,39 @@ def main(argv=None) -> int:
         with sync_playwright() as p:
             br = p.chromium.launch(args=DET_FLAGS)
             try:
-                if a.only in (None, "stroll"):
-                    site = make_site(work, "stroll", snap_fn=quiet_snapshot)
-                    ids = bench_haunts(site)
-                    C.check("산책", "시험 자료: 벤치 이웃에게 앞날 즐겨 찾던 곳 행을 줌(벤치 변이를 잡을 수 있게)", len(ids) > 0, [x[-4:] for x in ids])
-                    m = stroll_measure(br, site)
-                    for k, (ok, d) in stroll_judge(m).items():
-                        C.check("산책", k, ok, d)
-                    for name, (sub, judge) in STROLL_MUTANTS.items():
-                        ms_site = make_site(work, "m_" + str(abs(hash(name)) % 10**6), js_sub=sub, snap_fn=quiet_snapshot)
-                        bench_haunts(ms_site)
-                        ms = stroll_measure(br, ms_site)
-                        ok, d = stroll_judge(ms)[judge]
-                        C.check("산책 (자 검사)", f"{name} 변이 → 「{judge.split(' ')[0]} …」 판정 틀림", not ok, d)
-                if a.only in (None, "day"):
-                    day_checks(C, br, work, Path(a.real).expanduser() if a.real else None)
-                if a.only in (None, "crowd"):
-                    crowd_checks(C, br, work)
-                if a.only in (None, "narrator"):
-                    narrator_screen(C, br, work, cap)
-                    start_checks(C, br, work)
-                    strip_checks(C, br, work)
-                    pass_checks(C, br, work)
-                    narrator_mutants(C, br, work)
-                if a.only == "strip":
-                    strip_checks(C, br, work)
-                if a.only in (None, "notice"):
-                    notice_checks(C, br, work, cap)
-                if a.only in (None, "narrator", "poses"):
-                    pose_checks(C, br, work)
+                if a.stage in ("iso", "both"):
+                    iso_checks(C, br, work, cap, a)
+                if a.stage in ("flat", "both"):
+                    STAGE = "flat"
+                    if a.only in (None, "stroll"):
+                        site = make_site(work, "stroll", snap_fn=quiet_snapshot)
+                        ids = bench_haunts(site)
+                        C.check("산책", "시험 자료: 벤치 이웃에게 앞날 즐겨 찾던 곳 행을 줌(벤치 변이를 잡을 수 있게)", len(ids) > 0, [x[-4:] for x in ids])
+                        m = stroll_measure(br, site)
+                        for k, (ok, d) in stroll_judge(m).items():
+                            C.check("산책", k, ok, d)
+                        for name, (sub, judge) in STROLL_MUTANTS.items():
+                            ms_site = make_site(work, "m_" + str(abs(hash(name)) % 10**6), js_sub=sub, snap_fn=quiet_snapshot)
+                            bench_haunts(ms_site)
+                            ms = stroll_measure(br, ms_site)
+                            ok, d = stroll_judge(ms)[judge]
+                            C.check("산책 (자 검사)", f"{name} 변이 → 「{judge.split(' ')[0]} …」 판정 틀림", not ok, d)
+                    if a.only in (None, "day"):
+                        day_checks(C, br, work, Path(a.real).expanduser() if a.real else None)
+                    if a.only in (None, "crowd"):
+                        crowd_checks(C, br, work)
+                    if a.only in (None, "narrator"):
+                        narrator_screen(C, br, work, cap)
+                        start_checks(C, br, work)
+                        strip_checks(C, br, work)
+                        pass_checks(C, br, work)
+                        narrator_mutants(C, br, work)
+                    if a.only == "strip":
+                        strip_checks(C, br, work)
+                    if a.only in (None, "notice"):
+                        notice_checks(C, br, work, cap)
+                    if a.only in (None, "narrator", "poses"):
+                        pose_checks(C, br, work)
             finally:
                 br.close()
     bad = [r for r in C.rows if not r[2]]

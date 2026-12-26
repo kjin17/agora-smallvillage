@@ -828,6 +828,11 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
   .pz-iso .pz-zoom button + button { border-left: 1px solid rgba(74, 59, 47, .25); }
   .pz-iso .pz-zoom button.pz-zfit, .pz-iso .pz-zoom button.pz-zfollow { padding: 0 10px; font-size: 12px; }
   .pz-iso .pz-zoom button.pz-zfollow.on { background: var(--pz-ink); }
+  .pz-iso .pz-wrap > .pz-zfollow { position: absolute; left: 8px; bottom: 14px; z-index: 1002; min-height: 32px; padding: 0 11px; border-radius: 999px; border: 1.5px solid var(--pz-ink); background: rgba(255, 253, 246, .95); color: var(--pz-ink);
+    font: 700 11.5px/1 "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", system-ui, sans-serif; box-shadow: 0 2px 6px rgba(80, 50, 20, .22); }
+  .pz-iso .pz-wrap > .pz-zfollow::after { content: ""; position: absolute; inset: -6px -4px; }   /* 손가락 자리 44px */
+  .pz-iso .pz-wrap > .pz-zfollow.on { background: var(--pz-ink); color: #fff; }
+  .pz-iso .pz-wrap:not(.camok) > .pz-zfollow { display: none; }
   .pz-iso .pz-zoom button:active { transform: none; background: rgba(74, 59, 47, .12); }
   .pz-iso .pz-wrap .pz-zoom [data-z=out], .pz-iso .pz-wrap .pz-zoom [data-z=fit] { display: inline-block; }
 }

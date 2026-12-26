@@ -1368,6 +1368,11 @@ def face_diff(want: dict, got: list[dict], crowd=(), bench_drawn: int | None = N
     return bad
 
 
+# 12-26 입체 무대: 앞 판의 그림·자리·확대 규칙을 재는 판정은 앞 판 무대(?view=flat)에서 그대로 돌고, 입체 무대의 자리·가림·폰 조작·날씨는 server/tests/iso_stage 가 잰다.
+# 말풍선 수·대화·타임라인·결정성·오류처럼 무대와 상관없는 판정은 지금 기본(입체) 화면에서 돈다
+FLAT = "&view=flat"
+
+
 def face_page(browser, url, q, when, errs, reqs=None):
     ctx = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=1, reduced_motion="reduce")
     pg = ctx.new_page()
@@ -1381,8 +1386,31 @@ def face_page(browser, url, q, when, errs, reqs=None):
     return ctx, pg
 
 
+def faces_iso(C: Checks, G: str, browser, url, url3, days: dict, at, T: dict, snap: dict, rows: dict, roster: dict, synth_date: str, t_syn: list, errs) -> None:
+    """입체 무대: 같은 규칙표로 고른 규칙·표정 이름이 같고, 몸을 표정 그림으로 바꾸지 않는다(표정 그림을 하나도 안 부른다)"""
+    reqs: list[str] = []
+    noimg = lambda want: {a: (r, f, None) for a, (r, f, _) in want.items()}
+    ctx, pg = face_page(browser, url, "mode=now&motion=0", at, errs, reqs)
+    got = pg.evaluate("Plaza.stats().faces")
+    poses = pg.evaluate("[...document.querySelectorAll('#pzFigures .pz-agent:not([hidden]) .pz-spr')].map((e) => e.dataset.pose || null)")
+    ctx.close()
+    bad = face_diff(noimg(expect_now(T, snap, rows)), got)
+    faces = [u for u in reqs if "/img/faces/" in u]
+    C.check(G, "입체: 지금 화면의 규칙·표정 이름이 규칙표와 같고, 몸은 입체 그림 그대로(표정 그림 요청 0)", not bad and got and not faces and all(poses), f"{len(got)}명 · 틀림 {bad[:3] or 0} · 표정 그림 {len(faces)} · 몸 {sorted(set(poses), key=str)}")
+    ctx, pg = face_page(browser, url3, f"view=replay&motion=0&date={synth_date}&autopause=0&speed=1", at, errs)
+    pg.evaluate(f"Plaza.replay({{date: '{synth_date}', speed: 1, autopause: false}})")
+    bad = []
+    for t in t_syn:
+        pg.evaluate(f"Plaza.seek('{t.isoformat()}')")
+        pg.clock.run_for(200)
+        st = pg.evaluate("(() => { const s = Plaza.stats(); return [s.faces, s.benchCrowd || [], (s.idleStages || []).filter((x) => x.zone === 'bench' && !(s.benchCrowd || []).includes(x.id)).length, s.benchCap || 9]; })()")
+        bad += [f"{t:%H:%M} {x}" for x in face_diff(noimg(expect_replay(T, days[synth_date], t, roster)), *st)]
+    ctx.close()
+    C.check(G, f"입체: 리플레이 지어낸 하루 {len(t_syn)}개 시각의 규칙·표정 이름이 규칙표와 같음", not bad, bad[:3] or 0)
+
+
 def faces_now(browser, url, when, errs, reqs=None) -> tuple[list[dict], dict]:
-    ctx, pg = face_page(browser, url, "mode=now&motion=0", when, errs, reqs)
+    ctx, pg = face_page(browser, url, "mode=now&motion=0" + FLAT, when, errs, reqs)
     until(pg, "Plaza.stats().facesPending === 0 && [...document.images].every((i) => i.complete)", tries=60)
     pg.clock.run_for(200)
     st = pg.evaluate("Plaza.stats()")
@@ -1586,7 +1614,7 @@ def face_checks(C: Checks, browser, args, work: Path, data: Path, url: str, at: 
     crowd_at: dict = {}   # (날짜, 시각) → 벤치 넘침 이웃(자 검사도 같은 넘침으로 댄다)
 
     def at_times(date, times):
-        ctx, pg = face_page(browser, url3, f"view=replay&motion=0&date={date}&autopause=0&speed=1", at, errs)
+        ctx, pg = face_page(browser, url3, f"view=replay&motion=0&date={date}&autopause=0&speed=1" + FLAT, at, errs)
         pg.evaluate(f"Plaza.replay({{date: '{date}', speed: 1, autopause: false}})")
         res = []
         for t in times:
@@ -1639,6 +1667,7 @@ def face_checks(C: Checks, browser, args, work: Path, data: Path, url: str, at: 
     bad4 = [f"{d} {t:%H:%M} {b[0]}" for d, t, b in real if b]
     C.check(G, f"리플레이 시험 데이터 {len(days) - 2}일 × 시각 {len(real)}개: 그 시각까지의 행으로 정한 표정과 같음", not bad4 and real,
             f"틀림 {bad4[:3] or 0}")
+    faces_iso(C, G, browser, url, url3, days, at, T, snap, rows, roster, synth_date, t_syn, errs)
     srv3.shutdown()
 
     # 자 검사: 표정 앞 판(규칙표·그림 없는 plaza.js)은 같은 기대에서 「틀림」
