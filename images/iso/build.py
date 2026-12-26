@@ -220,6 +220,8 @@ def small():
             im = Image.open(f).convert("RGBA")
             im.thumbnail((160, 160), Image.LANCZOS)
             n += webp(im, OUT / "small" / d / f"{f.stem}.webp", 84)
+            if d in ("icons/actions", "icons/reactions"):          # 말풍선 몫(화면 20px)
+                n += webp(im.resize((48, round(48 * im.height / im.width)), Image.LANCZOS), OUT / "small" / "bubble" / d[6:] / f"{f.stem}.webp", 88)
     return n
 
 

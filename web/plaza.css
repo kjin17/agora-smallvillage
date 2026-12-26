@@ -767,7 +767,8 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso .pz-bubble[data-side=left] { transform-origin: 100% 50%; transform: translate(calc(-100% - var(--h) * .36 - 9px * var(--pz-u, 1)), calc(-50% - var(--h) * .66)) scale(var(--pz-u, 1)) translate(0, var(--by, 0px)); }
 .pz-iso .pz-bubble[data-side=right]::after { left: auto; right: 100%; top: calc(50% - var(--by, 0px)); transform: translateY(-50%); border-color: transparent var(--pz-ink) transparent transparent; }
 .pz-iso .pz-bubble[data-side=left]::after { left: 100%; top: calc(50% - var(--by, 0px)); transform: translateY(-50%); border-color: transparent transparent transparent var(--pz-ink); }
-.pz-iso .pz-bubble.mini { padding: 3px; border-radius: 999px; line-height: 0; }
+.pz-iso .pz-bubble { box-sizing: border-box; }
+.pz-iso .pz-bubble.mini { width: auto !important; padding: 3px; border-radius: 999px; line-height: 0; }
 .pz-iso .pz-bubble.mini .pz-bk, .pz-iso .pz-bubble.mini .pz-bs { display: none; }
 .pz-iso .pz-bubble.mini img { margin: 0; vertical-align: 0; }
 .pz-iso .pz-bubble.chest::after { display: none; }
