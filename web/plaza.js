@@ -495,7 +495,8 @@
     }
     if (S.P) fitDqCard();   // 무대 폭이 바뀌면 질문 카드 폭·줄을 다시 맞춘다(12-23 4차)
     if (phone !== S.phone) { S.phone = phone; if (S.P) { drawElsewhere(); if (S.mode === "now") stageNow(false); } }   // 벤치 칸 수가 폰·데스크톱에서 다르다(리플레이는 다음 틱에 다시 앉힘)
-    if (S.P && NR.cur && !S.motion) drawNarr(true);   // 연출 끔이면 새 폭에서 이야기꾼 자리를 다시 고른다(켬이면 다음 확인 때 스스로 비킨다)
+    const refit = S.fitK !== k; S.fitK = k;
+    if (S.P && NR.cur && !S.motion) drawNarr(refit ? "fit" : true);   // 연출 끔이면 새 폭에서 이야기꾼 자리를 다시 고른다(켬이면 다음 확인 때 스스로 비킨다)
     const roomy = !phone && roomBelow() >= ROOMY_PX;
     if (roomy !== S.roomy) { S.roomy = roomy; document.body.classList.toggle("pz-roomy", roomy); if (S.P) drawElsewhere(); }
   }
@@ -5773,13 +5774,15 @@
     el.hidden = false;
     const k = Math.floor(now / NARR_SLOT_MS), key = [S.mode, about, d, S.motion].join();
     let st = NR.st;
-    if (force || (st && st.key !== key)) st = null;
+    // 입체의 연출 끔: 1분마다 새로 읽어도 서 있던 자리를 지킨다(이웃과 겹치게 됐을 때만 다시 고른다. 이웃 이름표가 이야기꾼을 비킨 뒤라 처음부터 고르면 다른 칸이 나온다). 폭이 바뀌면 다시 고른다
+    const keep = ISO && !S.motion && force !== "fit" && st && st.key === key;
+    if ((force && !keep) || (st && st.key !== key)) st = null;
     // 화면이 다른 동네로 미끄러지거나 따라가기 카메라가 움직이는 동안(.pz-glide)은 상자를 재지 않는다. 멈춘 뒤에 고른다
     const gliding = document.getElementById("pzStage").classList.contains("pz-glide");
     if (gliding && !st) return;
     if (!S.motion) {
       // 연출 끔: 고정 자리(말풍선이 들어가는 첫 자리, 없으면 몸이 서는 첫 자리)에 첫 마디. 이웃이 바뀌어 겹치면 다시 고른다
-      if (!st || now - st.checked > 500) {
+      if (!st || force || now - st.checked > 500) {
         const sp = NARR_SPOTS[d], B = narrBoxes();
         narrText(L[elig[0]].text);
         if (!st || narrBodyHit(narrProbe(st.b), B) || (st.side && !narrSide(st.b, B))) {
