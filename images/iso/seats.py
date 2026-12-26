@@ -1,0 +1,187 @@
+"""입체 광장의 설 자리를 셈한다. python3 images/iso/seats.py [--view 배경폴더 그림폴더] → layout/seats.json
+
+규칙(docs/design/motion-and-map.md 6절):
+ - 발은 바닥 안, 물건 발자국에서 0.35 m 넘게
+ - 몸 상자(폭 0.7 H)가 물건 뒤로 숨지 않고(몸의 4% 안), 물건을 가리지 않는다(물건 그림의 6% 안). 그래서 게시판 바로 앞은 늘 비어 있다
+ - 같은 구역 자리끼리, 그리고 모든 구역의 앞자리(FIRST)끼리 몸·이름표가 안 겹친다. 이름표는 폰 시작 배율(가장 빡빡함)에서 다섯 글자 폭
+ - 빈 땅(LOTS)과 이야기꾼 자리(NARR)는 이웃 자리와 떨어뜨린다
+"""
+from __future__ import annotations
+
+import json
+import math
+import sys
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+import geo
+
+TALL = {"west": 93, "center": 84, "east": 93}          # 1.46 m
+TAG = {"west": (150, 38), "center": (128, 33), "east": (150, 38)}   # 폰 시작 배율에서 11 px 글자 다섯 + 여백
+# 빈 땅 [발끝 가운데 x, 발끝 y, 폭, 높이]. W1 은 눈사람(폭 130, 높이 125 안팎)이 들어올 자리
+LOTS = {"west": {"W1": (452, 706, 150, 130), "W2": (1092, 734, 150, 130)}, "center": {}, "east": {}}
+# 구역: (가까이 서고 싶은 곳들 (u, w), 자리 수, 앞자리 수). 앞자리는 폰 시작 화면(중앙 x 316~1060, y ~593) 안쪽을 먼저 본다
+WANT = {
+    "center": {"bell": ([(-.9, -4.4)], 2, 1), "stele": ([(3.3, -3.4), (5.0, -3.0)], 3, 2), "board": ([(-4.0, -1.9)], 10, 6),
+               "stage": ([(4.0, .6), (6.0, 1.6)], 4, 2), "fountain": ([(-2.7, .9), (2.7, .9), (-.6, 2.7), (1.6, 2.7)], 8, 4)},
+    "west": {"arch": ([(-4.9, 5.2), (-8.3, 6.4), (-8.6, 4.6)], 4, 2), "market": ([(-1.8, 7.2), (.5, 7.2), (2.9, 7.2), (5.3, 6.9), (7.9, 6.4)], 8, 5)},
+    "east": {"spring": ([(-4.3, 8.4), (-6.6, 6.4), (-2.3, 6.6)], 4, 2), "cafe": ([(-1.5, 8.2), (1.7, 8.2)], 4, 2),
+             "bench": ([(5.0, 8.4), (6.6, 7.6), (3.4, 8.8), (4.3, 5.2)], 9, 4), "rumor": ([(-1.4, 3.2), (1.6, 3.4)], 2, 2)},
+}
+# 이야기꾼이 서는 곳: 씨앗이 될 자리들 (u, w). 이웃 자리에서 떨어진 가장 가까운 곳으로 옮긴다
+NARR = {
+    "center": [(-7.2, 1.0), (-6.4, 3.8), (-5.0, 5.4), (-3.4, 6.8), (-1.2, 7.4), (1.2, 7.4), (3.2, 7.0), (5.6, 5.0), (7.2, 3.0), (7.4, .6), (2.6, 4.8), (-2.4, 4.4)],
+    "west": [(-8.6, 8.4), (-6.6, 9.6), (-1.6, 9.8), (.4, 9.8), (2.4, 9.8), (7.6, 7.6), (9.4, 7.2), (9.6, 9.0), (8.0, 6.2), (-9.4, 6.6), (6.4, 9.6)],
+    "east": [(-6.4, 4.0), (-6.8, 6.4), (-6.0, 8.6), (-2.2, 1.6), (-3.2, .4), (-1.4, 5.6), (2.6, 4.4), (3.0, 9.6), (-3.4, 10.0), (2.4, 6.2)],
+}
+
+
+def boxes(d, x, y):
+    h, (tw, th) = TALL[d], TAG[d]
+    return (x - .35 * h, y - h, x + .35 * h, y), (x - tw / 2, y + 3, x + tw / 2, y + 3 + th)
+
+
+def hit(a, b, g=0):
+    return a[0] < b[2] + g and b[0] < a[2] + g and a[1] < b[3] + g and b[1] < a[3] + g
+
+
+class Board:
+    """물건 마스크를 장면 px(2 px 칸)로 줄여 겹침을 센다"""
+
+    def __init__(self, G):
+        self.G, d = G, G["id"]
+        m = Image.open(geo.HERE / "mask" / f"{d}.png")
+        L, T, w, h = G["pic"]
+        # 장면 틀 0..W, 0..H 를 2px 칸으로
+        s = m.width / w
+        im = m.crop((round(-L * s), round(-T * s), round((-L + geo.W) * s), round((-T + geo.H) * s))).resize((geo.W // 2, geo.H // 2), Image.NEAREST)
+        self.ids = np.asarray(im) // 12
+        self.sum = {it["n"]: np.pad((self.ids == it["n"]).cumsum(0).cumsum(1), ((1, 0), (1, 0))) for it in G["items"]}
+        self.floor = geo.floor(d)
+
+    def count(self, n, b):
+        x0, y0, x1, y1 = (int(max(0, min(lim, round(v / 2)))) for v, lim in zip(b, (688, 384, 688, 384)))
+        s = self.sum[n]
+        return int(s[y1, x1] - s[y0, x1] - s[y1, x0] + s[y0, x0])
+
+    def ok(self, x, y, pad=.35):
+        G, d = self.G, self.G["id"]
+        p = geo.um(G, x, y)
+        if not geo.inside(p, self.floor) or geo.edge_dist(p, self.floor) < .2:
+            return False
+        b, t = boxes(d, x, y)
+        if t[3] > geo.H - 2 or b[0] < 8 or b[2] > geo.W - 8:
+            return False
+        area = (b[2] - b[0]) * (b[3] - b[1]) / 4
+        for it in G["items"]:
+            if geo.inside(p, it["poly"]) or geo.edge_dist(p, it["poly"]) < pad:
+                return False
+            c = self.count(it["n"], b)
+            if not c:
+                continue
+            if behind(p, it):
+                if c > area * .04:
+                    return False
+            elif it["zone"] and c > max(20, self.sum[it["n"]][-1, -1] * .06):
+                return False
+        return True
+
+
+def behind(p, it):
+    """p 가 물건 뒤에 있나: 그 u 에서 물건 발자국의 가운데 w 보다 뒤"""
+    us = [q[0] for q in it["poly"]]
+    u = max(min(us) + .02, min(max(us) - .02, p[0]))
+    ws = []
+    n = len(it["poly"])
+    for i in range(n):
+        (a, b), (c, e) = it["poly"][i], it["poly"][(i + 1) % n]
+        if (a - u) * (c - u) <= 0 and a != c:
+            ws.append(b + (e - b) * (u - a) / (c - a))
+    return p[1] < (min(ws) + max(ws)) / 2
+
+
+def search(d):
+    G = geo.load(d)
+    B = Board(G)
+    lots = [(x - w / 2, y - h, x + w / 2, y) for x, y, w, h in LOTS[d].values()]
+    grid = [(x, y) for y in range(330, 736, 6) for x in range(24, 1354, 8) if B.ok(x, y)]
+    grid = [p for p in grid if not any(hit(b, L, 4) for L in lots for b in boxes(d, *p))]
+    got, first = {z: [] for z in WANT[d]}, []
+
+    def take(z, among):
+        us = WANT[d][z][0]
+        q = geo.px(G, *us[len(got[z]) % len(us)])
+        best = None
+        for p in grid:
+            c = math.hypot(p[0] - q[0], (p[1] - q[1]) * 1.5)
+            if best and c >= best[0]:
+                continue
+            bs = boxes(d, *p)
+            if any(hit(a, b) for o in among for a in bs for b in boxes(d, *o)):
+                continue
+            best = (c, p)
+        if best:
+            got[z].append(list(best[1]))
+        return best and best[1]
+
+    for r in range(12):
+        for z, (_, n, f) in WANT[d].items():
+            if r < f:
+                p = take(z, first)
+                if p:
+                    first.append(p)
+    miss = {}
+    for z, (_, n, f) in WANT[d].items():
+        while len(got[z]) < n:
+            if not take(z, got[z]):
+                miss[z] = n - len(got[z])
+                break
+    if "bench" in got:                                   # 벤치는 벤치에 가까운 자리부터 찬다
+        q = geo.px(G, 5.4, 7.4)
+        got["bench"].sort(key=lambda p: math.hypot(p[0] - q[0], (p[1] - q[1]) * 1.5))
+    seats = [p for z in got for p in got[z]]
+    narr = []
+    for q in NARR[d]:
+        x, y = geo.px(G, *q)
+        c = [p for p in grid if all(math.hypot(p[0] - s[0], p[1] - s[1]) >= 70 for s in seats) and all(math.hypot(p[0] - s[0], p[1] - s[1]) >= 60 for s in narr)]
+        if c:
+            p = min(c, key=lambda p: math.hypot(p[0] - x, p[1] - y))
+            if math.hypot(p[0] - x, p[1] - y) < 110:
+                narr.append(list(p))
+    return G, B, grid, {"slots": got, "narr": narr, "lots": {k: [x, y - 40, w, 80] for k, (x, y, w, h) in LOTS[d].items()}, "lotRoom": LOTS[d]}, miss
+
+
+def main():
+    out = {}
+    for d in ("west", "center", "east"):
+        G, B, grid, r, miss = search(d)
+        out[d] = r
+        print(d, "설 수 있는 칸", len(grid), {z: len(v) for z, v in r["slots"].items()}, "이야기꾼", len(r["narr"]), "못 채운", miss)
+        if "--view" in sys.argv:
+            i = sys.argv.index("--view")
+            bg, od = sys.argv[i + 1], sys.argv[i + 2]
+            L, T, w, h = G["pic"]
+            im = Image.open(f"{bg}/{d}_day.webp").convert("RGB")
+            s = im.width / w
+            im = im.crop((round(-L * s), round(-T * s), round((-L + geo.W) * s), round((-T + geo.H) * s))).resize((geo.W, geo.H), Image.LANCZOS)
+            q = ImageDraw.Draw(im, "RGBA")
+            for p in grid:
+                q.point(p, fill=(0, 90, 200, 160))
+            q.polygon([geo.px(G, *p) for p in B.floor], outline=(0, 0, 255, 255))
+            for it in G["items"]:
+                q.polygon([geo.px(G, *p) for p in it["poly"]], outline=(255, 0, 0, 255), fill=(255, 0, 0, 60))
+            for (z, ps), c in zip(r["slots"].items(), [(200, 40, 40), (40, 120, 40), (40, 60, 200), (170, 90, 0), (120, 0, 140)]):
+                for n, p in enumerate(ps):
+                    b, t = boxes(d, *p)
+                    q.rectangle(b, outline=c + (255,), fill=c + (36,)); q.rectangle(t, outline=c + (255,)); q.text((t[0] + 4, t[1] + 6), f"{z}{n}", fill=c)
+            for p in r["narr"]:
+                q.ellipse((p[0] - 7, p[1] - 4, p[0] + 7, p[1] + 4), fill=(90, 60, 0, 255))
+            for k, (x, y, w2, h2) in LOTS[d].items():
+                q.rectangle((x - w2 / 2, y - h2, x + w2 / 2, y), outline=(255, 0, 255, 255)); q.text((x - 10, y - 16), k, fill=(255, 0, 255))
+            im.save(f"{od}/seats_{d}.png")
+    (geo.HERE / "layout" / "seats.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

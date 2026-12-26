@@ -1,0 +1,230 @@
+"""입체 광장 그림 묶기. 새 배경이나 새 캐릭터 조각이 오면 이것만 다시 돌린다.
+
+  python3 images/iso/build.py --bg <배경 폴더> --cut <캐릭터 조각 폴더> [--sprout <새싹 조각 폴더>] [--final]
+
+들어오는 것
+  배경 폴더     <west|center|east>_<day|night|dusk|gray|snow|snow-night>.webp|png (layout/ 의 frame 전체). 없는 변형은 화면이 day 로 대신한다
+  조각 폴더     MANIFEST.json 과 stand_<캐릭터>.png, walkf_<캐릭터>_0~3, walkb_<캐릭터>_0~3, act_<동작>_<캐릭터>_0~1, bard_<동작>[_n]
+나가는 것 (images/gemini/iso/, 서버가 img/iso/ 로 낸다)
+  bg/<동네>_<변형>.webp, bg/<동네>_<변형>_s.webp(폰 시작용)      배경. 물건까지 다 그려져 있다
+  occ/<동네>_<변형>.webp                                        가림 조각: 배경에서 물건 마스크대로 오려 색이 늘 배경과 같다
+  chars/<캐릭터>_s.webp(선 모습) _w.webp(걷기 여덟 칸) _a.webp(동작)
+  web/iso_map.js                                                자리표·조각 자리·캐릭터 칸. 손으로 고치지 않는다
+--final: 가입 목록(chars/pool.json) 캐릭터 가운데 선 모습이 없으면 실패(종료 코드 1). 공개 전에 이걸로 잰다
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageFilter
+
+import geo
+
+REPO = geo.HERE.parents[1]
+OUT = REPO / "images" / "gemini" / "iso"
+MOODS = ["day", "night", "dusk", "gray", "snow", "snow-night"]
+CP = 124                       # 캐릭터 1 m 를 몇 px 로 담나: 1920 폭 PC(1 m = 60 px)의 두 배
+UNIT = .00293 / 1.239          # 조각 1 px (scale 을 곱한 뒤) = 몇 m
+SMALL = 1500                   # 폰 시작용 배경 폭
+BG_MAX = 250_000
+
+
+def webp(im, path, q, limit=None):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    while True:
+        im.save(path, "WEBP", quality=q, method=6, alpha_quality=88)
+        if not limit or path.stat().st_size <= limit or q <= 60:
+            return path.stat().st_size
+        q -= 3
+
+
+def backgrounds(d, src, L):
+    """배경과 가림 조각. 조각 자리는 마스크에서 한 번 정하고 변형마다 같은 자리에서 오린다"""
+    mask = np.asarray(Image.open(geo.HERE / "mask" / f"{d}.png")) // 12
+    mh, mw = mask.shape
+    boxes, x, y, rh, WID = {}, 0, 0, 0, 1024
+    for n in sorted(range(1, len(L["items"]) + 1), key=lambda n: -int(np.ptp(np.nonzero(mask == n)[0]))):
+        ys, xs = np.nonzero(mask == n)
+        b = [max(0, int(xs.min()) - 2), max(0, int(ys.min()) - 2), min(mw, int(xs.max()) + 3), min(mh, int(ys.max()) + 3)]
+        w, h = b[2] - b[0], b[3] - b[1]
+        if x + w + 2 > WID:
+            x, y, rh = 0, y + rh + 2, 0
+        boxes[n] = (b, (x, y))
+        x += w + 2
+        rh = max(rh, h)
+    size = (WID, y + rh)
+    have, sizes = [], {}
+    for m in MOODS:
+        f = next((p for p in (src / f"{d}_{m}.png", src / f"{d}_{m}.webp") if p.exists()), None)
+        if not f:
+            continue
+        im = Image.open(f).convert("RGB")
+        if abs(im.width / im.height - mw / mh) > .002:
+            sys.exit(f"{f.name}: 가로세로 비가 틀과 다름 {im.size} (바라는 비 {mw}x{mh})")
+        full = im if im.size == (mw, mh) else im.resize((mw, mh), Image.LANCZOS)
+        same = f.suffix == ".webp" and f.stat().st_size <= BG_MAX and im.size == (mw, mh)
+        dst = OUT / "bg" / f"{d}_{m}.webp"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if same:
+            dst.write_bytes(f.read_bytes())
+            sizes[f"{d}_{m}"] = dst.stat().st_size
+        else:
+            sizes[f"{d}_{m}"] = webp(full, dst, 84, BG_MAX)
+        sizes[f"{d}_{m}_s"] = webp(full.resize((SMALL, round(mh * SMALL / mw)), Image.LANCZOS), OUT / "bg" / f"{d}_{m}_s.webp", 80)
+        at, rgb = Image.new("RGBA", size), np.asarray(full)
+        for n, (b, (ax, ay)) in boxes.items():
+            c = Image.fromarray(rgb[b[1]:b[3], b[0]:b[2]]).convert("RGBA")
+            c.putalpha(Image.fromarray(((mask[b[1]:b[3], b[0]:b[2]] == n) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(.7)))
+            at.paste(c, (ax, ay))
+        sizes[f"occ {d}_{m}"] = webp(at, OUT / "occ" / f"{d}_{m}.webp", 84)
+        have.append(m)
+    if "day" not in have:
+        sys.exit(f"{d}_day 배경이 없음")
+    return have, size, boxes, (mw, mh), sizes
+
+
+def clean(im):
+    """가장자리 색 번짐을 안쪽 색으로 메운다(시안의 pack.py 와 같은 셈)"""
+    a = np.asarray(im).astype(float).copy()
+    al = a[..., 3]
+    solid = np.asarray(im.getchannel("A").point(lambda v: 255 if v > 250 else 0).filter(ImageFilter.MinFilter(5))) > 0
+    bl = lambda x: np.asarray(Image.fromarray(x.astype(np.uint8)).filter(ImageFilter.GaussianBlur(2.2))).astype(float)
+    w = bl(solid * 255.) / 255 + 1e-4
+    src = np.stack([bl(a[..., c] * solid) / w for c in range(3)], -1).clip(0, 255)
+    rim = (al > 0) & ~solid & (w > .02)
+    a[rim, :3] = src[rim]
+    return Image.fromarray(a.round().clip(0, 255).astype(np.uint8))
+
+
+def sheet(cut, M, names, dst, q):
+    """조각들을 가로 한 줄로. 칸 = [x, y, 폭, 높이, 발 x, 발 y] (시트 px)"""
+    cells, x, hh, top = {}, 0, 0, 0
+    ims = []
+    for pose, n in names:
+        m = M[n]
+        im = clean(Image.open(cut / m.get("file", f"{n}.png")).convert("RGBA"))
+        an, r = list(m["anchor"]), m["scale"] * UNIT * CP
+        if "left" in m.get("front", ""):
+            im = im.transpose(Image.FLIP_LEFT_RIGHT)
+            an[0] = im.width - an[0]
+        bb = im.getbbox()
+        c = im.crop(bb).resize((max(1, round((bb[2] - bb[0]) * r)), max(1, round((bb[3] - bb[1]) * r))), Image.LANCZOS)
+        cells[pose] = [x, 0, c.width, c.height, round((an[0] - bb[0]) * r, 1), round((an[1] - bb[1]) * r, 1)]
+        ims.append((c, x))
+        x += c.width + 2
+        hh = max(hh, c.height)
+        a = np.asarray(im.getchannel("A")) > 128
+        top = max(top, (an[1] - np.nonzero(a.any(1))[0][0]) * m["scale"] * UNIT)
+    sh = Image.new("RGBA", (x, hh))
+    for c, cx in ims:
+        sh.paste(c, (cx, 0))
+    n = webp(sh, dst, q)
+    return {"w": x, "h": hh, "p": cells}, n, top
+
+
+def characters(cut):
+    M = json.loads((cut / "MANIFEST.json").read_text(encoding="utf-8"))["pieces"]
+    M = {k: v for k, v in M.items() if (cut / v.get("file", f"{k}.png")).exists()}
+    pool = json.loads((REPO / "images" / "gemini" / "chars" / "pool.json").read_text(encoding="utf-8"))["pool"]
+    want = [p["id"] for p in pool]
+    out, sizes = {}, {}
+    for c in want + ["bard"]:
+        if f"stand_{c}" not in M:
+            continue
+        s, n, tall = sheet(cut, M, [("stand", f"stand_{c}")], OUT / "chars" / f"{c}_s.webp", 86)
+        e = {"tall": round(tall, 3), "s": s}
+        sizes[f"{c}_s"] = n
+        walk = [(f"{k}_{i}", f"{k}_{c}_{i}") for k in ("walkf", "walkb") if all(f"{k}_{c}_{i}" in M for i in range(4)) for i in range(4)]
+        if walk:
+            e["w"], sizes[f"{c}_w"], _ = sheet(cut, M, walk, OUT / "chars" / f"{c}_w.webp", 84)
+        acts = []
+        for k in sorted(M):
+            m = re.fullmatch(rf"act_([a-z]+)_{c}_(\d)", k) or (re.fullmatch(r"bard_([a-z_]+?)(?:_(\d))?", k) if c == "bard" else None)
+            if m:
+                acts.append((f"{m.group(1)}_{m.group(2) or 0}", k))
+        if acts:
+            e["a"], sizes[f"{c}_a"], _ = sheet(cut, M, acts, OUT / "chars" / f"{c}_a.webp", 84)
+        out[c] = e
+    return out, sizes, [c for c in want if c not in out]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--bg", type=Path, required=True)
+    ap.add_argument("--cut", type=Path, required=True)
+    ap.add_argument("--sprout", type=Path)
+    ap.add_argument("--final", action="store_true")
+    a = ap.parse_args()
+    seats = json.loads((geo.HERE / "layout" / "seats.json").read_text(encoding="utf-8"))
+    r1 = lambda v: round(v, 1)
+    doc, sizes = {"cp": CP, "districts": {}}, {}
+    for d in ("west", "center", "east"):
+        G = geo.load(d)
+        L, T, pw, ph = G["pic"]
+        have, atlas, boxes, (mw, mh), sz = backgrounds(d, a.bg, {"items": G["items"]})
+        sizes.update(sz)
+        s = pw / mw                       # 마스크 px → 장면 px
+        items = []
+        for it in G["items"]:
+            b, at = boxes[it["n"]]
+            items.append({"t": it["t"], "zone": it["zone"], "at": [r1(v) for v in geo.px(G, *it["c"])],
+                          "box": [r1(L + b[0] * s), r1(T + b[1] * s), r1((b[2] - b[0]) * s), r1((b[3] - b[1]) * s)], "cell": list(at),
+                          "foot": [[r1(v) for v in geo.px(G, *p)] for p in it["poly"]]})
+        st = G["start"]
+        doc["districts"][d] = {"k": round(G["k"], 3), "pic": [r1(v) for v in G["pic"]], "moods": have, "atlas": list(atlas), "cell": round(s, 5),
+                               "start": {"span": round(st["span"] * G["k"], 1), "top": r1((st["top"] - G["view"][1]) * G["k"]), "x": r1((st["u"] - G["view"][0]) * G["k"])},
+                               "floor": [[r1(v) for v in geo.px(G, *p)] for p in geo.floor(d)], "items": items, **seats[d]}
+    if a.sprout:
+        doc["sprout"], sz = sprouts(a.sprout, doc["districts"]["east"])
+        sizes.update(sz)
+    chars, sz, miss = characters(a.cut)
+    sizes.update(sz)
+    doc["chars"] = chars
+    js = json.dumps(doc, ensure_ascii=False, separators=(",", ":"))
+    head = "/* 입체 광장 지도. images/iso/build.py 가 만든다: 손으로 고치지 않는다 */\n"
+    # 비밀 검사가 이중 대괄호를 위키 링크로 읽지 않게 줄을 나눈다
+    (REPO / "web" / "iso_map.js").write_text(head + "window.PLAZA_ISO = " + js.replace("[[", "[\n[") + ";\n", encoding="utf-8")
+    keep = {p.name for p in OUT.rglob("*.webp")}
+    print("배경·조각·캐릭터 KB:", {k: round(v / 1000) for k, v in sizes.items()})
+    print("지도", (REPO / "web" / "iso_map.js").stat().st_size, "B · 그림", len(keep), "장", round(sum(p.stat().st_size for p in OUT.rglob("*.webp")) / 1e6, 2), "MB")
+    print("변형:", {d: v["moods"] for d, v in doc["districts"].items()})
+    print("걷기 없는 캐릭터:", [c for c, e in chars.items() if "w" not in e] or "없음", "· 동작 있는 캐릭터:", [c for c, e in chars.items() if "a" in e] or "없음")
+    print("선 모습이 없는 캐릭터:", miss or "없음")
+    if miss and a.final:
+        sys.exit(1)
+
+
+def sprouts(src, east):
+    """씨앗함 앞 새싹 여섯 단계: 정원 배경에서 새싹 자리만 단계마다 다시 렌더한 네모. 변형 색은 배경의 그 자리 밝기 비로 맞춘다"""
+    meta = json.loads((src / "sprout.json").read_text(encoding="utf-8"))
+    fr, px = meta["rect"], meta["px"]                 # 화면 m 네모 [왼쪽, 위, 폭, 높이]
+    full = {m: Image.open(OUT / "bg" / f"east_{m}.webp").convert("RGB") for m in east["moods"]}
+    F, V, sizes = geo.load("east")["frame"], geo.load("east")["view"], {}
+    names = ["seed", "sprout", "grown", "bloom", "rest", "wilt"]
+    crop = {m: im.crop([round((fr[0] - F["lef"]) * 100), round((fr[1] - F["top"]) * 100), round((fr[0] - F["lef"] + fr[2]) * 100), round((fr[1] - F["top"] + fr[3]) * 100)]) for m, im in full.items()}
+    w, h = crop["day"].size
+    edge = Image.new("L", (w, h), 0)
+    edge.paste(255, (5, 5, w - 5, h - 5))
+    edge = edge.filter(ImageFilter.GaussianBlur(2.2))
+    bl = lambda im: np.asarray(im.filter(ImageFilter.GaussianBlur(9))).astype(float) + 1
+    for m, base in crop.items():
+        at = Image.new("RGBA", (w * 6, h))
+        for i, n in enumerate(names):
+            p = Image.open(src / f"{n}.png").convert("RGB").resize((w, h), Image.LANCZOS)
+            q = np.asarray(p).astype(float) * (bl(base) / bl(crop["day"]))
+            c = Image.fromarray(q.clip(0, 255).astype(np.uint8)).convert("RGBA")
+            c.putalpha(edge)
+            at.paste(c, (i * w, 0))
+        sizes[f"sprout {m}"] = webp(at, OUT / "occ" / f"sprout_{m}.webp", 88)
+    k = geo.W / V[2]
+    return {"names": names, "box": [round((fr[0] - V[0]) * k, 1), round((fr[1] - V[1]) * k, 1), round(fr[2] * k, 1), round(fr[3] * k, 1)]}, sizes
+
+
+if __name__ == "__main__":
+    main()
