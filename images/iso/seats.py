@@ -106,6 +106,9 @@ def search(d):
     B = Board(G)
     lots = [(x - w / 2, y - h, x + w / 2, y) for x, y, w, h in LOTS[d].values()]
     grid = [(x, y) for y in range(330, 736, 6) for x in range(24, 1354, 8) if B.ok(x, y)]
+    if d == "center":
+        x, y, w, h = geo.CARD
+        lots.append((x, y - h, x + w, geo.H))
     grid = [p for p in grid if not any(hit(b, L, 4) for L in lots for b in boxes(d, *p))]
     got, first = {z: [] for z in WANT[d]}, []
 
@@ -149,7 +152,8 @@ def search(d):
             p = min(c, key=lambda p: math.hypot(p[0] - x, p[1] - y))
             if math.hypot(p[0] - x, p[1] - y) < 110:
                 narr.append(list(p))
-    return G, B, grid, {"slots": got, "narr": narr, "lots": {k: [x, y - 40, w, 80] for k, (x, y, w, h) in LOTS[d].items()}, "lotRoom": LOTS[d]}, miss
+    free = [list(p) for p in grid if (p[0] - 24) % 24 == 0 and (p[1] - 330) % 18 == 0]      # 넘친 이웃과 산책이 고르는 칸
+    return G, B, grid, {"slots": got, "free": free, "narr": narr, "lots": {k: [x, y - 40, w, 80] for k, (x, y, w, h) in LOTS[d].items()}, "lotRoom": LOTS[d]}, miss
 
 
 def main():

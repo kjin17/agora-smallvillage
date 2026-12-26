@@ -9,7 +9,7 @@
   bg/<동네>_<변형>.webp, bg/<동네>_<변형>_s.webp(폰 시작용)      배경. 물건까지 다 그려져 있다
   occ/<동네>_<변형>.webp                                        가림 조각: 배경에서 물건 마스크대로 오려 색이 늘 배경과 같다
   chars/<캐릭터>_s.webp(선 모습) _w.webp(걷기 여덟 칸) _a.webp(동작)
-  web/iso_map.js                                                자리표·조각 자리·캐릭터 칸. 손으로 고치지 않는다
+  web/plaza.js 의 <iso-map> 줄                                  자리표·조각 자리·캐릭터 칸. 손으로 고치지 않는다
 --final: 가입 목록(chars/pool.json) 캐릭터 가운데 선 모습이 없으면 실패(종료 코드 1). 공개 전에 이걸로 잰다
 """
 from __future__ import annotations
@@ -31,7 +31,7 @@ OUT = REPO / "images" / "gemini" / "iso"
 MOODS = ["day", "night", "dusk", "gray", "snow", "snow-night"]
 CP = 124                       # 캐릭터 1 m 를 몇 px 로 담나: 1920 폭 PC(1 m = 60 px)의 두 배
 UNIT = .00293 / 1.239          # 조각 1 px (scale 을 곱한 뒤) = 몇 m
-SMALL = 1500                   # 폰 시작용 배경 폭
+SMALL = 1800                   # 폰 시작용 배경 폭
 BG_MAX = 250_000
 
 
@@ -179,20 +179,28 @@ def main():
         st = G["start"]
         doc["districts"][d] = {"k": round(G["k"], 3), "pic": [r1(v) for v in G["pic"]], "moods": have, "atlas": list(atlas), "cell": round(s, 5),
                                "start": {"span": round(st["span"] * G["k"], 1), "top": r1((st["top"] - G["view"][1]) * G["k"]), "x": r1((st["u"] - G["view"][0]) * G["k"])},
-                               "floor": [[r1(v) for v in geo.px(G, *p)] for p in geo.floor(d)], "items": items, **seats[d]}
+                               "floor": [[r1(v) for v in geo.px(G, *p)] for p in geo.floor(d)], "items": items,
+                               "doors": [o and [[r1(v) for v in geo.px(G, *p)] for p in o] for o in geo.DOORS[d]],
+                               "signs": [o and [r1(v) for v in geo.px(G, *o)] for o in geo.SIGNS[d]], **seats[d]}
+        if d == "west":
+            doc["enter"] = [[r1(v) for v in geo.px(G, *p)] for p in geo.ENTER]
     if a.sprout:
         doc["sprout"], sz = sprouts(a.sprout, doc["districts"]["east"])
         sizes.update(sz)
     chars, sz, miss = characters(a.cut)
     sizes.update(sz)
     doc["chars"] = chars
-    js = json.dumps(doc, ensure_ascii=False, separators=(",", ":"))
-    head = "/* 입체 광장 지도. images/iso/build.py 가 만든다: 손으로 고치지 않는다 */\n"
-    # 비밀 검사가 이중 대괄호를 위키 링크로 읽지 않게 줄을 나눈다
-    (REPO / "web" / "iso_map.js").write_text(head + "window.PLAZA_ISO = " + js.replace("[[", "[\n[") + ";\n", encoding="utf-8")
+    doc["card"] = geo.CARD
+    # 비밀 검사가 이중 대괄호를 위키 링크로 읽지 않게 사이를 띄운다
+    js = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).replace("[[", "[ [").replace("]]", "] ]")
+    P = REPO / "web" / "plaza.js"
+    src, n = re.subn(r"(// <iso-map>[^\n]*\n)[^\n]*\n", lambda m: m.group(1) + "  const ISO_MAP = " + js + ";\n", P.read_text(encoding="utf-8"), count=1)
+    if n != 1:
+        sys.exit("web/plaza.js 에 <iso-map> 줄이 없음")
+    P.write_text(src, encoding="utf-8")
     keep = {p.name for p in OUT.rglob("*.webp")}
     print("배경·조각·캐릭터 KB:", {k: round(v / 1000) for k, v in sizes.items()})
-    print("지도", (REPO / "web" / "iso_map.js").stat().st_size, "B · 그림", len(keep), "장", round(sum(p.stat().st_size for p in OUT.rglob("*.webp")) / 1e6, 2), "MB")
+    print("지도", len(js.encode()), "B · 그림", len(keep), "장", round(sum(p.stat().st_size for p in OUT.rglob("*.webp")) / 1e6, 2), "MB")
     print("변형:", {d: v["moods"] for d, v in doc["districts"].items()})
     print("걷기 없는 캐릭터:", [c for c, e in chars.items() if "w" not in e] or "없음", "· 동작 있는 캐릭터:", [c for c, e in chars.items() if "a" in e] or "없음")
     print("선 모습이 없는 캐릭터:", miss or "없음")
