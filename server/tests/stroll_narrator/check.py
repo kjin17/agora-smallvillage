@@ -371,7 +371,8 @@ STROLL_MUTANTS = {
 
 
 # ───────────────────────── 산책: 하루 훑기 (S5·S6) ─────────────────────────
-DAY_JS = """() => { const st = Plaza.stats(), g = document.getElementById('pzStage'), k = g.getBoundingClientRect().width / g.offsetWidth, rel = {};
+# 입체는 도착하면 이름표·말풍선·팻말 자리를 다시 고른다. 막 걸음을 뗀 순간의 글자를 갈 자리에 옮겨 놓고 재면 화면에 없는 겹침이 나와, 도착시킨 화면을 잰다(기준 0 은 그대로)
+DAY_JS = """() => { if (Plaza.land) Plaza.land(); const st = Plaza.stats(), g = document.getElementById('pzStage'), k = g.getBoundingClientRect().width / g.offsetWidth, rel = {};
   for (const el of document.querySelectorAll('#pzFigures .pz-agent:not([hidden])')) {
     const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, R = (e) => { const q = e.getBoundingClientRect(); return [(q.left - cx) / k, (q.top - r.bottom) / k, (q.right - cx) / k, (q.bottom - r.bottom) / k]; };
     rel[el.dataset.id] = {tags: [...el.querySelectorAll('.pz-tag, .pz-sub, .pz-owe')].filter((e) => e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== 'hidden').map(R), bub: [...el.querySelectorAll('.pz-bubble, .pz-typetag')].map(R), face: el.querySelector('.pz-body').classList.contains('pz-face')}; }
@@ -689,7 +690,7 @@ def crowd_run(browser, work: Path, zones, ns, sub=()) -> dict:
     return out
 
 
-FAR_REACH = [("- BUBBLE_TAIL + heightAt(f.target[1]) * BUBBLE_HEAD;", "+ 400;")]
+FAR_REACH = [("- BUBBLE_TAIL + heightAt(f.target[1], f.target[0]) * BUBBLE_HEAD;", "+ 400;")]
 OFF_OK = [(" && out(dx) <= out(0))", ")")]
 RECOMPUTE = [("if (!b || b.at === key) continue;", "if (!b) continue;")]
 TAIL_MID = [("left: clamp(16px, calc(50% - var(--bx, 0px)), calc(100% - 16px))", "left: 50%")]

@@ -668,6 +668,7 @@ def motion_checks(b, url, errs):
 def load_checks(b, url, errs):
     c = b.new_context(locale="ko-KR", **PHONE)
     g = c.new_page()
+    g.add_init_script("window.__walked = new Set(); setInterval(() => { try { for (const p of Plaza.stats().iso.people) if (p.walking) __walked.add(p.char); } catch (e) {} }, 60)")
     got = {}
     g.on("response", lambda r: got.__setitem__(r.url.split("?")[0].replace(url, ""), int(r.headers.get("content-length") or 0)))
     g.goto(f"{url}/?mode=now&motion=1")
@@ -677,10 +678,12 @@ def load_checks(b, url, errs):
     other = [k for k in iso if ("/bg/west" in k or "/bg/east" in k)]
     img = sum(v for k, v in got.items() if k.startswith("/img/"))
     allb = sum(got.values())
+    walked = g.evaluate("() => [...__walked]")
+    early = [k for k in iso if "/chars/" in k and k.endswith("_w.webp") and "bard" not in k and k.split("/")[-1][:-7] not in walked]   # 걷기 장은 정말 걸은 이웃 것만 받는다
     import gzip
     text = sum(len(gzip.compress((REPO / k.lstrip("/")).read_bytes())) for k in got if k.startswith("/web/"))
     raw = sum(v for k, v in got.items() if k.startswith("/web/"))
-    C.check("L1", "폰 첫 화면에서 받는 양 1.5 MB 안(코드는 gzip), 다른 동네 배경·걷기 장 0", allb - raw + text < 1_500_000 and not other and not [k for k in iso if "/chars/" in k and k.endswith("_w.webp") and "bard" not in k], f"전부 {(allb - raw + text) / 1000:.0f} KB(코드 압축 전이면 {allb / 1000:.0f}) · 입체 그림 {sum(iso.values()) / 1000:.0f} KB({len(iso)}장) · 모든 그림 {img / 1000:.0f} KB · 큰 것 {sorted((round(v / 1000), k.split('/')[-1]) for k, v in got.items())[-6:]}")
+    C.check("L1", "폰 첫 화면에서 받는 양 1.5 MB 안(코드는 gzip), 다른 동네 배경 0, 안 걸은 이웃의 걷기 장 0", allb - raw + text < 1_500_000 and not other and not early, f"먼저 받은 걷기 장 {early} · 전부 {(allb - raw + text) / 1000:.0f} KB(코드 압축 전이면 {allb / 1000:.0f}) · 입체 그림 {sum(iso.values()) / 1000:.0f} KB({len(iso)}장) · 모든 그림 {img / 1000:.0f} KB · 큰 것 {sorted((round(v / 1000), k.split('/')[-1]) for k, v in got.items())[-6:]}")
     c.close()
     return got
 
@@ -715,6 +718,7 @@ def open_checks(b, url, errs):
     g = page(b, PHONE, url, "mode=now&motion=0", errs)
     ok, bad = 0, []
     for k in keys:
+        g.evaluate("() => Plaza.closeSpot()")   # 앞 창이 늦게 열려 뒤 칸을 다 막지 않게
         pt = g.evaluate("""(k) => { const it = Plaza.stats().iso.items.find((i) => i.zone === k), [l, t, w, h] = it.box; Plaza.zoom.set(1.6, l + w / 2, t + h / 2); const e = document.querySelector(`#pzThings .pz-occ[data-zone="${k}"], #pzThings .pz-occ[data-place="${k}"]`).getBoundingClientRect();
           for (const [fx, fy] of [[.5, .5], [.5, .3], [.3, .5], [.7, .5], [.5, .8]]) { const x = e.left + e.width * fx, y = e.top + e.height * fy, q = document.elementFromPoint(x, y); if (q && q.closest(`[data-zone="${k}"], [data-place="${k}"]`)) return [x, y]; } return null; }""", k)
         if not pt:

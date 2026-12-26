@@ -1200,9 +1200,14 @@
         const side = !seen ? "below" : list.find((sd) => fits(sd, whole(q))) || list.find((sd) => fits(sd, oth));   // 남의 몸 전체를 비키는 자리 먼저, 없으면 얼굴만 비킨다
         if (side) { q.tag = shiftBox(tagAt(q, side), seen ? tx : 0, 0); done.push(q.tag); setTag(q, side, seen ? tx : 0); } else { setTag(q, "off"); out.tagOff += mine ? 1 : 0; }
       }
-      // 2) 걷는 이웃의 이름표: 발밑. 남의 이름표나 얼굴을 지나는 동안만 숨는다
+      // 2) 걷는 이웃의 이름표: 발밑, 막히면 머리 위. 남의 이름표나 얼굴을 지나 둘 다 막힌 동안만 숨는다
       const stay = done.slice(), goods = ISO_ITEMS.filter((it) => it.d === d.i && it.zone).map((it) => ({ zone: it.zone, left: it.left, right: it.left + it.w, top: it.top, bottom: it.top + it.h }));   // 말풍선은 되도록 물건도 덜 가린다
-      for (const q of figs) if (q.go) { const b = tagAt(q, "below"); if (hitAny(b, stay) || hitAny(b, others(q)) || hitAny(b, UI)) setTag(q, "off"); else { setTag(q, "below"); q.tag = b; } }
+      const going = [];
+      for (const q of figs.filter((o) => o.go).sort((a, b) => b.y - a.y || (a.f.id < b.f.id ? -1 : 1))) {   // 걷는 이웃끼리도: 앞사람이 먼저, 뒷사람은 머리 위로, 그것도 막히면 숨는다
+        const side = (q.f.tagSide === "above" ? ["above", "below"] : ["below", "above"]).find((sd) => { const b = tagAt(q, sd); return !hitAny(b, stay) && !hitAny(b, going, 1) && !hitAny(b, others(q)) && !hitAny(b, UI) && (sd === "below" || !hitAny(b, whole(q).concat(figs.filter((o) => o !== q && o.go).map((o) => o.face)))); });
+        if (!side) { setTag(q, "off"); continue; }
+        setTag(q, side); q.tag = tagAt(q, side); going.push(q.tag);
+      }
       // 3) 말풍선
       const talk = figs.filter((q) => q.f.bubble && q.f.bub), turn = S.phone && mine && talk.length > 1 ? talk.filter((q) => q.face.left >= V.left && q.face.right <= V.right && q.face.top >= V.top) : null;
       // 걸어오는 이웃이 설 자리도 미리 비켜 둔다(도착할 때 말풍선이 튀지 않게)
@@ -1221,7 +1226,8 @@
         // 단단한 값(x): 화면 밖·단추·남의 얼굴·이름표(말풍선끼리는 아래에서 더한다). 무른 값: 남의 몸·물건·멀리 밀림. 단단한 것이 늘 먼저다
         const rate = (o, c) => { const b = o.b, off = Math.max(0, V.left + 5 * u - b.left) + Math.max(0, b.right - V.right + 5 * u) + Math.max(0, V.top + 5 * u - b.top) + Math.max(0, b.bottom - V.bottom + 5 * u);
           o.x = (mine && off > 0 ? 40 + off * k : 0) + (hitAny(b, UI, 3) ? 60 : 0) + oth.filter((t) => overlap(b, t, 2)).length * 30 + tags.filter((t) => overlap(b, t, 2)).length * 25;
-          o.s = c + Math.min(12, bodies.filter((t) => overlap(b, t)).length * 6) + (hitAny(b, done.slice(0, 2)) ? 10 : 0) + Math.min(10, goods.filter((t) => overlap(b, t)).length * 5);
+          const pace = PACERS.has(f.zone) && !f.dim && !f.rest;   // 서성이는 이웃은 그 폭(±22·±7)만큼 단추·카드에서 더 떨어진다
+          o.s = c + (pace && hitAny({ left: b.left - 22, right: b.right + 22, top: b.top - 7, bottom: b.bottom + 7 }, UI, 1) ? 40 : 0) + Math.min(54, bodies.filter((t) => overlap(b, t)).length * 18) + (hitAny(b, done.slice(0, 2)) ? 10 : 0) + Math.min(10, goods.filter((t) => overlap(b, t)).length * 5);
           return o; };
         if (!speaker || q === speaker) {
           for (let i = -6; i <= 6; i++) for (const up of [0, 12, 26, 44]) { const dx = i / 6 * reach, b = box(x + dx, bw, y - h - gap - up * u - bh, y - h - gap - up * u); cand.push(rate({ side: "top", dx: dx * k, up, b }, Math.abs(i) + up * 0.35)); }
@@ -1739,13 +1745,14 @@
     }
     for (const [f, s, last] of rest) stand(f, slotSpread(s).find((q) => strollFree(strollBoxes(f, q, false), placed)) || (ISO ? isoLeast(f, s, placed) : last));
     benchMore(more);
-    if (S.mode === "now" && !ISO) bubbleShifts(list);   // 산책보다 먼저: 산책하는 이웃이 민 자리의 말풍선을 비켜 간다. 리플레이는 산책 뒤에(말풍선이 뜰 때 서 있는 자리로)
+    if (S.mode === "now") bubbleShifts(list);   // 산책보다 먼저: 산책하는 이웃이 민 자리의 말풍선을 비켜 간다. 리플레이는 산책 뒤에(말풍선이 뜰 때 서 있는 자리로)
   }
   /** 말풍선을 옆으로 밀기(12-24): 머리 위 가운데에 두면 뒷줄 이웃의 이름표를 덮을 때만, 덜 덮는 쪽으로 가장 조금 민다. 꼬리 끝은 늘 말하는 이웃의 머리 폭 안이다:
       그만큼만 밀어서 못 피하면 밀지 않고 가운데 둔다(12-25: 짧은 「동의」가 옆 이젤 위에 떠서 칠판이 말하는 것처럼 보였다). 무대 밖으로 더 나가게도 안 민다.
       말풍선 하나에 한 번 정한다(자리가 바뀌면 다시): 떠 있는 동안 옆으로 움직이지 않게. 안 덮던 말풍선은 그대로 가운데다 */
   const BUBBLE_HEAD = 0.25, BUBBLE_TAIL = 16, BUBBLE_CLEAR = 6;   // 꼬리 끝이 이웃 가운데에서 벗어나도 되는 폭 / 키(머리 반폭은 가장 좁은 그림이 키의 0.26~0.3), 꼬리가 말풍선 끝에서 떨어지는 거리(plaza.css .pz-bubble::after 의 16px), 이름표와 두는 틈 (세계 px)
   function bubbleShifts(list) {
+    if (ISO) return;   // 입체의 말풍선 자리는 isoLabels 가 고른다
     const on = list.filter((f) => f.shown && !f.crowd && f.target);
     for (const f of on) {
       const b = f.bubble, key = f.target.join();
@@ -2238,7 +2245,7 @@
     const before = new Map(list.map((f) => [f.id, f.target && f.target.join()]));
     assignSlots(list);
     strollPass(list, rp.t, "replay");
-    if (!ISO) bubbleShifts(list);   // 입체의 말풍선 자리는 isoLabels 가 고른다
+    bubbleShifts(list);
     for (const f of list) {
       if (!f.pos) f.pos = f.target.slice();
       if (before.get(f.id) !== f.target.join()) f.path = S.motion ? walkTo(f) : (f.pos = f.target.slice(), []);
@@ -6127,6 +6134,8 @@
     spot: () => { const m = document.getElementById("pzSpot"); return { zone: m.hidden ? null : m.dataset.zone, ready: m.dataset.ready === "1", cat: SP.cat }; },
     zoom: { state: zoom.state, set: zoom.set, reset: zoom.reset, box: zoom.box },
     place: (id, x, y) => { const f = S.agents.get(id); if (!ISO || !f) return null; f.pos = [x, y]; f.target = [x, y]; f.home = [x, y]; f.path = []; f.walking = false; moveFigure(f); isoSoon(); return isoDepth(x, y); },   // 가림 시험
+    // 걷는 이웃을 모두 갈 자리에 도착시키고 글자 자리를 바로 다시 고른다(하루 훑기 판정: 도착한 화면을 잰다). 갈 자리·산책 정하기는 안 건드린다
+    land: () => { if (!ISO) return; for (const f of S.agents.values()) if (f.shown && !f.crowd && f.target) { f.pos = f.target.slice(); f.path = []; f.seg = null; f.walking = false; f.av = [0, 0]; moveFigure(f); } isoLabels(performance.now(), true); },
     isoDepth: ISO ? isoDepth : null, isoRoute: ISO ? isoPath : null, isoSunset: sunsetMin,   // 시험이 가림·길·노을 셈을 직접 불러 본다. 읽기만
     // 동네 보기 바꾸기 (판정·녹화용, 화면의 동네 띠와 같은 일). glide 면 연출 켬일 때 미끄러져 간다
     district: (id, glide = false) => zoom.district(id, glide),
