@@ -334,7 +334,7 @@ def crowd_checks(C: Checks, G: str, br, work: Path, wall: dt.datetime, errs: lis
     import re
     # 12-26 입체: 벤치 자리표는 지도 자료(iso-map)에 있다. 첫 자리 셋과 고리로 바꾼 사본
     old = re.sub(r'"bench":\[ \[.*?\] \]', '"bench":[ [900,640],[1000,700],[970,650] ]', js, count=1)
-    old = old.replace("stand(f, s.find((q) => slotFree(f, q, placed)) || slotSpread(s).find((q) => strollFree(strollBoxes(f, q, false), placed)) || isoLeast(f, s, placed)); continue;", "stand(f, last); continue;")
+    old = old.replace("stand(f, s.find((q) => slotFree(f, q, placed)) || slotSpread(s).find((q) => slotOpen(f, q, placed)) || isoLeast(f, s, placed)); continue;", "stand(f, last); continue;")
     old = old.replace('f.crowd = !!seat && z === "bench" && !seat.has(f);', "f.crowd = false;")
     old = old.replace('f.el.classList.toggle("onbench", f.zone === "bench");', "")
     if old.count("[ [900,640],[1000,700]") == 1 and "stand(f, last); continue;\n      }" in old and "f.crowd = false;" in old:
