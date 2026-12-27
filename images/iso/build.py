@@ -1,6 +1,7 @@
 """입체 광장 그림 묶기. 새 배경이나 새 캐릭터 조각이 오면 이것만 다시 돌린다.
 
   python3 images/iso/build.py --bg <배경 폴더> --cut <캐릭터 조각 폴더> [더할 조각 폴더 …] [--sprout <새싹 조각 폴더>] [--vendor <상인 조각 폴더>] [--final]
+  python3 images/iso/build.py --snack <물건 조각 폴더>       빵 가게 간식 셋(쿠키·붕어빵·조각 케이크)만 작은 그림으로. 지도 줄은 안 건드린다
   python3 images/iso/build.py --vendor <상인 조각 폴더>      노점 상인과 자리표(seats.json)만 새로 넣는다. 배경과 이웃 그림은 안 건드린다
 
 들어오는 것
@@ -193,6 +194,26 @@ def vendors(cut):
     return out, sizes
 
 
+# 골드 건네기를 보여 주는 빵 가게 간식(motion-and-map.md 6.8): 1골드 쿠키, 2골드 붕어빵, 3골드 이상 조각 케이크
+SNACKS, SNACK_PX = ["cookies", "bungeoppang", "cake"], 96
+
+
+def snacks(cut):
+    """그림 둘레의 빈 데를 잘라 정사각 칸 바닥에 붙인다. 화면에서 바닥이 발끝 줄에 닿는다"""
+    sizes = {}
+    (OUT / "snack").mkdir(exist_ok=True)
+    for n in SNACKS:
+        im = Image.open(cut / f"item_bear_{n}.png").convert("RGBA")
+        im = im.crop(im.getchannel("A").point(lambda v: 255 if v > 24 else 0).getbbox())
+        k = SNACK_PX / max(im.size)
+        im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
+        cell = Image.new("RGBA", (SNACK_PX, SNACK_PX))
+        cell.paste(im, ((SNACK_PX - im.width) // 2, SNACK_PX - im.height))
+        cell.save(OUT / "snack" / f"{n}.webp", quality=86, method=6)
+        sizes[n] = (OUT / "snack" / f"{n}.webp").stat().st_size
+    return sizes
+
+
 def read_map() -> dict:
     m = re.search(r"// <iso-map>[^\n]*\n\s*const ISO_MAP = (.*);\n", (REPO / "web" / "plaza.js").read_text(encoding="utf-8"))
     return json.loads(m.group(1)) if m else {}
@@ -215,8 +236,13 @@ def main():
     ap.add_argument("--cut", type=Path, nargs="+")
     ap.add_argument("--sprout", type=Path)
     ap.add_argument("--vendor", type=Path)
+    ap.add_argument("--snack", type=Path)
     ap.add_argument("--final", action="store_true")
     a = ap.parse_args()
+    if a.snack:
+        print("간식 B:", snacks(a.snack))
+        if not (a.bg or a.cut or a.vendor):
+            return
     seats = json.loads((geo.HERE / "layout" / "seats.json").read_text(encoding="utf-8"))
     was = read_map()
     if a.vendor and not (a.bg or a.cut):
