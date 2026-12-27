@@ -2303,7 +2303,7 @@ def loiter(w: list, step=0.5, r=40) -> float:
 
 NO_VERGE = [('...(D.id === "center" && (!S.phone || wide) ? ISO_VERGE_CELLS : [])', "...[]"), ('new Set(D.id === "center" && !S.phone ? ISO_VERGE_CELLS.map(String) : [])', "new Set()")]
 NOOK_AT, NOOK_RING = [700, 665], [[555, 648], [845, 648], [700, 490]]      # 이야기꾼 양옆과 뒤에 이웃 셋: 앞뒤로 100px 쯤만 걸을 수 있고, 옆 이웃 뒤로는 빠져나갈 수 있다
-NOOK_HOOK = [("  function narrChoose(about, d, k, leg, a, said, now) {\n", "  window.__nook = (p) => { const st = NR.st; st.p = p.slice(); st.b = p.slice(); NR.trap = null; narrLeg(st, Date.now()); };\n  function narrChoose(about, d, k, leg, a, said, now) {\n"),
+NOOK_HOOK = [("  function narrChoose(about, d, k, leg, a, said, now) {\n", "  window.__nook = (p) => { const st = NR.st; st.p = p.slice(); st.b = p.slice(); st.via = null; st.road = false; NR.trap = null; narrLeg(st, Date.now()); };\n  function narrChoose(about, d, k, leg, a, said, now) {\n"),
              ("const REFRESH_MS = 60_000;", "const REFRESH_MS = 6e6;")]                 # 스냅샷을 새로 읽으면 세워 둔 이웃이 제자리로 돌아간다
 NO_SLIP = [("const NARR_TRAP_MS = 12000,", "const NARR_TRAP_MS = Infinity,")]
 
