@@ -6032,6 +6032,11 @@
     const e = out.pts[0], m = Math.hypot(e[0] - q[0], e[1] - q[1]) || 1, u = Math.min(1, skip / m);
     return { p: [q[0] + (e[0] - q[0]) * u, q[1] + (e[1] - q[1]) * u], via: out.pts, road: true, leaving: true, at: now };
   }
+  /** 이웃을 돌아 걷는 길에서 지금(0.8초 앞까지) 이웃 몸이나 이름표에 닿나: 그동안만 제 이름표를 숨긴다 */
+  function isoNarrTight(p, b, B) {
+    const m = narrProbe(p), k = narrK(), n = Math.hypot(b[0] - p[0], b[1] - p[1]) || 1, near = { near: B.near, fixed: [] };
+    return [0, 14, 28, 42].some((q) => narrBodyHit(m, near, (b[0] - p[0]) * Math.min(1, q / n) * k, (b[1] - p[1]) * Math.min(1, q / n) * k));
+  }
   /** 폰에서 이야기꾼이 되도록 있을 네모: 보이는 화면(많이 키운 채면 시작 화면) */
   function isoNarrView() {
     if (zoom.state().z <= 1.3) return zoom.box();
@@ -6040,7 +6045,11 @@
   }
   const NARR_TRAP_MS = 12000;
   function isoNarrChoose(about, d, k, leg, a, said, now, B) {
-    const open = isoNarrCells(d, a, true, B);
+    let open = isoNarrCells(d, a, true, B);
+    if (NR.st && NR.st.d === d && NR.st.next && NR.st.until - now < NARR_LOOK_MS) {   // 곧 나갈 때다: 갔다가도 제때 문에 닿는 칸만(문 쪽 칸이 남는다)
+      const due = open.filter((p) => narrSpare(NR.st, p, now + Math.hypot(p[0] - a[0], p[1] - a[1]) / NARR_SPEED * 1000) >= 0);
+      if (due.length) open = Object.assign(due, { tight: open.tight, seen: open.seen });
+    }
     if (S.phone && !open.seen) {   // 폰: 화면을 옮겨 이야기꾼이 밖에 남았거나 문 쪽에 있다. 다시 세우지 않고 이웃을 돌아 걸어서 화면 안으로 온다
       const c = isoNarrCells(d, a, false, B), to = c.seen && c[Math.floor(rng(`${about}~${d}~in~${k}~${leg}`)() * c.length)];
       if (to && Math.hypot(to[0] - a[0], to[1] - a[1]) > 40) { const w = isoNarrRoad(DISTRICTS.find((x) => x.id === d), a, to).pts; return { i: -1, p: w[0], via: w.slice(1), stuck: true, road: true }; }
@@ -6192,6 +6201,7 @@
           if (was && F.sig !== was && Math.hypot(st.p[0] - goal[0], st.p[1] - goal[1]) > 30) { if (st.leaving) narrLeave(st, now); else { st.via = isoNarrRoad(D, st.p, goal).pts; narrLeg(st, now); } }
         }
         const B = narrBoxes();
+        if (ISO && st.road && st.walking) st.slip = isoNarrTight(st.p, st.b, B);
         if (!st.stuck && (!narrStands(st.b, B) || (st.walking && !narrPathClear(st.p, st.b, B)))) narrLeg(st, now);
         else if (st.side && !narrFits(st.b, st.side, B, 1)) { st.side = null; st.said = true; st.arrived = now; }
       }
@@ -6259,7 +6269,8 @@
   function narrLeg(st, now) {
     st.leg += 1;
     const c = st.via && st.via.length ? { i: -1, p: st.via[0], stuck: true, slip: !st.road, road: st.road, via: st.via.slice(1) } : narrChoose(st.about, st.d, st.k, st.leg, st.p, st.said, now);
-    Object.assign(st, { a: st.p.slice(), b: c.p.slice(), to: c.i, stuck: !!c.stuck, slip: !!c.slip || (!!c.road && !narrPathClear(st.p, c.p, narrBoxes())), road: !!c.road, via: c.via || null, start: now, arrived: null, side: null, walking: c.i !== null });
+    if (ISO && !st.road && !c.road && c.i !== null && narrSpare(st, c.p, now + Math.hypot(c.p[0] - st.p[0], c.p[1] - st.p[1]) / NARR_SPEED * 1000) < 0) Object.assign(c, { i: null, p: st.p.slice(), via: null });   // 거기까지 갔다가는 제때 문에 못 닿는다: 여기서 기다렸다가 나선다
+    Object.assign(st, { a: st.p.slice(), b: c.p.slice(), to: c.i, stuck: !!c.stuck, slip: !!c.slip || (!!c.road && isoNarrTight(st.p, c.p, narrBoxes())), road: !!c.road, via: c.via || null, start: now, arrived: null, side: null, walking: c.i !== null });
     if (Math.abs(st.b[0] - st.a[0]) > 4) st.flip = st.b[0] < st.a[0];
   }
   function narrText(text) {
