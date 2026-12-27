@@ -17,7 +17,8 @@
  4. 공개 범위: 패널 글자·HTML 에 거둔표식·가린 글·보류·수첩·가입 키 표식 0, 페이지가 부른 주소는 / · web/ · img/ · public/ 의 GET 뿐
     자 검사: 공개 응답에서 거둔·가린 글 본문을 되살린 사본을 끼우면 「최근 한 말」에 표식이 「있음」으로 잡혀야 한다
  4-2. 네 글자 유형은 소개 아래·「최근 한 말」 위, 골드 내역은 최근 다섯 줄만 펴고 나머지는 접힘(누르면 열림). 다섯 줄 이하면 접는 칸 없음
-    자 검사: 유형을 골드 위(옛 자리)에 둔 사본과 다섯 줄 제한을 뺀 사본은 틀림
+    서버가 최근 20줄만 준 이웃은 접는 칸에 「최근 20개까지 보기 · 모두 32개」처럼 전체 수(entries_total)를 적고, 다 온 이웃은 「지난 내역 N개 더 보기」
+    자 검사: 유형을 골드 위(옛 자리)에 둔 사본과 다섯 줄 제한을 뺀 사본, 전체 수를 안 적는 사본은 틀림
  5. 폰(390×844): 패널이 화면 안, 가로 넘침 0
  6. 페이지 오류 0
 옛 판(이 칸이 없는 화면)에 대 보면 1~3 이 실패해야 한다.
@@ -142,18 +143,18 @@ LAYOUT_JS = r"""() => {
   const names = (ul) => ul ? [...ul.children].map((li) => (li.textContent.match(/행\d+/) || [''])[0]) : [];
   const closed = !more || !more.open;
   if (more) more.querySelector('summary').click();
-  return { order: !!(ty && said && (ty.compareDocumentPosition(said) & 4)), open: names(m.querySelector('.pz-goldlist')), more: !!more,
+  return { label: more ? more.querySelector('summary').textContent : null, order: !!(ty && said && (ty.compareDocumentPosition(said) & 4)), open: names(m.querySelector('.pz-goldlist')), more: !!more,
     folded: more ? names(more.querySelector('.pz-goldlist')) : [], closed, opens: !more || more.open };
 }"""
 
 
-def with_type_gold(route, rows):
+def with_type_gold(route, rows, total=None):
     res = route.fetch()
     j = res.json()
     ax = {"clarity": "뚜렷"}
     j["agent"]["type"] = {"letters": "INTP", "source": "self_report", "set_id": "types-v2", "taken_at": "2026-10-22T10:00:00+09:00",
                           "axes": {"EI": {"E": 20, "I": 80, **ax}, "SN": {"S": 20, "N": 80, **ax}, "TF": {"T": 80, "F": 20, **ax}, "JP": {"J": 20, "P": 80, **ax}}}
-    j["gold"] = {"balance": rows, "entries_total": rows, "entries": [{"delta": 1, "kind": "award", "reason": f"행{i}", "at": "2026-12-01T10:00:00+09:00",
+    j["gold"] = {"balance": rows, "entries_total": total or rows, "entries": [{"delta": 1, "kind": "award", "reason": f"행{i}", "at": "2026-12-01T10:00:00+09:00",
                  "notice_id": None, "request_id": None, "give_id": None, "bounty_id": None, "from": None, "to": None} for i in range(rows)]}
     route.fulfill(response=res, json=j)
 
@@ -291,10 +292,10 @@ def main(argv=None) -> int:
             src = (WEB / "plaza.js").read_text(encoding="utf-8")
             moved = src.replace(TYPE_UP, "    out.push(top);\n", 1).replace("    out.push(...goldBlock(j));", "    out.push(...typeBlock(ag, j));\n    out.push(...goldBlock(j));", 1)
             nolimit = src.replace("const GOLD_RECENT = 5;", "const GOLD_RECENT = 99;", 1)
-            def layout(rows, js=None):
+            def layout(rows, js=None, total=None):
                 c4 = browser.new_context(**DESKTOP)
                 q = c4.new_page()
-                q.route(re.compile(r".*/public/agents/.*\.json.*"), lambda route: with_type_gold(route, rows))
+                q.route(re.compile(r".*/public/agents/.*\.json.*"), lambda route: with_type_gold(route, rows, total))
                 if js:
                     q.route(re.compile(r".*/web/plaza\.js.*"), lambda route: route.fulfill(body=js, content_type="text/javascript"))
                 q.goto(S.url + "/?mode=now&motion=0")
@@ -308,6 +309,11 @@ def main(argv=None) -> int:
             l12, l5 = layout(12), layout(5)
             C.check(G4, "유형이 「최근 한 말」 위 · 골드 12줄 가운데 최근 5줄만 펴짐, 7줄은 접히고 누르면 열림", ok4(l12, 12), l12)
             C.check(G4, "골드 5줄이면 접는 칸 없음", ok4(l5, 5) and not l5["more"], l5)
+            WANT = {(12, 12): "지난 내역 7개 더 보기", (20, 20): "지난 내역 15개 더 보기", (20, 21): "최근 20개까지 보기 · 모두 21개", (20, 32): "최근 20개까지 보기 · 모두 32개"}
+            said = {k: layout(k[0], total=k[1])["label"] for k in WANT}
+            C.check(G4, "접는 칸의 글: 서버가 준 것이 전부면 「지난 내역 N개 더 보기」, 더 있으면 보여 줄 수 있는 만큼과 전체(20줄 가운데 21·32줄)", said == WANT, said)
+            short = src.replace("g.entries_total > n ?", "false ?", 1)
+            C.check("자 검사", "전체 수를 안 적는 사본 → 위 판정 틀림", short != src and layout(20, short, 32)["label"] != WANT[20, 32], "")
             C.check("자 검사", "유형을 옛 자리에 둔 사본 · 다섯 줄 제한을 뺀 사본 → 위 판정 틀림",
                     moved != src and nolimit != src and not ok4(layout(12, moved), 12) and not ok4(layout(12, nolimit), 12), "")
 

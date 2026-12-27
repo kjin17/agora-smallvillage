@@ -1,6 +1,6 @@
 """산책(화면 속 움직임)과 관람자 전용 이야기꾼 (2026-12-23, docs/design/motion-and-map.md 2.5 · docs/spec/snapshot-plaza.md 6절).
 
-  python3 -m server.tests.stroll_narrator.check [--work <폴더>] [--capture <폴더>] [--only stroll|day|crowd|narrator|notice|poses|packed|server|push] [--real <공개 자료 폴더>]
+  python3 -m server.tests.stroll_narrator.check [--work <폴더>] [--capture <폴더>] [--only stroll|day|crowd|narrator|notice|poses|packed|tour|low|server|push] [--real <공개 자료 폴더>]
 
 산책: stage3 시험 자료(docs/stage3/data) 정적 사본, 가짜 시계 아래 연출 켬.
   S1 같은 자료·같은 시각 두 번 = 같은 산책(이웃·까닭·자리), 비어 있지 않음
@@ -53,6 +53,8 @@
      자 검사: 이야기꾼만 걷는 테두리 길을 뺀 사본, 갇혀도 안 빠져나오는 사본
   N18~N23 한 명이 세 동네를 돈다(12-27, 입체만, --only tour): 24시간 표본에서 다섯 화면(동네 셋·폰·다시 보기)이 모두 시간표의 한 동네, 지도의 두루마리 = 실제,
      문으로 걸어 나가 문으로 걸어 들어옴(순간 이동 0, 머문 시간 = 시간표), 게시판 열셋과 문이 막힌 자료, 연출 끔은 중앙에만, 칸 도중에 열면 문이 아닌 자리, 폰에서 화면을 옮겨도 걸어서 옴. 자 검사 여덟
+  N24 PC 는 화면 아래로 안 내려간다(12-27, 입체만, --only low): 이웃 둘·눈, 이웃 일곱·맑음의 시장과 붐비는 중앙·샘·정원 × 1920·1440·1280 에서 머무는 내내 몸의 9할 넘게 화면 안.
+     화면 안쪽 길이 이웃으로 다 막히면 갇히는 대신 잠깐 내려가서라도 제때 나간다. 자 검사: 화면 아래 칸을 안 가리는 사본(앞 판), 무슨 일이 있어도 안 내려가는 사본
      이야기꾼이 보는 동네에 늘 있다고 본 판정은 그 동네에 있는 시각으로 옮겨 잰다(wait_home). 머무는 시간보다 오래 보는 판정(N13·N17)은 한 동네에 붙여 둔 사본(HOLD)으로 걷는 규칙만 잰다
 올리기 잡(ops/plaza_narration_push.py): 접속 실패·시간 초과는 다음 회차에 다시·종료 코드 1, 내용 거절은 한 번만·종료 코드 1, 기록과 출력에 주소·키 경로 0
 그 밖: 악사(musician)는 가입 목록에서 빠짐(예약), 그 캐릭터로 가입은 400, 시험 자료 리플레이에 악사 이웃 0
@@ -2374,7 +2376,7 @@ DOOR = {("center", "west"): (43.2, 534.0), ("center", "east"): (1332.8, 534.0), 
 TOUR_SEE = """() => { const n = Plaza.stats().narrator, e = document.getElementById('pzNarr'), V = Plaza.zoom.box(), up = !!e && !e.hidden, tag = up && e.querySelector('.pz-ntag').getBoundingClientRect();
   return {t: Date.now() / 1000, view: Plaza.stats().district, up, op: up ? +(e.style.opacity || 1) : 0, pos: up ? [parseFloat(e.style.left), parseFloat(e.style.top)] : null, in: up ? parseFloat(e.style.left) > V.left && parseFloat(e.style.left) < V.right && parseFloat(e.style.top) - 60 > V.top && parseFloat(e.style.top) - 20 < V.bottom : null,
     talk: !!document.querySelector('#pzNarr:not([hidden]) .pz-nbubble.on'), mark: [...document.querySelectorAll('#pzMap [data-to]')].filter((b) => b.querySelector('.pz-mnarr')).map((b) => b.dataset.to),
-    say: [...document.querySelectorAll('#pzMap [data-to]')].filter((b) => /이야기꾼 있음/.test(b.getAttribute('aria-label'))).map((b) => b.dataset.to), strip: !document.getElementById('pzNarrStrip').hidden, line: document.querySelector('#pzNarrStrip .pz-nst').textContent,
+    say: [...document.querySelectorAll('#pzMap [data-to]')].filter((b) => /이야기꾼 있음/.test(b.getAttribute('aria-label'))).map((b) => b.dataset.to), strip: !document.getElementById('pzNarrStrip').hidden, line: document.querySelector('#pzNarrStrip .pz-nst').textContent, low: V.bottom,
     faces: up ? Plaza.stats().iso.people.filter((q) => !q.walking && Math.abs(q.at[0] - parseFloat(e.style.left)) < 46 && q.at[1] < parseFloat(e.style.top) - 1 && q.at[1] - 32 > parseFloat(e.style.top) - 84 && Math.floor(q.at[0] / 1376) === Math.floor(parseFloat(e.style.left) / 1376)).length : 0}; }"""
 
 
@@ -2433,6 +2435,35 @@ def ride_judge(w: list, plan=TOUR) -> dict:
 
 def ride_bad(j: dict) -> list:
     return [k for k, v in {"순간 이동": j["jump"], "문이 아닌 데서": j["odd"], "머문 시간": j["off"] > 3 or not j["stay"], "한자리": j["loiter"] > 60, "시간표와 다름": j["wrong"]}.items() if v]
+
+
+def west_folk(n: int):
+    """시장에 이웃 n 명, 나머지는 게시판(말풍선 없음, 방금 행동해 산책하지 않는다)"""
+    def fn(snap):
+        packed_snapshot(snap)
+        for i, r in enumerate(snap["plaza"]["residents"]):
+            r["zone"] = "market" if i < n else "board"
+            r["last_action"] = {**r["last_action"], "at": snap["generated"]}
+    return fn
+
+
+BARD_TALL = {"west": 93, "center": 84, "east": 93}      # 이야기꾼 키(세계 px), iso_stage 의 TALL 과 같다
+
+
+def sunk(w: list) -> dict:
+    """이야기꾼 몸이 화면 아래 끝에 잘린 것: 가장 적게 보인 몫, 반도 안 보인 가장 긴 시간(초), 몇 번 내려갔나"""
+    least, longest, times, since = 1.0, 0.0, 0, None
+    for x in w:
+        h = BARD_TALL[x["view"]]
+        v = min(1.0, max(0.0, (x["low"] - x["pos"][1] + h) / h)) if x["up"] else 1.0
+        least = min(least, v)
+        if v < .5:
+            times += since is None
+            since = x["t"] if since is None else since
+            longest = max(longest, x["t"] - since)
+        else:
+            since = None
+    return {"least": round(least, 2), "secs": round(longest, 1), "times": times}
 
 
 def tour_checks(C, browser, work: Path) -> None:
@@ -2598,6 +2629,51 @@ def tour_checks(C, browser, work: Path) -> None:
     C.check(GM, "폰에서 보이는 자리에 다시 세우는 사본(앞 판) → N23 「순간 이동」 틀림", bool(x["jump"]), x)
 
 
+def low_checks(C, browser, work: Path) -> None:
+    """N24 (입체만)"""
+    G, GM, PCS, errs = "이야기꾼 (화면 아래 끝)", "이야기꾼 (화면 아래 끝 자 검사)", {1920: 1080, 1440: 900, 1280: 800}, []
+    narr = {"2026-09-26": narr_file("2026-09-26", LINES_NOW, "evening")}
+    SCENES = {"시장 둘·눈": ("west", west_folk(2), "snow-day"), "시장 일곱·맑음": ("west", west_folk(7), "clear-day"), "중앙 열셋·눈": ("center", packed_snapshot, "snow-day"), "샘·정원·맑음": ("east", None, "clear-day")}
+    AT = {"west": ("16:52:50", "17:02:50"), "center": ("16:59:50",), "east": ("16:57:50",)}      # 들어오기 전부터(여는 데 6초) 나간 뒤까지
+
+    def ride(name, d, snap, wx, vw, at, sub=(), hook=None):
+        url, srv = serve(make_site(work, name, narr=narr, js_sub=[*SLOW_DRAW, *sub], snap_fn=snap))
+        try:
+            hh, mm, ss = map(int, at.split(":"))
+            P = tour_open(browser, url, d, NOW_WALL.replace(hour=hh, minute=mm, second=ss), vw=vw, vh=PCS[vw], q=f"/?mode=now&motion=1&weather={wx}")
+            w, end = [], 190 if d == "center" else 130
+            if hook:      # 들어온 지 20초쯤에 안쪽에 세우고 막는다. 화면이 1분쯤 뒤에 이웃을 제자리로 돌려보내니 표본마다 다시 세운다
+                P.pg.clock.run_for(24000)
+                P.ev("p => window.__nook(p)", [-648, 708])
+            while hook and len(w) < 104 * 4:
+                P.ev(hook)
+                w += tour_ride(P, .25)
+            w += tour_ride(P, end) if not hook else []
+            errs.extend(P.errs)
+            P.close()
+            return {**ride_judge(w), **sunk(w)}
+        finally:
+            srv.shutdown()
+
+    def low(name, keys, sub=()):
+        return {(k, vw, at): ride(name, *SCENES[k], vw, at, sub) for k in keys for vw in PCS for at in AT[SCENES[k][0]]}
+    off = lambda j: j["least"] < .9 or j["jump"] or j["odd"] or j["off"] > 3 or not j["stay"] or j["wrong"]
+    show = lambda x: {f"{k[0]} {k[1]} {k[2]}": (j["least"], j["secs"], j["times"]) for k, j in x.items()}
+    x = low("low", SCENES)
+    C.check(G, "N24 PC 폭 셋: 시장(이웃 둘·눈, 이웃 일곱·맑음)·붐비는 중앙·샘·정원에 머무는 내내 몸의 9할 넘게 화면 안, 순간 이동 0, 문에서만, 시간표대로", len(x) == 18 and not any(map(off, x.values())), {k: j for k, j in x.items() if off(j)} or f"{len(x)}번, 가장 적게 {min(j['least'] for j in x.values())}")
+    # 이야기꾼이 안에 있는데 이웃 열넷이 문 앞을 바닥 위 끝에서 화면 끝까지 막아 섰다: 남의 얼굴을 안 덮는 길은 화면 아래뿐이다
+    BLOCK = "() => Plaza.stats().iso.people.forEach((q, i) => Plaza.place(q.id, -300, 484 + i * 21))"
+    shut = lambda name, sub=(): {vw: ride(name, "west", west_folk(2), "clear-day", vw, "16:52:50", [*NOOK_HOOK, *sub], BLOCK) for vw in PCS}
+    bad = lambda j: j["jump"] or j["odd"] or j["wrong"] or j["loiter"] > 60 or j["face"] > .5 or j["secs"] > 6
+    x = shut("shut")
+    C.check(G, "N24 화면 안쪽 길이 이웃으로 다 막혀도 안 갇히고 남의 얼굴도 안 덮고 제때 나간다: 그때만 잠깐 내려간다", not any(map(bad, x.values())) and all(j["least"] < .9 for j in x.values()), x)
+    C.check(G, "N24 페이지 오류 0", not errs, errs[:2])
+    x = low("low_m1", ("시장 둘·눈", "시장 일곱·맑음"), [("(y > low ? NARR_LOW : 0)", "0")])
+    C.check(GM, "화면 아래 칸을 안 가리는 사본(앞 판) → 폭마다 N24 틀림", all(any(j["least"] < .5 for k, j in x.items() if k[1] == vw) for vw in PCS), show(x))
+    x = shut("shut_m", [("(y > low ? NARR_LOW : 0)", "(y > low ? 1e6 : 0)")])
+    C.check(GM, "무슨 일이 있어도 안 내려가는 사본 → 막힌 자료에서 폭마다 틀림", all(map(bad, x.values())), x)
+
+
 THIN_STRIP = [(".pz-narrstrip { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0;",
                ".pz-narrstrip { display: flex; align-items: center; gap: 10px; flex: none; align-self: flex-start; box-sizing: border-box; width: 60px; min-width: 0;")]
 
@@ -2714,6 +2790,8 @@ def iso_checks(C, br, work: Path, cap: Path | None, a) -> None:
         packed_checks(T, br, work)
     if a.only in (None, "narrator", "tour"):
         tour_checks(T, br, work)
+    if a.only in (None, "narrator", "low"):
+        low_checks(T, br, work)
 
 
 def main(argv=None) -> int:
@@ -2721,7 +2799,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--work")
     ap.add_argument("--capture")
-    ap.add_argument("--only", choices=("stroll", "day", "crowd", "narrator", "strip", "notice", "poses", "packed", "tour", "server", "push"))
+    ap.add_argument("--only", choices=("stroll", "day", "crowd", "narrator", "strip", "notice", "poses", "packed", "tour", "low", "server", "push"))
     ap.add_argument("--stage", choices=("iso", "flat", "both"), default="both", help="입체 무대, 앞 판 무대(?view=flat), 둘 다(기본)")
     ap.add_argument("--real", help="실제 공개 자료 폴더(snapshot.json·replay/)로 하루 훑기를 한 번 더")
     a = ap.parse_args(argv)
@@ -2752,7 +2830,7 @@ def main(argv=None) -> int:
         server_checks(C)
     if a.only in (None, "push"):
         push_checks(C, work)
-    if a.only in (None, "stroll", "day", "crowd", "narrator", "strip", "notice", "poses", "packed", "tour"):
+    if a.only in (None, "stroll", "day", "crowd", "narrator", "strip", "notice", "poses", "packed", "tour", "low"):
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
             br = p.chromium.launch(args=DET_FLAGS)

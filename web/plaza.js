@@ -4496,7 +4496,8 @@
     out.push(ul);
     if (old.children.length) {   // 최근 다섯 줄만 펴 두고 나머지는 접는다
       const more = node("details", "pz-goldmore");
-      more.append(node("summary", "pz-small", `지난 내역 ${old.children.length}개 더 보기`), old);
+      const n = g.entries.length;   // 서버는 최근 20줄만 준다: 전체(entries_total)가 더 많으면 그대로 적는다
+      more.append(node("summary", "pz-small", g.entries_total > n ? `최근 ${n}개까지 보기 · 모두 ${g.entries_total}개` : `지난 내역 ${old.children.length}개 더 보기`), old);
       out.push(more);
     }
     return out;
@@ -6475,8 +6476,9 @@
     return way;
   }
   // 문까지 가는 길: 바닥을 칸(16×10)으로 나눠 목적지에서 거꾸로 가장 싼 길을 셈한다. 남의 얼굴을 덮는 칸은 아주 비싸고(다른 길이 없을 때만), 몸·이름표에 닿는 칸은 다섯 배쯤 비싸다(돌아갈 데가 없으면 이웃 뒤나 발치로 지난다).
-  // 곧은 길(isoNarrCells)만으로는 붐비는 중앙에서 문에 못 닿는다
-  const NARR_GX = 16, NARR_GY = 10, NARR_NX = Math.ceil(W / NARR_GX), NARR_NY = 90, NARR_MASK = [];
+  // 곧은 길(isoNarrCells)만으로는 붐비는 중앙에서 문에 못 닿는다.
+  // PC 는 발이 화면 아래 끝(H)을 넘는 칸도 비싸다(NARR_LOW): 시장 바닥은 화면 밑으로 100px 더 이어진다. 남의 얼굴을 덮을 바에야 잠깐 내려간다. 폰은 무대가 화면보다 넓어 안 따진다
+  const NARR_GX = 16, NARR_GY = 10, NARR_NX = Math.ceil(W / NARR_GX), NARR_NY = 90, NARR_MASK = [], NARR_LOW = 15;
   const narrCell = (D, [x, y]) => [Math.floor((x - D.x0) / NARR_GX), Math.floor(y / NARR_GY)], narrSpot = (D, i) => [D.x0 + (i % NARR_NX + 0.5) * NARR_GX, (Math.floor(i / NARR_NX) + 0.5) * NARR_GY];
   /** 칸마다 0 = 못 지남(바닥 밖·물건), 1 = 이웃이 서는 바닥, 1.8 = 그 밖(물건 뒤나 가장자리: 되도록 안 간다) */
   function isoNarrMask(D) {
@@ -6497,7 +6499,7 @@
   }
   /** goal 까지의 길 셈판. 이웃의 정해진 자리가 그대로면 앞에 셈한 것을 쓴다 */
   function isoNarrField(D, goal) {
-    const folk = [...S.agents.values()].filter((f) => f.shown && !f.crowd && f.target && distOf(f.target[0]) === D.i), sig = `${D.i}|${goal}|${folk.map((f) => f.id + f.target.map(Math.round)).join()}|${RL && !RL.melt ? `${RL.f.id}${RL.phase}` : ""}`;
+    const folk = [...S.agents.values()].filter((f) => f.shown && !f.crowd && f.target && distOf(f.target[0]) === D.i), low = S.phone ? Infinity : H, sig = `${D.i}|${low}|${goal}|${folk.map((f) => f.id + f.target.map(Math.round)).join()}|${RL && !RL.melt ? `${RL.f.id}${RL.phase}` : ""}`;
     if (NR.field && NR.field.sig === sig) return NR.field;
     const mask = isoNarrMask(D), n = mask.length, w = new Float32Array(n), far = new Float64Array(n).fill(Infinity), next = new Int32Array(n).fill(-1), h = heightAt(0, goal[0]);
     const seats = folk.map((f) => { const pace = PACERS.has(f.zone) && !f.dim && !f.rest ? 7 : 0, c = isoFace(f, ...f.target); return { y: f.target[1] - pace, face: { left: c.left - pace * 3, right: c.right + pace * 3, top: c.top - pace, bottom: c.bottom + pace }, all: strollBoxes(f, f.target, false) }; });
@@ -6505,7 +6507,7 @@
     for (const b of narrRollBoxes(D.i)) seats.push({ y: b.top, face: b, all: [b] });
     for (let i = 0; i < n; i++) if (mask[i]) {
       const [x, y] = narrSpot(D, i), b = box(x, h * 0.6, y - h, y);
-      w[i] = mask[i] + (seats.some((q) => y > q.y && overlap(b, q.face, 4)) ? 40 : 0) + (seats.some((q) => q.all.some((r) => overlap(b, r, 4))) ? 5 : 0);
+      w[i] = mask[i] + (seats.some((q) => y > q.y && overlap(b, q.face, 4)) ? 40 : 0) + (seats.some((q) => q.all.some((r) => overlap(b, r, 4))) ? 5 : 0) + (y > low ? NARR_LOW : 0);
     }
     const near = (p) => { let best = -1, far2 = Infinity; for (let i = 0; i < n; i++) if (w[i]) { const [x, y] = narrSpot(D, i), q = Math.hypot(x - p[0], (y - p[1]) * 2) + (w[i] > 20 ? 60 : 0); if (q < far2) { far2 = q; best = i; } } return best; };
     const heap = [], push = (c, i) => { let k = heap.length; heap.push([c, i]); while (k) { const q = (k - 1) >> 1; if (heap[q][0] <= heap[k][0]) break; [heap[q], heap[k]] = [heap[k], heap[q]]; k = q; } };
