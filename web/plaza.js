@@ -6124,7 +6124,7 @@
       put({ left: cx - h * 0.35, right: cx + h * 0.35, top: foot - h, bottom: foot });
       for (const [x, y, t] of way) for (const r of mine) pass.push({ ...shiftBox(r, (x - f.target[0]) * k, (y - f.target[1]) * k), from: t - NARR_PASS_MS, to: t + NARR_PASS_MS });
     }
-    if (ISO) { const V = zoom.box(), wr = document.getElementById("pzWrap").getBoundingClientRect(), at = (b) => ({ left: wr.left + (b.left - V.left) * k, right: wr.left + (b.right - V.left) * k, top: wr.top + (b.top - V.top) * k, bottom: wr.top + (b.bottom - V.top) * k }); const keep = narrKeepBoxes(distOf(zoom.state().x0)).map(at); near.push(...keep); bare.push(...keep); }
+    if (ISO) { const V = zoom.box(), wr = document.getElementById("pzWrap").getBoundingClientRect(), at = (b) => ({ left: wr.left + (b.left - V.left) * k, right: wr.left + (b.right - V.left) * k, top: wr.top + (b.top - V.top) * k, bottom: wr.top + (b.bottom - V.top) * k }); const keep = narrKeepBoxes(distOf(zoom.state().x0)).concat(narrRollBoxes(distOf(zoom.state().x0))).map(at); near.push(...keep); bare.push(...keep); }
     const fixed = [...document.querySelectorAll(NARR_FIXED)].filter((e) => !(ISO && (e.classList.contains("off") || e.id === "pzCorner"))).map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
     return { near, fixed, pass, bare };
   }
@@ -6183,6 +6183,14 @@
   const NARR_KEEP = ISO_ITEMS.some((it) => it.t === "vendor") ? ISO_ITEMS.filter((it) => it.t === "vendor").map((it) => [it.x, it.y]) : ISO_ITEMS.filter((it) => it.t === "stall").map((it) => { const c = it.foot.reduce((a, b) => (b[0] < a[0] ? b : a)); return [c[0] - 14, c[1] + 22]; });
   /** 그 자리의 얼굴과 윗몸 상자. 다리 앞으로는 지나간다(노점 앞이 좁아 다 비키면 폰에서는 보이는 칸이 안 남는다) */
   const narrKeepBoxes = (i) => NARR_KEEP.filter((p) => distOf(p[0]) === i).map(([x, y]) => { const h = heightAt(y, x); return box(x, h * 0.7, y - h, y - h * 0.36); });
+  /** 눈덩이를 굴리는 이웃이 앞으로 지날 몸과 공의 상자(그 이웃의 정해진 자리는 제자리라 따로 센다): 이야기꾼이 그 길에 서거나 가로막지 않게 */
+  function narrRollBoxes(i) {
+    const R = RL, out = [];
+    if (!R || R.melt || distOf(R.f.pos[0]) !== i) return out;
+    const go = R.phase === "come" || R.phase === "grab" || R.phase === "go", end = go ? R.L : R.s;
+    for (let s = go ? R.s : Math.max(0, R.s - 30); ; s = Math.min(end, s + 24)) { const [x, y] = isoRollAt(R, s); out.push(box(x, R.hh * 0.6, y - R.hh, y)); if (go) out.push(isoBallBox(isoRollAt(R, s + R.reach), ROLL_R[2] * R.K)); if (s >= end) break; }
+    return out;
+  }
   const isoNarrFloor = (D, wide) => [...D.iso.narr, ...D.iso.free, ...(D.id === "center" && (!S.phone || wide) ? ISO_VERGE_CELLS : [])].map((p) => isoAt(D.i, p));
   /** 다음에 갈 자리(said = 이 칸 마디를 말풍선으로 이미 말함 → 말풍선 자리를 안 따진다): 몸이 설 수 있고 길이 트인 곳 가운데 말풍선이 들어가는 곳 먼저, 가까운 NARR_NEAR 개 중 씨앗으로 하나.
       길이 트인 곳이 없는데 지금 자리가 이웃과 겹치면 가장 가까운 빈 자리로 비켜난다. 그마저 없으면 stuck(제자리) */
@@ -6195,7 +6203,7 @@
       const pace = S.motion && PACERS.has(f.zone) && !f.dim && !f.rest;
       for (const b of strollBoxes(f, f.target, false, u)) others.push(pace ? { left: b.left - 22, right: b.right + 22, top: b.top - 7, bottom: b.bottom + 7 } : b);
     }
-    others.push(...narrKeepBoxes(D.i));
+    others.push(...narrKeepBoxes(D.i), ...narrRollBoxes(D.i));
     const mine = ([x, y]) => { const h = heightAt(y, x); return [box(x, h * 0.6, y - h, y), box(x, 84 * Math.min(u, px), y + 4, y + 4 + (S.phone ? 19 : 25) * Math.min(u, px))]; };
     const clear = (p) => { const m = mine(p); return !others.some((b) => m.some((q) => overlap(q, b, g))); };
     const seen = (p, tag) => { const m = mine(p); return m[0].left > V.left && m[0].right < V.right && m[0].top > V.top && (tag ? m[1] : m[0]).bottom < V.bottom; };
@@ -6269,11 +6277,12 @@
   }
   /** goal 까지의 길 셈판. 이웃의 정해진 자리가 그대로면 앞에 셈한 것을 쓴다 */
   function isoNarrField(D, goal) {
-    const folk = [...S.agents.values()].filter((f) => f.shown && !f.crowd && f.target && distOf(f.target[0]) === D.i), sig = `${D.i}|${goal}|${folk.map((f) => f.id + f.target.map(Math.round)).join()}`;
+    const folk = [...S.agents.values()].filter((f) => f.shown && !f.crowd && f.target && distOf(f.target[0]) === D.i), sig = `${D.i}|${goal}|${folk.map((f) => f.id + f.target.map(Math.round)).join()}|${RL && !RL.melt ? `${RL.f.id}${RL.phase}` : ""}`;
     if (NR.field && NR.field.sig === sig) return NR.field;
     const mask = isoNarrMask(D), n = mask.length, w = new Float32Array(n), far = new Float64Array(n).fill(Infinity), next = new Int32Array(n).fill(-1), h = heightAt(0, goal[0]);
     const seats = folk.map((f) => { const pace = PACERS.has(f.zone) && !f.dim && !f.rest ? 7 : 0, c = isoFace(f, ...f.target); return { y: f.target[1] - pace, face: { left: c.left - pace * 3, right: c.right + pace * 3, top: c.top - pace, bottom: c.bottom + pace }, all: strollBoxes(f, f.target, false) }; });
     for (const b of narrKeepBoxes(D.i)) seats.push({ y: b.bottom + h * 0.36, face: b, all: [b] });
+    for (const b of narrRollBoxes(D.i)) seats.push({ y: b.top, face: b, all: [b] });
     for (let i = 0; i < n; i++) if (mask[i]) {
       const [x, y] = narrSpot(D, i), b = box(x, h * 0.6, y - h, y);
       w[i] = mask[i] + (seats.some((q) => y > q.y && overlap(b, q.face, 4)) ? 40 : 0) + (seats.some((q) => q.all.some((r) => overlap(b, r, 4))) ? 5 : 0);
