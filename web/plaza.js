@@ -1338,20 +1338,24 @@
   function isoRollFloor(D, [x, y]) {
     let G = ROLL_GRID[D.i];
     if (!G) { G = ROLL_GRID[D.i] = new Set(); for (const p of [...D.iso.free, ...Object.values(D.iso.slots).flat()]) for (const i of [-8, 0, 8]) for (const j of [-6, 0, 6]) G.add(`${Math.floor((p[0] + i) / 8)},${Math.floor((p[1] + j) / 6)}`); }
-    return G.has(`${Math.floor((x - D.x0) / 8)},${Math.floor(y / 6)}`) && isoFloor([x, y]);
+    if (!isoFloor([x, y])) return false;
+    if (G.has(`${Math.floor((x - D.x0) / 8)},${Math.floor(y / 6)}`)) return true;
+    // 시장: 노점 앞은 상인 앞을 비우느라 설 수 있는 칸이 아니지만, 밀며 지나가는 것은 된다(물건 발자국 밖. 상인과 물건 그림은 isoRollWay 가 비킨다)
+    const [c, r] = narrCell(D, [x, y]);
+    return D.i === 0 && y > 640 && c >= 0 && c < NARR_NX && isoNarrMask(D)[r * NARR_NX + c] > 0;
   }
   /** 굴릴 길: 선 자리에서(near = 거기서만), 안 되면 가까운 트인 데서 */
   function isoRollWay(f, near) {
     const C = ISO.chars[f.isoChar], D = DISTRICTS[distOf(f.pos[0])], K = D.iso.k, h = isoHead(f), hh = Math.max(h, heightAt(0, f.pos[0])), V = zoom.box(), R1 = ROLL_R[2];
     if (!C.h) return null;
     const hand = C.h, them = isoRollThem(f), body = ([x, y]) => box(x, h * 0.6, y - h, y);
-    const things = ISO_ITEMS.filter((it) => it.d === D.i).map((it) => ({ left: it.left, right: it.left + it.w, top: it.top, bottom: it.top + it.h })), doors = D.iso.doors.filter(Boolean).map((o) => isoAt(D.i, o[0]));
+    const kinds = ISO_ITEMS.filter((it) => it.d === D.i).map((it) => it.t), things = ISO_ITEMS.filter((it) => it.d === D.i).map((it) => ({ left: it.left, right: it.left + it.w, top: it.top, bottom: it.top + it.h })), doors = D.iso.doors.filter(Boolean).map((o) => isoAt(D.i, o[0]));
     const gifts = [...SN.figs.values()].filter((o) => o.box && o.f !== f && !o.f.el.hidden && distOf(o.f.pos[0]) === D.i).map((o) => o.box);   // 남의 발치 간식을 밟거나 공으로 덮지 않게
     const bare = (b, cut, out) => (out || (b.left > V.left + 6 && b.right < V.right - 6 && b.top > V.top + 4 && b.bottom < V.bottom + (S.phone ? 26 : -6))) && !hitAny(b, LB.ui || [], 4) && !things.some((t, i) => !(cut && cut[i]) && overlap(b, t, -4));
     const dirs = [1, -1].flatMap((side) => [0.5, 0.4, 0.62, 0.3, 0.76].map((k) => { const n = Math.hypot(1, k), v = [1 / n, k / n]; return { side, v, u: [side * v[0], v[1]], m: Math.hypot(v[0], v[1] * 2) / K, reach: isoRollReach(hand, v, R1) * K }; }));
     if (f.R() < 0.5) dirs.reverse();
     const from = (a, here, wide) => {
-      const cut = here && things.map((t) => overlap(body(a), t, -4));
+      const cut = things.map((t, i) => (here || kinds[i] === "stall") && overlap(body(a), t, -4));   // 노점 앞에 서서 시작하는 것은 된다
       let best = null;
       for (const o of dirs) {
         const fits = (s) => { const out = wide && s > h * 0.9, p = [a[0] + o.u[0] * s, a[1] + o.u[1] * s], q = [p[0] + o.u[0] * o.reach, p[1] + o.u[1] * o.reach];
@@ -6725,7 +6729,9 @@
         // 이웃 자리가 바뀌어(새 스냅샷·산책 칸·리플레이) 가는 곳이나 남은 길이 막히면 그 자리에서 다시 고르고,
         // 말풍선만 겹치면 접고 잠깐 섰다 걷는다(마디는 띠로 이어 읽힘)
         st.beat = beat;
-        if (ISO && !st.leaving && narrSpare(st, st.p, now) <= 0) narrLeave(st, now);   // 여기서 문까지 걸어갈 시간만 남았다
+        const tb = beat * 500, on = st.walking ? Math.max(0, Math.min(1, (tb - st.start) / Math.max(1, Math.hypot(st.b[0] - st.a[0], st.b[1] - st.a[1]) / NARR_SPEED * 1000))) : null;
+        const pb = on === null || tb < st.start ? st.p : [st.a[0] + (st.b[0] - st.a[0]) * on, st.a[1] + (st.b[1] - st.a[1]) * on];
+        if (ISO && !st.leaving && narrSpare(st, pb, tb) <= 0) { st.p = pb.slice(); narrLeave(st, Math.max(tb, st.start)); narrAdvance(st, now); }   // 여기서 문까지 걸어갈 시간만 남았다. 0.5초 눈금의 자리와 시각으로 셈해, 그리는 순간이 다른 두 화면도 같은 걸음이 된다
         else if (ISO && st.road && st.via && st.via.length) {   // 가는 길에 이웃이 새로 섰으면 거기서 길을 다시 찾는다
           const D = DISTRICTS.find((x) => x.id === st.d), goal = st.leaving ? isoNarrDoor(st.d, st.next) : st.via[st.via.length - 1], was = NR.field && NR.field.sig, F = isoNarrField(D, goal);
           if (was && F.sig !== was && Math.hypot(st.p[0] - goal[0], st.p[1] - goal[1]) > 30) { if (st.leaving) narrLeave(st, now); else { st.via = isoNarrRoad(D, st.p, goal).pts; narrLeg(st, now); } }

@@ -1185,7 +1185,7 @@ def roll_read(q, M, items) -> dict:
     look = [f for f in q["f"] if f["roll"] and f["roll"]["phase"] == "look"]
     o["물러남"] = math.dist(P[-1], me(look[0])["at"]) if look else 0
     o["본 시간"] = (look[-1]["t"] - look[0]["t"]) / 1000 if look else 0
-    o["돌아온 자리"] = min(math.dist(f[1], q["home"]) for f in A[-60:])
+    o["돌아온 자리"] = min(math.dist(me(f)["at"], q["home"]) for f in q["f"] if f["t"] > (look or go)[-1]["t"])   # 눈덩이를 놓은 뒤 한 번은 제자리에. 그 뒤엔 다시 서성일 수 있다
     o["끝에 남은 것"] = bool(q["f"][-1]["balls"] or q["f"][-1]["track"])
     return o
 
@@ -1762,7 +1762,7 @@ def shop_checks(b, work, errs):
                 got = {v["id"]: (v["wx"] + 1376, v["wy"], v["name"]) for v in r["v"]}
                 C.check("V1", "상인 넷이 왼쪽부터 곰·여우·너구리·부엉이, 자리는 노점에서 셈한 값(1px 안), 이름표 글자", list(got) == list(SHOPS) and all(math.hypot(got[k][0] - w[0], got[k][1] - w[1]) < 1 and got[k][2] == SHOPS[k] for k, w in zip(SHOPS, want)), str(got))
     C.check("V1", "이웃 여섯 × 부탁 0~4개 × 화면 다섯: 상인의 얼굴·이름표·몸과 겹침 0, PC 는 부탁 팻말이 다 보임", not bad, f"{n}화면 · 보인 이름표 {sum(tags)}/{n * 4} · 걸림 {bad[:3]}")
-    M0 = iso_map(before_web("399ff56", "plaza.js"))
+    M0 = json.loads(next(ln for ln in before_web("399ff56", "plaza.js").splitlines() if ln.startswith("  const ISO_MAP = "))[len("  const ISO_MAP = "):-1])   # 앞 판은 칸을 적는 꼴이 달라 자리표만 읽는다
     old, new = (json.dumps(m["districts"]["west"]["slots"], ensure_ascii=False, separators=(",", ":")).replace("[[", "[ [").replace("]]", "] ]") for m in (M0, iso_map()))
     r = look(cut(work, "shop-seat", market(6, 4), [(f'"slots":{new}', f'"slots":{old}')]), PC, None)
     C.check("V1", "자 검사: 앞 자리표를 쓴 사본은 이웃 몸이 상인을 가린다", "몸과 이웃 몸" in r["hit"], str(r["hit"]))

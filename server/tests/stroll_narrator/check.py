@@ -1602,9 +1602,14 @@ def narrator_screen(C, browser, work: Path, cap: Path | None) -> None:
         # 고른 순서(칸·걸음·마디·자리)는 똑같고, 자리 차이는 두 판의 시계 차이 × 걷는 빠르기(50px/s) + 그리는 간격 몫 4px 안
         # (clock.install 은 진짜 시간도 조금 섞여 흘러 두 판의 시각이 수십~백여 ms 어긋난다)
         # 처음·끝 표본에 걸친 걸음 하나는 시계 차이 때문에 한 판에만 보일 수 있어 양끝에서만 봐준다. 가운데는 하나라도 다르면 틀림
-        picks = [list(dict.fromkeys((x["n"]["slot"], x["n"]["leg"], x["n"]["line"], x["n"]["spot"]) for x in r)) for r in runs]
-        sides = [list(dict.fromkeys((x["n"]["slot"], x["n"]["leg"], x["n"]["side"]) for x in r if x["n"]["talking"])) for r in runs]
-        odd = [x for two in (picks, sides) for a, b in (two, two[::-1]) for x in a[1:-1] if x not in b]
+        # 순서는 두 판이 함께 본 시각까지만 견준다: 시계가 어긋난 만큼(~0.4초) 한 판이 더 본 끝에서 짧은 걸음이 둘 걸치면 하나로는 모자란다
+        end = min(r[-1]["at"] for r in runs) - 200
+        both = [[x for x in r if x["at"] <= end] for r in runs]
+        picks = [list(dict.fromkeys((x["n"]["slot"], x["n"]["leg"], x["n"]["line"], x["n"]["spot"]) for x in r)) for r in both]
+        sides = [list(dict.fromkeys((x["n"]["slot"], x["n"]["leg"], x["n"]["side"]) for x in r if x["n"]["talking"])) for r in both]
+        # 0.5초보다 짧은 걸음(길모퉁이)은 한 판의 표본에만 걸릴 수 있다: 표본 하나에만 나온 걸음은 순서에서 빼고, 자리 차이(far)로 견준다
+        once = [{k for k in set(q) if q.count(k) == 1} for q in ([(x["n"]["slot"], x["n"]["leg"]) for x in r] for r in both)]
+        odd = [x for two in (picks, sides) for a, b, short in ((two[0], two[1], once[0]), (two[1], two[0], once[1])) for x in a[1:-1] if x not in b and x[:2] not in short]
         far = max(max(abs(p - q) for p, q in zip(a["n"]["pos"], b["n"]["pos"])) - 0.05 * abs(a["at"] - b["at"]) for a, b in zip(*runs))
         gap = max(abs(a["at"] - b["at"]) for a, b in zip(*runs))
         C.check(G, "N5 같은 자료·같은 시각에 연 두 번 = 고른 마디·자리·말풍선 쪽 순서가 같고, 시계 차이 몫을 뺀 자리 차이 4px 안(입체 160초, 앞 판 170초)", not odd and far <= 4,
@@ -2582,7 +2587,7 @@ def tour_checks(C, browser, work: Path) -> None:
     C.check(GM, "지도 표시를 보는 동네에 다는 사본 → N18 「지도」 틀림", "지도" in m, m.get("지도", [])[:3])
     j = on("tour_m4", ride("west", secs=330), [("if (h.from >= slot && !kept) {", "if (false) {")])
     C.check(GM, "문으로 안 들어오고 자리에 바로 서는 사본 → N19 「문이 아닌 데서」 틀림", any(q[0] == "나타남" for q in j["odd"]), j["odd"])
-    j = on("tour_m5", ride("center", secs=240), [("if (ISO && !st.leaving && narrSpare(st, st.p, now) <= 0) narrLeave(st, now);", "if (false) narrLeave(st, now);"), ("< NARR_REST_MS) { narrLeave(st, go); continue; }", "< NARR_REST_MS) { continue; }"), ("st.d !== view || !st.next", "st.d !== view || true || !st.next")])
+    j = on("tour_m5", ride("center", secs=240), [("if (ISO && !st.leaving && narrSpare(st, pb, tb) <= 0) {", "if (false) {"), ("< NARR_REST_MS) { narrLeave(st, go); continue; }", "< NARR_REST_MS) { continue; }"), ("st.d !== view || !st.next", "st.d !== view || true || !st.next")])
     C.check(GM, "문까지 안 걷고 시각이 되면 사라지는 사본 → N19 「문이 아닌 데서」 틀림", any(q[0] == "사라짐" for q in j["odd"]), j["odd"])
     j = on("tour_m6", ride("center", secs=240), [("const NARR_LOOK_MS = 60000,", "const NARR_LOOK_MS = 4000,")])
     C.check(GM, "늦게 나서는 사본 → N19 「머문 시간」이나 「시간표와 다름」 틀림", bool({"머문 시간", "시간표와 다름"} & set(ride_bad(j))), j)
