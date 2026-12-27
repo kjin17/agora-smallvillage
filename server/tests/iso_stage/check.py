@@ -66,6 +66,7 @@ import importlib.util
 import io
 import json
 import math
+import re
 import shutil
 import sys
 import tempfile
@@ -2169,6 +2170,11 @@ def snack_checks(b, work, errs, parts=None):
         for q in ("motion=0", "motion=1"):
             g = snack_page(b, gifts(work, "snack", 8, "fountain", one), errs, f"mode=now&{q}&district=center")
             got = pics(g)
+            busy = [q["pose"] for q in g.evaluate("() => { const s = Plaza.stats().iso; return s.people.filter((p) => s.snacks.some((q) => q.id === p.id && q.away)).map((p) => ({pose: p.pose})); }")]
+            for _ in range(20 if q == "motion=1" else 0):      # 연출 켬에서는 두 손을 쓰는 동작(3.6초) 동안 감추니 몇 초를 모아 본다
+                spend(g, .4)
+                got.update(pics(g))
+            C.check("W1", "감춘 간식이 있으면 그 이웃은 동작 중이다" + f"({q})", not [p for p in busy if re.fullmatch(r"stand|walk[fb]_\d|sit_\d|doze_\d", p or "stand")], str(busy))
             C.check("W1", f"1·2·3·5골드는 쿠키·붕어빵·케이크·케이크, 셋 받은 이웃은 가장 최근 것과 「+2」, 안 받은 셋은 없음({q})", got == want and all(s["wide"] == 96 for s in g.evaluate(SNACK_JS)["snacks"]), str(got))
             g.done()
         g = snack_page(b, gifts(work, "snack0", 8, "fountain", []), errs)
@@ -2445,7 +2451,13 @@ def snack_checks(b, work, errs, parts=None):
             g.wait_for_function("() => window.Plaza && document.querySelector('#pzFigures .pz-agent')")
             shown = time.time() - t0
             g.wait_for_timeout(extra)
-            n = g.evaluate("() => [document.querySelectorAll('.pz-snack').length, Plaza.stats().iso.snacks.filter((s) => s.shown).length]")
+            look = "() => [document.querySelectorAll('.pz-snack').length, Plaza.stats().iso.snacks.filter((s) => s.shown).length]"
+            n = g.evaluate(look)
+            for _ in range(20):      # 동작 중이라 감춘 간식은 끝나면 다시 든다
+                if n[0] == n[1]:
+                    break
+                g.wait_for_timeout(400)
+                n = g.evaluate(look)
             c.close()
             srv.shutdown()
             return shown, got, n
