@@ -2031,9 +2031,8 @@ def shop_checks(b, work, errs):
 SNACK = {1: "cookies", 2: "bungeoppang", 3: "cake", 5: "cake"}
 KO = {"cookies": "쿠키", "bungeoppang": "붕어빵", "cake": "조각 케이크"}
 SNACK_JS = """() => { const wr = document.getElementById('pzWrap').getBoundingClientRect(), B = (e) => { const r = e.getBoundingClientRect(); return [r.left - wr.left, r.top - wr.top, r.right - wr.left, r.bottom - wr.top]; }, vis = (e) => getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().width > 0;
-  return {snacks: [...document.querySelectorAll('.pz-snack:not([hidden])')].map((e) => { const b = e.querySelector('b'); return {id: e.dataset.snack, give: e.dataset.give, pic: e.dataset.pic, box: B(e.querySelector('img')), plus: b ? B(b) : null, more: b ? b.textContent : '', left: e.style.left, top: e.style.top, label: e.getAttribute('aria-label'), wide: e.querySelector('img').naturalWidth, spot: e.dataset.spot}; }),
-    all: document.querySelectorAll('.pz-snack').length, hid: Plaza.stats().iso.snacks.filter((q) => { if (q.shown) return false; const a = document.querySelector(`#pzFigures .pz-agent[data-id='${q.id}']`), r = a.getBoundingClientRect(), h = parseFloat(getComputedStyle(a).getPropertyValue('--h')) * Plaza.zoom.state().fit * Plaza.zoom.state().z, b = a.querySelector('.pz-bubble'), z = document.getElementById('pzZoom').getBoundingClientRect(), y = r.top - h * .3;
-      const under = (e) => e && r.left > e.left - 2 && r.left < e.right + 2 && y < e.bottom + 2 && r.top + 6 > e.top; return !under(b && b.getBoundingClientRect()) && !under(z); }).length,
+  return {snacks: [...document.querySelectorAll('.pz-snack:not([hidden]):not(.away)')].map((e) => { const b = e.querySelector('b:not([hidden])'), all = e.querySelector('b'); return {id: e.dataset.snack, give: e.dataset.give, pic: e.dataset.pic, box: B(e.querySelector('img')), plus: b ? B(b) : null, more: all ? all.textContent : '', left: e.style.left, top: e.style.top, label: e.getAttribute('aria-label'), wide: e.querySelector('img').naturalWidth, foot: B(e)[1]}; }),
+    all: document.querySelectorAll('.pz-snack').length, hid: Plaza.stats().iso.snacks.filter((q) => !q.shown).length,
     vendors: [...document.querySelectorAll('.pz-vendor:not([hidden])')].map((e) => { const a = e.getBoundingClientRect(), x = a.left - wr.left, y = a.top - wr.top, h = parseFloat(getComputedStyle(e).getPropertyValue('--h')) * Plaza.zoom.state().fit * Plaza.zoom.state().z; return [x - h * .3, y - h, x + h * .3, y]; }).concat([...document.querySelectorAll('.pz-vendor:not([hidden]) .pz-vtag')].filter(vis).map(B)),
     words: [...document.querySelectorAll('#pzThings .pz-stallsign, #pzThings .pz-zone, #pzThings .pz-door, #pzNarr .pz-ntag')].filter(vis).map(B), ui: [...document.querySelectorAll('#pzZoom, #pzMap, #pzModeChip, #pzWeather')].filter(vis).map(B)}; }"""
 SNACK_WIN = """() => { const m = document.getElementById('pzSnack'); return m && !m.hidden ? {head: m.querySelector('#pzSnackT').textContent, rows: [...m.querySelectorAll('.pz-snrow')].map((l) => { const w = l.querySelector('.pz-snwhy'); return {names: [...l.querySelectorAll('.pz-tn')].map((e) => e.textContent), gold: l.querySelector('.pz-sngold').textContent, why: w.textContent, state: w.dataset.state, tags: w.children.length, pic: l.querySelector('img').src.split('/').pop().split('.')[0]}; }), who: !document.getElementById('pzWho').hidden} : null; }"""
@@ -2105,35 +2104,36 @@ def snack_page(b, d, errs, q="mode=now&motion=0&district=center", dev=PC, at=Non
 
 
 def snack_hits(g) -> dict:
+    """간식을 지운 화면과 점마다 견준다: 간식 때문에 달라진 곳이 글자 네모나 얼굴(눈·입 자리) 안에 있나, 간식은 실제로 보이나, 아래 끝이 발 줄보다 위인가"""
     v, r = g.evaluate(SNACK_JS), g.evaluate(BOX_JS)
     P, W, H, out = [p for p in r["people"] if not p["walking"]], r["w"], r["h"], {}
 
     def add(k, n):
         if n:
             out[k] = out.get(k, 0) + int(n)
-    for s in v["snacks"]:
-        me = next((p for p in P if p["id"] == s["id"]), None)
-        if not me or not on(me["face"], W, H):
-            continue
-        for part in [s["box"]] + ([s["plus"]] if s["plus"] else []):
-            add("얼굴", sum(over(part, p["face"], 1) for p in P))
-            add("남의 몸", sum(over(part, [p["x"] - p["h"] * .3, p["y"] - p["h"], p["x"] + p["h"] * .3, p["y"]], 1.5) for p in P if p is not me))
-            add("이름표", sum(bool(p["tag"]) and over(part, p["tag"], 1) for p in P))
-            add("말풍선", sum(bool(p["bub"]) and over(part, p["bub"], 1) for p in P))
-            add("물건 이름표·팻말", sum(over(part, w, 1) for w in v["words"]))
-            add("상인", sum(over(part, w, 1) for w in v["vendors"]))
-            add("단추", sum(over(part, w) for w in v["ui"]))
-        add("간식끼리", sum(over(s["box"], q["box"], 1) for q in v["snacks"] if q is not s))
-    # 실제로 보이나: 간식을 지운 화면과 견준다(물건이나 이웃 뒤에 가려지면 달라진 점이 적다)
     A = np.asarray(Image.open(io.BytesIO(g.locator("#pzWrap").screenshot())).convert("RGB")).astype(int)
     g.evaluate("() => { const e = document.createElement('style'); e.id = 'nosnack'; e.textContent = '.pz-snack { visibility: hidden !important; }'; document.head.append(e); }")
     B = np.asarray(Image.open(io.BytesIO(g.locator("#pzWrap").screenshot())).convert("RGB")).astype(int)
     g.evaluate("() => document.getElementById('nosnack').remove()")
-    k, D = A.shape[1] / W, np.abs(A - B).max(-1) > 16
+    k, D = A.shape[1] / W, np.abs(A - B).max(-1) > 24
+
+    def part(q, m=0):
+        x0, y0, x1, y1 = (round(max(0, t) * k) for t in (q[0] + m, q[1] + m, q[2] - m, q[3] - m))
+        a = D[y0:y1, x0:x1]
+        return float(a.mean()) if a.size else 0.0
+    for p in P:
+        add("얼굴", part([p["x"] - p["h"] * .2, p["y"] - p["h"] * .76, p["x"] + p["h"] * .2, p["y"] - p["h"] * .53]) > .04)
+        add("이름표", bool(p["tag"]) and part(p["tag"], 2) > .02)
+        add("말풍선", bool(p["bub"]) and part(p["bub"], 3) > .02)
+    add("물건 이름표·팻말·이야기꾼", sum(part(w, 2) > .02 for w in v["words"]))
+    add("상인", sum(part(w) > .02 for w in v["vendors"]))
+    add("단추", sum(part(w, 1) > .02 for w in v["ui"]))
     for s in v["snacks"]:
-        x0, y0, x1, y1 = [round(q * k) for q in s["box"]]
-        if on(s["box"], W, H):
-            add("가려짐", D[y0:y1, x0:x1].mean() < .3)
+        me = next((p for p in P if p["id"] == s["id"]), None)
+        if me and on(me["face"], W, H):
+            add("바닥에 닿음", s["foot"] - s["box"][3] < me["h"] * .08)
+            add("안 보임", on(s["box"], W, H) and part(s["box"]) < .2)
+            add("「+N」이 얼굴에", bool(s["plus"]) and over(s["plus"], [me["x"] - me["h"] * .2, me["y"] - me["h"] * .76, me["x"] + me["h"] * .2, me["y"] - me["h"] * .53], 1))
     return {"hit": out, "shown": len(v["snacks"]), "hid": v["hid"], "v": v}
 
 

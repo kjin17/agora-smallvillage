@@ -1689,7 +1689,9 @@
     o.at = [fx * mid, low];
     if (at[2] || flat) finger.style.display = "none";
     else { finger.style.cssText = f.spr.style.cssText; finger.style.clipPath = `circle(${px(r)} at ${px(x - parseFloat(f.spr.style.left))} ${px(y + r * 0.65 - parseFloat(f.spr.style.top))})`; }
-    if (plus) { const [bw, bh] = o.bm; o.plus = [fx * mid + o.z * 0.42 + bw * 0.3, fx * mid > 0 ? low - o.z + bh * 0.2 : chin + 0.1 * K + bh / 2]; for (const [k, v] of [["--bx", fx * o.plus[0]], ["--by", o.plus[1]]]) o.hand.style.setProperty(k, px(v)); o.hand.style.setProperty("--fx", fx); }
+    if (plus) {   // 몸의 바깥쪽이면 모서리에, 안쪽이면 턱 아래에. 이웃이 아주 작은 「전체」 보기에서는 얼굴을 덮으니 뺀다
+      const [bw, bh] = o.bm; o.plus = [fx * mid + o.z * 0.42 + bw * 0.3, fx * mid > 0 && !up ? low - o.z + bh * 0.2 : chin + 0.1 * K + bh / 2]; plus.hidden = bh > 0.42 * K; for (const [k, v] of [["--bx", fx * o.plus[0]], ["--by", o.plus[1]]]) o.hand.style.setProperty(k, px(v)); o.hand.style.setProperty("--fx", fx);
+    }
   }
   // 모두 m. 손이 간식의 아래쪽 안 모서리를 잡는다: 손에서 간식 아래 끝까지 · 바깥으로 내미는 만큼 · 간식 위 끝의 한도(선 모습의 볼 아래, 앉으면 엉덩이에서) · 크기(작은 화면에서는 18 화면 px 까지 키우되 둘째 값까지만)
   const SN_LOW = 0.06, SN_OUT = 0.1, SN_TOP = [0.72, 0.5], SN_SIZE = [0.5, 0.58];
@@ -1697,21 +1699,30 @@
   function snackSize(q, u, tu) {
     const o = q.f.snack, K = isoK(q.x), plus = o.hand.children[2];
     o.z = +Math.min(SN_SIZE[1] * K, Math.max(SN_SIZE[0] * K, 18 * u)).toFixed(1);
-    if (plus) { if (!o.um || o.phone !== S.phone) { o.phone = S.phone; o.um = [plus.offsetWidth, plus.offsetHeight]; } const bm = o.um.map((v) => v * tu); if (String(bm) !== String(o.bm)) { o.bm = bm; o.key = null; } }
+    snackMove(q.f);
+    if (plus) { if (!o.um || !o.um[0] || o.phone !== S.phone) { o.phone = S.phone; plus.hidden = false; o.um = [plus.offsetWidth, plus.offsetHeight]; o.key = null; } const bm = o.um.map((v) => v * tu); if (String(bm) !== String(o.bm)) { o.bm = bm; o.key = null; } }
     o.el.classList.toggle("mo", !!S.motion); o.el.classList.toggle("dim", !!q.f.dim || !!q.f.rest);
-    snackMove(q.f); snackHold(q.f);
+    snackHold(q.f);
     o.box = null;
     if (q.go || o.away || o.el.hidden) return null;
     const [x, y] = o.at, b = { left: q.x + x - o.z / 2, right: q.x + x + o.z / 2, top: q.y + y - o.z, bottom: q.y + y };
-    if (plus) { b.right = Math.max(b.right, q.x + o.plus[0] + o.bm[0] / 2); b.top = Math.min(b.top, q.y + o.plus[1] - o.bm[1] / 2); }
+    if (plus && !plus.hidden) { b.right = Math.max(b.right, q.x + o.plus[0] + o.bm[0] / 2); b.top = Math.min(b.top, q.y + o.plus[1] - o.bm[1] / 2); }
     return o.box = b;
   }
-  /** 까닭: 글자(ok) · 떠나며 지움(gone) · 못 읽음(fail) · 아직 모름(null) */
+  /** 빈 까닭의 뜻. 까닭은 안 적어도 되는 칸이고, 서버가 지우는 때는 건넨 이웃이 글까지 지우고 떠날 때뿐이다(글을 남기고 떠나면 까닭도 남는다).
+      그대로 있거나 글을 남기고 떠났으면 안 적은 것(none), 지우고 떠난 기록이 있으면 지운 것(gone), 어느 쪽인지 모르면 모른다고 한다(unsure) */
+  function snackBlank(x) {
+    const a = who(x.from), bye = Object.values({ ...SN.past, ...S.days }).flatMap((d) => d.events || []).find((e) => e.type === "agent_left" && e.actor === x.from), mode = bye && bye.data && bye.data.mode;
+    return { state: (a && a.status === "active") || mode === "keep_posts" ? "none" : mode === "erase_posts" ? "gone" : "unsure" };
+  }
+  const SN_WHY = { none: "까닭은 적지 않았어요.", gone: "건넨 이웃이 떠나며 까닭을 지웠어요.", unsure: "까닭이 남아 있지 않아요. 안 적었거나 건넨 이웃이 떠나며 지웠어요.", fail: "까닭을 못 읽었어요." };
+  const snackSaid = (x, reason) => (reason == null ? snackBlank(x) : { state: "ok", text: String(reason) });
+  /** 까닭: 글자(ok) · 빈 까닭(snackBlank) · 못 읽음(fail) · 아직 모름(null) */
   function snackWhy(x) {
     const same = (r) => r.kind === "give" && r.at === x.at && r.delta === x.n && r.from && r.from.id === x.from && r.to && r.to.id === x.to;
     const rows = ((S.P.gold_moves || {}).rows || []).filter(same), twin = SN.all.filter((y) => y.at === x.at && y.from === x.from && y.to === x.to && y.n === x.n);
-    if (rows.length === 1 && twin.length === 1) return rows[0].reason == null ? { state: "gone" } : { state: "ok", text: String(rows[0].reason) };   // 같은 초·같은 이·같은 골드가 둘이면 어느 까닭인지 몰라 장부로 간다
-    return SN.why.get(x.id) || null;
+    if (rows.length === 1 && twin.length === 1) return snackSaid(x, rows[0].reason);   // 같은 초·같은 이·같은 골드가 둘이면 어느 까닭인지 몰라 장부로 간다
+    return SN.why.has(x.id) ? snackSaid(x, SN.why.get(x.id)) : null;
   }
   async function snackAsk(x) {
     for (const id of [x.to, x.from]) {
@@ -1720,14 +1731,14 @@
       const j = await b.p;
       if (!j) SN.books.delete(id);
       const r = ((j && j.gold && j.gold.entries) || []).find((e) => e.give_id === x.id);
-      if (r) { const y = r.reason == null ? { state: "gone" } : { state: "ok", text: String(r.reason) }; SN.why.set(x.id, y); return y; }
+      if (r) { SN.why.set(x.id, r.reason); return snackSaid(x, r.reason); }
     }
     return { state: "fail" };
   }
   /** 건네기 한 줄: 간식 · 누가 → 누구 · 몇 골드 · 언제 · 까닭. 까닭은 글자로만 넣는다 */
   function snackRow(x) {
     const li = node("li", "pz-snrow"), main = node("div"), head = node("p"), why = node("p", "pz-snwhy"), tm = node("time", "", when(x.at));
-    const say = (y) => { why.dataset.state = y ? y.state : "wait"; why.textContent = !y ? "까닭을 읽는 중이에요…" : y.state === "ok" ? y.text : y.state === "gone" ? "건넨 이웃이 떠나며 까닭을 지웠어요." : "까닭을 못 읽었어요."; };
+    const say = (y) => { why.dataset.state = y ? y.state : "wait"; why.textContent = !y ? "까닭을 읽는 중이에요…" : y.state === "ok" ? y.text : SN_WHY[y.state]; };
     tm.dateTime = x.at; li.dataset.give = x.id;
     head.append(who2({ id: x.from, nickname: x.name || nick(x.from) }), " → ", who2({ id: x.to, nickname: nick(x.to) }), node("b", "pz-sngold", `${x.n}골드`), node("span", "pz-small", snackOf(x.n).name), tm);
     main.append(head, why); li.append(snackPic(x.n), main);
