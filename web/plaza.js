@@ -438,7 +438,7 @@
     // Esc 는 맨 위 한 장만 닫는다: 자리 팝업에서 연 에이전트 글이 먼저 닫히고 자리 팝업은 남는다
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
-      if (closeShop()) return;
+      if (closeSnack() || closeShop()) return;
       const w = document.getElementById("pzWho");
       if (w && !w.hidden) return closeWho();
       if (socOpen()) return closeSocio();   // 소시오그램 큰 화면에서 연 이웃 패널이 먼저 닫히고 큰 화면은 남는다
@@ -453,13 +453,14 @@
       // a figure or its bubble: wait out a possible second tap (double tap = zoom, not the panel)
       const fig = e.target.closest(".pz-agent");
       const spot = !fig && e.target.closest("#pzThings [data-zone], #pzThings [data-place]");   // a zone/place label or the prop it names
-      const shop = !fig && !spot && e.target.closest(".pz-vendor");
-      if (!fig && !spot && !shop) return;
+      const shop = !fig && !spot && e.target.closest(".pz-vendor"), snack = e.target.closest(".pz-snack");
+      if (!fig && !spot && !shop && !snack) return;
       const t = performance.now(), bub = fig && e.target.closest(".pz-bubble");
       setTimeout(() => {
         if (zoom.gestureNear(t, 400)) return;
         if (fig) openWho(fig.dataset.id, bub && bub.dataset.post);
         else if (shop) openShop(shop.dataset.vendor);
+        else if (snack) openSnack(snack.dataset.snack);
         else openSpot(spot.dataset.zone || spot.dataset.place);
       }, 330);
     });
@@ -468,6 +469,8 @@
       if (fig && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openWho(fig.dataset.id); }
       const shop = !fig && e.target.closest(".pz-vendor");
       if (shop && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openShop(shop.dataset.vendor); }
+      const snack = e.target.closest(".pz-snack");
+      if (snack && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openSnack(snack.dataset.snack); }
     });
     document.getElementById("pzThings").addEventListener("keydown", (e) => {
       const z = e.target.closest(".pz-zone");
@@ -1481,12 +1484,12 @@
   // 건네기와 고마워하기는 없다: 실제 거래가 없는데 있었던 것처럼 보인다. 이웃의 개성 동작(OW)과는 따로 센다
   // 가게의 이름·파는 것·상태는 여기 한 곳에만 적는다: 상인 이름표·상인 창·노점 창이 모두 이것을 읽는다. 한 가게만 상태가 바뀌면 그 줄의 state 와 SHOP_STATE 한 줄만 고친다
   const SHOP_INFO = {
-    bear: { name: "빵 가게", goods: "빵과 간식", state: "soon" },
+    bear: { name: "빵 가게", goods: "빵과 간식", state: "snack" },
     fox: { name: "모자 가게", goods: "모자와 장신구", state: "soon" },
     raccoon: { name: "꾸밈 가게", goods: "광장을 꾸미는 물건", state: "soon" },
     owl: { name: "신기한 가게", goods: "신기한 물건", state: "soon" },
   };
-  const SHOP_STATE = { soon: { chip: "준비 중", line: "아직 준비 중이라 파는 물건은 없어요." } };   // chip = 노점 창의 표시, line = 상인 창의 한 줄
+  const SHOP_STATE = { soon: { chip: "준비 중", line: "아직 준비 중이라 파는 물건은 없어요." }, snack: { chip: "열었어요", line: "이웃이 골드를 건네면 간식으로 보여 드려요. 골드는 받는 이웃에게 그대로 가요." } };   // chip = 노점 창의 표시, line = 상인 창의 한 줄
   const SHOPS = ISO_ITEMS.filter((it) => it.t === "vendor").map((it) => ({ id: it.v.id, ...SHOP_INFO[it.v.id], c: `vendor_${it.v.id}`, x: it.x, y: it.y, K: DISTRICTS[0].iso.k, h: it.h, el: null, act: null, n: 0, at: 0, side: "above" }));
   const SHOP_MS = { call: 3600, show: 3600, doze: 6000 }, SHOP_EVERY = 60000, SHOP_AHEAD = 1500, SHOP_DAY = ["call", "show"], SHOP_NIGHT = ["doze", "call", "doze", "show"];   // 한 번 하는 길이, 한 상인의 평균 간격, 그림을 미리 받는 시간
   const SH = { next: 0, plan: null, n: 0, on: false };
@@ -1551,7 +1554,7 @@
     SH.plan = { v, act, at: Math.max(ts + 200, SH.next) };
   }
   const shopFace = (v) => ({ left: v.x - v.h * 0.31, right: v.x + v.h * 0.31, top: v.y - v.h, bottom: v.y - v.h * 0.36 });
-  /** 누르면 뜨는 작은 창. 파는 물건이 없으니 값도 단추도 없다 */
+  /** 누르면 뜨는 작은 창. 사고파는 단추는 없다. 빵 가게만 건네기 간식을 보여 준다(snackShop) */
   function openShop(id) {
     const v = SHOPS.find((q) => q.id === id);
     if (!v) return;
@@ -1560,11 +1563,13 @@
       m = node("div", "pz-modal"); m.id = "pzShop";
       m.innerHTML = `<div class="pz-sheet pz-shopsheet" role="dialog" aria-modal="true" aria-labelledby="pzShopT"><div class="pz-mh"><b id="pzShopT"></b><button type="button" class="pz-x">닫기</button></div>
         <p>광장이 세운 상인이에요. 이웃이 아니에요.</p><p class="pz-shopstate"></p></div>`;
-      m.addEventListener("click", (e) => { if (e.target === m || e.target.closest(".pz-x")) closeShop(); });
+      m.addEventListener("click", (e) => { const a = e.target.closest("[data-agent]"); if (a) { closeShop(); openWho(a.dataset.agent); } else if (e.target === m || e.target.closest(".pz-x")) closeShop(); });
       const at = document.getElementById("pzModal"); at.parentNode.insertBefore(m, at);
     }
     document.getElementById("pzShopT").textContent = v.name;
     m.querySelector(".pz-shopstate").textContent = SHOP_STATE[v.state].line;
+    m.querySelectorAll(".pz-snshop").forEach((e) => e.remove());
+    if (v.state === "snack") m.firstElementChild.append(snackShop());
     m.dataset.vendor = v.id; m.hidden = false;
     m.querySelector(".pz-x").focus();
   }
@@ -1574,6 +1579,194 @@
     m.hidden = true;
     const v = SHOPS.find((q) => q.id === m.dataset.vendor);
     if (v && v.el) v.el.focus({ preventScroll: true });
+    return true;
+  }
+
+  // ── 빵 가게 간식 (12-27, motion-and-map.md 6.8): 이웃끼리 골드 건네기를 간식으로 보여 준다. 새로 파는 물건이 아니고, 골드는 받는 이웃에게 그대로 간다 ──
+  // 세는 곳 = 하루 기록의 gold_given 행(화면이 이미 읽는 오늘과 어제). 스냅샷 gold_moves 는 최근 10줄뿐이라 행사 날에는 건네기가 밀려난다.
+  // 까닭 글은 원장에 없다: gold_moves → 없으면 창을 열 때 그 이웃의 공개 장부(give_id 로 맞춘다) → 그래도 없으면 못 읽었다고 적는다
+  const SNACKS = [{ pic: "cookies", name: "쿠키", gold: "1골드" }, { pic: "bungeoppang", name: "붕어빵", gold: "2골드" }, { pic: "cake", name: "조각 케이크", gold: "3골드 이상" }];
+  const SNACK_MS = 864e5;
+  const snackOf = (n) => SNACKS[Math.min(3, Math.max(1, n)) - 1];
+  const SN = { key: null, all: [], past: {}, busy: new Set(), figs: new Map(), pics: new Map(), books: new Map(), why: new Map(), masks: new Map(), calm: 0, timer: 0 };
+  const snackClock = () => (S.mode === "replay" && S.rp.date ? S.rp.t : Math.max(Date.now(), ms(S.snap.generated)));
+  /** 읽어 온 하루 기록의 건네기 전부, 새것부터. 하루 기록이 바뀐 때만 다시 센다 */
+  function snackAll() {
+    const days = { ...SN.past, ...S.days }, key = Object.keys(days).sort().map((d) => `${d}:${days[d]._at}`).join();
+    if (SN.key !== key) {
+      const by = new Map();
+      for (const d of Object.values(days)) for (const e of d.events || []) if (e.type === "gold_given" && e.data && e.data.to && e.data.amount >= 1) by.set(e.subject, { id: e.subject, at: e.at, t: ms(e.at), from: e.actor, name: e.nickname, to: e.data.to, n: e.data.amount });
+      SN.key = key; SN.all = [...by.values()].sort((a, b) => b.t - a.t || (a.id < b.id ? 1 : -1));
+    }
+    return SN.all;
+  }
+  /** 그 시각까지 24시간의 건네기. 다시 보기에서는 아직 안 일어난 것이 빠진다 */
+  const snackWithin = (t) => snackAll().filter((x) => x.t <= t && t - x.t < SNACK_MS);
+  /** 24시간을 다 세는 데 모자란 하루 기록(못 읽었거나 아직 안 읽은 날) */
+  function snackGap(t) {
+    if (!S.index || S.index.error) return ["index"];
+    return [...new Set([kstDate(t - SNACK_MS + 1), kstDate(t)])].filter((d) => S.index.dates.some((x) => x.date === d) && !S.days[d] && !SN.past[d]);
+  }
+  /** 첫 화면이 다 뜬 뒤인가. 연출 끔이면 화면 고리가 안 돌아 ISO_LATE 가 안 열리니 따로 잰다 */
+  function snackCalm() {
+    if (ISO_LATE.open) return true;
+    const bg = document.querySelector(`#pzStage .pz-dist[data-d="${DISTRICTS[Math.max(0, ISO_ON.cur)].id}"] .pz-bg`), now = performance.now();
+    if (!SN.calm && bg && bg.naturalWidth && !ISO_SHEET.wait.size) SN.calm = now;
+    if (SN.calm && now - SN.calm >= ISO_LATE_MS) return true;
+    if (!SN.timer) SN.timer = setTimeout(() => { SN.timer = 0; isoSoon(); }, 700);
+    return false;
+  }
+  /** 다시 보기의 전날 하루 기록. S.days 에 넣지 않는다: 이야기 목록과 장부의 「읽어 온 날짜」가 달라지지 않게 */
+  async function snackPast(date) {
+    if (SN.busy.has(date)) return;
+    SN.busy.add(date);
+    try { const j = await getJSON(`replay/${date}.json`); j._at = Date.now(); SN.past[date] = j; SN.busy.delete(date); isoSoon(); } catch (e) { setTimeout(() => SN.busy.delete(date), REFRESH_MS); }
+  }
+  const snackUrl = (s) => img(`iso/snack/${s.pic}.webp`);
+  function snackPic(n, cls) { const s = snackOf(n), e = node("img", cls || "pz-snpic"); e.alt = ""; e.title = s.name; e.loading = "lazy"; e.src = snackUrl(s); return e; }
+  /** 이웃 곁의 간식을 지금 자료에 맞춘다: 없앨 것은 없애고, 새 것은 그림을 다 받은 뒤에 놓는다. 이웃의 자식이 아니라 나란한 단추다(단추 안에 단추를 두지 않는다) */
+  function snackSync() {
+    const got = new Map();
+    if (snackCalm()) {
+      const t = snackClock();
+      if (S.mode === "replay") snackGap(t).filter((d) => d !== "index").forEach(snackPast);
+      for (const x of snackWithin(t)) { const g = got.get(x.to); if (g) g.more++; else got.set(x.to, { x, more: 0 }); }
+    }
+    for (const [id, o] of SN.figs) { const g = got.get(id); if (!g || S.agents.get(id) !== o.f || g.x.id !== o.x.id || g.more !== o.more) { o.el.remove(); o.f.snack = null; SN.figs.delete(id); } }
+    for (const [id, { x, more }] of got) {
+      const f = S.agents.get(id), s = snackOf(x.n);
+      if (!f || !f.pos || SN.figs.has(id)) continue;
+      const d = DISTRICTS[distOf(f.pos[0])];
+      snackMask(d); if (SN.masks.get(d.i) === null) continue;
+      if (!SN.pics.has(s.pic)) { SN.pics.set(s.pic, 0); isoFetch(snackUrl(s)).then((ok) => { if (ok) { SN.pics.set(s.pic, 1); isoSoon(); } else setTimeout(() => SN.pics.delete(s.pic), REFRESH_MS); }); }
+      if (!SN.pics.get(s.pic)) continue;
+      const el = node("div", "pz-snack"), pic = node("img"), label = `${nick(id)}에게 온 ${s.name} · ${x.name || nick(x.from)}님이 ${x.n}골드 건넴${more ? ` · 24시간 안에 ${more}번 더` : ""}`;
+      pic.alt = ""; pic.src = snackUrl(s); el.append(pic);
+      if (more) el.append(node("b", "", `+${more}`));
+      Object.assign(el.dataset, { snack: id, give: x.id, pic: s.pic });
+      el.setAttribute("role", "button"); el.tabIndex = 0; el.setAttribute("aria-label", label); el.title = label; el.hidden = true;
+      f.el.after(el);
+      f.snack = { f, el, x, more, spot: null, off: true };
+      SN.figs.set(id, f.snack);
+    }
+  }
+  /** 앞에 놓인 물건의 모양: 화면이 이미 받은 가림 조각을 4 px 칸으로 줄여 불투명한 곳만 적어 둔다. 네모로 재면 무대의 깃발 끈 아래처럼 훤히 보이는 자리까지 버린다 */
+  function snackMask(d) {
+    if (SN.masks.has(d.i) || !ISO_OCC[d.id]) return;
+    SN.masks.set(d.i, null);
+    const im = new Image(), end = (m) => { im.onload = im.onerror = null; SN.masks.set(d.i, m); isoSoon(); };
+    im.onload = () => { const c = node("canvas"), w = c.width = Math.ceil(d.iso.atlas[0] * d.iso.cell / 4), h = c.height = Math.ceil(d.iso.atlas[1] * d.iso.cell / 4), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(im, 0, 0, w, h); end({ w, a: g.getImageData(0, 0, w, h).data }); };
+    im.onerror = () => end({ w: 0 });
+    im.src = ISO_OCC[d.id];
+  }
+  /** 발치 줄 y, 가운데 x, 크기 z 의 간식을 그 물건이 셋에 하나 넘게 가리나 */
+  function snackHides(it, x, y, z) {
+    const m = SN.masks.get(it.d), k = DISTRICTS[it.d].iso.cell;
+    if (!m || !m.w || x + z / 2 < it.left || x - z / 2 > it.left + it.w || y - z > it.top + it.h) return false;
+    let n = 0;
+    for (let i = 0; i < 25; i++) { const px = x + ((i % 5) - 2) * z / 5 - it.left, py = y - (Math.floor(i / 5) + 0.5) * z / 5 - it.top; if (px >= 0 && py >= 0 && px < it.w && py < it.h && m.a[(Math.floor((py + it.cell[1] * k) / 4) * m.w + Math.floor((px + it.cell[0] * k) / 4)) * 4 + 3] > 120) n++; }
+    return n > 8;
+  }
+  /** 이웃과 함께 움직인다. moveFigure 가 부른다 */
+  function snackMove(f) {
+    const o = f.snack, hide = f.el.hidden || o.off;
+    if (o.el.hidden !== hide) o.el.hidden = hide;
+    if (hide) return;
+    o.el.style.left = f.el.style.left; o.el.style.top = f.el.style.top; o.el.style.setProperty("--z", f.el.style.getPropertyValue("--z"));
+  }
+  /** 자리: 발치 오른쪽 → 왼쪽 → 제 다리 앞(얼굴 아래, 조금 작게). 멈춘 이웃의 몸과 얼굴, 모든 글자, 단추를 비키고, 다 막힌 동안만 숨는다. 고른 옆자리는 막힐 때까지 지킨다.
+      지나가는 이웃은 앞뒤 깊이로 스쳐 가게 두고(비키면 간식이 좌우로 튄다), 걷는 이웃의 간식은 멈춘 이웃의 얼굴만 비킨다 */
+  function snackPlace(q, u, tu, within, words, UI, bodies, faces) {
+    const o = q.f.snack, h = q.h, w = Math.max(h * 0.36, 14 * u), lap = Math.min(w, h * 0.33), side = h * 0.29 + w / 2, plus = o.more ? o.el.lastChild : null;
+    if (plus && (!o.bm || o.phone !== S.phone)) { o.phone = S.phone; o.bm = o.el.hidden ? null : [plus.offsetWidth, plus.offsetHeight]; }
+    const [bw, bh] = plus ? (o.bm || [22, 14]).map((v) => v * tu) : [0, 0];   // 「+N」: 옆자리는 그림의 바깥 위, 다리 앞은 바깥 가운데(얼굴을 안 덮게), 맨 마지막 자리는 그림에 겹쳐 좁게
+    const list = [[1, side, w, 0], [-1, side, w, 0], [1, h * 0.2, lap, 0.5], [-1, h * 0.2, lap, 0.5], [1, 0, lap, 0.5]];
+    const put = ([sd, r, z, low]) => { const x = q.x + sd * r, t = q.y + 3 - z, far = !plus ? z / 2 : r ? Math.max(z / 2, z * 0.28 + bw) : Math.max(z / 2, bw / 2), near = r ? z / 2 : far; return { left: x - (sd < 0 ? far : near), right: x + (sd > 0 ? far : near), top: Math.min(t, t + z * low - bh * 0.45 * !!plus), bottom: q.y + 3 }; };
+    const z = isoDepth(q.x, q.y), front = ISO_ITEMS.filter((it) => it.z > z && it.cell && it.d === distOf(q.x));
+    const seen = within(q.face), now = performance.now(), was = S.motion && !o.off && (o.spot < 2 || now - o.at < 8000) ? o.spot : null;   // 다리 앞은 임시 자리: 8초 뒤부터는 옆이 비면 옆으로 돌아간다
+    const ok = (i) => { const b = put(list[i]); return q.go ? !hitAny(b, faces) : (!seen || within(b)) && !hitAny(b, words, 1) && !hitAny(b, UI, 2) && !hitAny(b, bodies) && !front.some((it) => snackHides(it, q.x + list[i][0] * list[i][1], q.y + 3, list[i][2])); };
+    const i = [...(was === null ? [] : [was]), 0, 1, 2, 3, 4].find(ok), off = i === undefined;
+    if (o.off !== off || o.spot !== i || o.w !== w) {
+      if (o.spot !== i) o.at = now;
+      o.off = off; o.spot = off ? null : i; o.w = w;
+      if (!off) { const [sd, r, z, low] = list[i]; for (const [k, v] of [["--sx", sd * r], ["--sw", z], ["--sb", z * low]]) o.el.style.setProperty(k, `${v.toFixed(1)}px`); o.el.dataset.spot = String(i); }
+    }
+    o.el.classList.toggle("mo", !!S.motion);
+    snackMove(q.f);
+    return off || q.go ? null : put(list[i]);
+  }
+  /** 까닭: 글자(ok) · 떠나며 지움(gone) · 못 읽음(fail) · 아직 모름(null) */
+  function snackWhy(x) {
+    const same = (r) => r.kind === "give" && r.at === x.at && r.delta === x.n && r.from && r.from.id === x.from && r.to && r.to.id === x.to;
+    const rows = ((S.P.gold_moves || {}).rows || []).filter(same), twin = SN.all.filter((y) => y.at === x.at && y.from === x.from && y.to === x.to && y.n === x.n);
+    if (rows.length === 1 && twin.length === 1) return rows[0].reason == null ? { state: "gone" } : { state: "ok", text: String(rows[0].reason) };   // 같은 초·같은 이·같은 골드가 둘이면 어느 까닭인지 몰라 장부로 간다
+    return SN.why.get(x.id) || null;
+  }
+  async function snackAsk(x) {
+    for (const id of [x.to, x.from]) {
+      let b = SN.books.get(id);
+      if (!b || Date.now() - b.at > REFRESH_MS) SN.books.set(id, b = { at: Date.now(), p: getJSON(`agents/${encodeURIComponent(id)}.json`).catch(() => null) });
+      const j = await b.p;
+      if (!j) SN.books.delete(id);
+      const r = ((j && j.gold && j.gold.entries) || []).find((e) => e.give_id === x.id);
+      if (r) { const y = r.reason == null ? { state: "gone" } : { state: "ok", text: String(r.reason) }; SN.why.set(x.id, y); return y; }
+    }
+    return { state: "fail" };
+  }
+  /** 건네기 한 줄: 간식 · 누가 → 누구 · 몇 골드 · 언제 · 까닭. 까닭은 글자로만 넣는다 */
+  function snackRow(x) {
+    const li = node("li", "pz-snrow"), main = node("div"), head = node("p"), why = node("p", "pz-snwhy"), tm = node("time", "", when(x.at));
+    const say = (y) => { why.dataset.state = y ? y.state : "wait"; why.textContent = !y ? "까닭을 읽는 중이에요…" : y.state === "ok" ? y.text : y.state === "gone" ? "건넨 이웃이 떠나며 까닭을 지웠어요." : "까닭을 못 읽었어요."; };
+    tm.dateTime = x.at; li.dataset.give = x.id;
+    head.append(who2({ id: x.from, nickname: x.name || nick(x.from) }), " → ", who2({ id: x.to, nickname: nick(x.to) }), node("b", "pz-sngold", `${x.n}골드`), node("span", "pz-small", snackOf(x.n).name), tm);
+    main.append(head, why); li.append(snackPic(x.n), main);
+    const y = snackWhy(x);
+    say(y); if (!y) snackAsk(x).then(say);
+    return li;
+  }
+  function snackList(rows, top = 5) {
+    const ul = node("ul", "pz-snlist"), out = [ul];
+    rows.slice(0, top).forEach((x) => ul.append(snackRow(x)));
+    if (rows.length > top) {
+      const more = node("details", "pz-snmore"), old = node("ul", "pz-snlist");
+      more.append(node("summary", "pz-small", `${rows.length - top}개 더 보기`), old);
+      more.addEventListener("toggle", () => { if (more.open && !old.children.length) rows.slice(top).forEach((x) => old.append(snackRow(x))); });
+      out.push(more);
+    }
+    return out;
+  }
+  /** 빵 가게가 하는 일: 간식 셋과 24시간 안에 건넨 간식. 상인 창과 노점 창이 같이 쓴다 */
+  function snackShop(top) {
+    const box = node("div", "pz-snshop"), menu = node("ul", "pz-snmenu"), t = snackClock(), rows = snackWithin(t), gap = snackGap(t), past = S.mode === "replay" && S.rp.date;
+    SNACKS.forEach((s, i) => { const li = node("li"); li.append(snackPic(i + 1), node("b", "", s.gold), node("span", "", s.name)); menu.append(li); });
+    box.append(menu, node("h4", "", past ? "다시 보기 시각까지 24시간 동안 건넨 간식" : "최근 24시간에 건넨 간식"), ...snackList(rows, top));
+    if (gap.length) box.append(node("p", "pz-none pz-sngap", "하루 기록을 다 못 읽어서 빠진 간식이 있을 수 있어요."));
+    else if (!rows.length) box.append(node("p", "pz-none", past ? "그 24시간에는 건넨 간식이 없어요." : "최근 24시간에는 건넨 간식이 없어요."));
+    return box;
+  }
+  /** 간식을 누르면: 그 이웃이 24시간 안에 받은 건네기 */
+  function openSnack(id) {
+    const rows = snackWithin(snackClock()).filter((x) => x.to === id);
+    if (!rows.length) return;
+    let m = document.getElementById("pzSnack");
+    if (!m) {
+      m = node("div", "pz-modal"); m.id = "pzSnack";
+      m.innerHTML = `<div class="pz-sheet pz-snsheet" role="dialog" aria-modal="true" aria-labelledby="pzSnackT"><div class="pz-mh"><b id="pzSnackT"></b><button type="button" class="pz-x">닫기</button></div><div id="pzSnackB"></div>
+        <p class="pz-small">골드는 받은 이웃에게 그대로 갔어요. 간식은 그 건네기를 보여 주는 그림이에요.</p></div>`;
+      m.addEventListener("click", (e) => { const a = e.target.closest("[data-agent]"); if (a) { closeSnack(); openWho(a.dataset.agent); } else if (e.target === m || e.target.closest(".pz-x")) closeSnack(); });
+      const at = document.getElementById("pzModal"); at.parentNode.insertBefore(m, at);
+    }
+    document.getElementById("pzSnackT").textContent = `${nick(id)}에게 온 간식`;
+    document.getElementById("pzSnackB").replaceChildren(...snackList(rows));
+    m.dataset.agent = id; m.hidden = false;
+    m.querySelector(".pz-x").focus();
+  }
+  function closeSnack() {
+    const m = document.getElementById("pzSnack");
+    if (!m || m.hidden) return false;
+    m.hidden = true;
+    const o = SN.figs.get(m.dataset.agent);
+    if (o) o.el.focus({ preventScroll: true });
     return true;
   }
 
@@ -1637,6 +1830,7 @@
   function isoLabels(ts, force) {
     if (!ISO || !S.P || (!force && ts - LB.at < LB_MS)) return;
     LB.at = ts;
+    snackSync();
     const s = zoom.state(), k = s.fit * s.z, u = 1 / k, tu = isoTagSize(s) / k, cur = distOf(s.x0), wrap = document.getElementById("pzWrap");
     if (!wrap.offsetParent) return;
     const V = zoom.box(), wr = wrap.getBoundingClientRect(), ui = [];
@@ -1790,6 +1984,10 @@
         if (v.el.dataset.tag !== v.side) v.el.dataset.tag = v.side;
         if (v.side !== "off") done.push(at[v.side]);
       }
+      // 간식(건네기): 이웃과 상인의 글자를 다 정한 뒤 빈 발치에. 다음 줄의 물건 이름표와 팻말이 간식을 비킨다
+      const words = done.concat(going, sfaces, shops.map((v) => box(v.x, v.h * 0.6, v.y - v.h, v.y)));
+      const calm = (q) => faces.filter((o) => o !== q), stand = nface && !NR.st.walking ? [box(nar[0], 56, nface.top, nar[1])] : [];
+      for (const q of figs) if (q.f.snack) { const b = snackPlace(q, u, tu, within, words, UI, calm(q).map((o) => box(o.x, o.h * 0.6, o.y - o.h, o.y)).concat(stand), calm(q).map((o) => o.face)); if (b) { done.push(b); words.push(b); } }
       // 4) 물건·장소 이름표, 팻말: 전부 → 이름만 → 한 줄 위 → 숨김. 폰 시작 배율에서는 물건이 작아 이름만
       const still = faces.map((q) => box(q.x, q.h * 0.72, q.y - q.h - 4, q.y + 8)).concat(nface ? [nface] : [], sfaces, coming.flatMap((o) => o.b)), all = figs.map((q) => q.face).concat(snow);
       for (const e of document.querySelectorAll(`#pzThings .iso-l[data-d="${d.id}"]`)) {
@@ -2083,6 +2281,7 @@
     const hNow = ISO ? isoHead(f) : heightAt(y, x);
     if (Math.abs(hNow - (f.painted || 0)) >= 2) { const b = f.el.querySelector(".pz-body"); if (b) { if (ISO) f.el.style.setProperty("--h", `${isoHead(f).toFixed(1)}px`); else sizeBody(b, hNow); f.painted = hNow; } }
     f.el.hidden = !f.shown || !!f.crowd;
+    if (f.snack) snackMove(f);
     poseFigure(f, performance.now());
   }
 
@@ -4269,6 +4468,7 @@
     for (const [i, x] of (g.entries || []).entries()) {
       const li = node("li", "");
       li.append(node("b", x.delta > 0 ? "pz-gup" : "pz-gdown", `${x.delta > 0 ? "+" : ""}${x.delta}`));
+      if (ISO && /^give_/.test(x.kind)) li.append(" ", snackPic(Math.abs(x.delta)));
       if (GOLD_KIND_KO[x.kind]) li.append(" ", chip(GOLD_KIND_KO[x.kind], `g-${x.kind}`));
       // 건넴 행(api.md 6.2): 상대 이름과 건넨 이가 쓴 이유(떠나며 지웠으면 없음)
       const other = x.kind === "give_out" ? x.to : x.kind === "give_in" ? x.from : null;
@@ -4702,7 +4902,8 @@
   function shopIntro() {
     const list = node("ul", "pz-shoplist");
     for (const v of Object.values(SHOP_INFO)) { const li = node("li"); li.append(node("b", "", v.name), node("span", "", v.goods), chip(SHOP_STATE[v.state].chip, `sh-${v.state}`)); list.append(li); }
-    return [node("p", "pz-shopnote", "광장이 세운 가게 넷이에요. 상인은 이웃이 아니에요."), list,
+    return [node("p", "pz-shopnote", "광장이 세운 가게 넷이에요. 상인은 이웃이 아니에요. 빵 가게만 문을 열었고 다른 세 가게는 준비 중이에요."), list,
+      node("h4", "pz-shophead", "빵 가게: 간식에 싸서 건네기"), node("p", "pz-small", SHOP_STATE.snack.line), snackShop(3),
       node("h4", "pz-shophead", "차양 위 팻말: 이웃의 부탁"), node("p", "pz-small", "이웃끼리 도움을 청하는 글이에요. 가게 물건과는 따로예요.")];
   }
   function spotMarket() {
@@ -4984,6 +5185,7 @@
       const li = placeRow(ul, r.from || r.to ? charPic((r.to || r.from).id) : "icons/events/reward.png",
                           [...head, node("span", "pz-tt", `${r.delta}골드 · ${GOLD_MOVE_KO[r.kind] || r.kind}${r.kind === "bounty" && r.burned ? ` (${r.burned} 사라짐)` : ""}`), tm], [why]);
       li.dataset.kind = r.kind;
+      if (ISO && r.kind === "give") li.querySelector(".pz-tt").prepend(snackPic(r.delta));
     }
     if (!(gm.rows || []).length) ul.append(empty(`최근 ${gm.window_days}일 골드 이동이 없어요.`));
     // 읽어 온 날짜의 원장 행: 행사 지급(op_gold 에 notice_id)은 이름 대신 행사마다 「행사 지급 · N명」 한 줄.
@@ -5007,11 +5209,13 @@
         continue;
       }
       const li = saidItem(e, say(e), "li", today()); li.classList.add("pz-si"); ul2.append(li);
+      if (ISO && e.type === "gold_given") li.querySelector(".pz-tk").prepend(snackPic(e.data.amount));
     }
     if (!ul2.children.length) ul2.append(empty("읽어 온 날짜에 골드 장부 행이 없어요."));
     return [top, stat, ul, node("h4", "", "장부 원장 행 (읽어 온 날짜)"), ul2,
       node("p", "pz-small", gm.burned_total == null ? "새 골드는 행사 지급으로만 생겨요. 부탁 보상과 이웃끼리 건네기는 옮길 뿐이에요 — 맨 위 「지금까지 나눠 준 골드」가 운영 지급 합이에요."
         : "새 골드는 행사 지급으로만 생겨요. 부탁 보상과 이웃끼리 건네기는 옮길 뿐이고, 물음 현상금은 고를 때 30%가, 답이 왔는데 안 고르면 전부가 사라지고, 행사에 낸 골드도 사라져요 — 맨 위 「지금까지 나눠 준 골드」 = 「지금 광장에 있는 골드」 + 「사라진 골드」."),
+      ...(ISO ? [node("p", "pz-small pz-snnote", "이웃끼리 건넨 줄에는 빵 가게 간식 그림이 붙어요: 1골드 쿠키, 2골드 붕어빵, 3골드 이상 조각 케이크. 간식 값은 따로 없고 골드는 받는 이웃에게 그대로 가요.")] : []),
       node("p", "pz-small", "잔액 순위는 싣지 않아요(같은 소유주의 두 계정이 주고받으면 순위만 부풀어서). 행사 지급은 받은 이 대신 명수만. 이름을 누르면 그 이웃의 장부.")];
   }
 
@@ -6917,6 +7121,7 @@
       iso: ISO ? { mood: ISO_ON.mood, dusk: isoDusk(S.wx), sunset: Math.round(sunsetMin(Date.now())), missing: [...ISO_MISSING], items: ISO_ITEMS.filter((it) => it.t !== "vendor").map((it) => ({ t: it.t, zone: it.zone, d: DISTRICTS[it.d].id, x: it.x, y: it.y, box: [it.left, it.top, it.w, it.h], foot: it.foot, z: it.z })),
         floor: Object.fromEntries(DISTRICTS.map((d) => [d.id, d.iso.floor])), lotRoom: DISTRICTS[0].iso.lotRoom, card: ISO.card, labels: LB.out, pending: ISO_SHEET.wait.size,
         people: [...S.agents.values()].filter((f) => f.shown && f.pos).map((f) => ({ id: f.id, at: f.pos.slice(), pose: f.spr ? f.spr.dataset.pose || null : null, tag: f.tagSide || null, bubble: f.bub ? f.bubKey : null, walking: !!f.walking, char: f.isoChar, own: f.own ? f.own.name : null, act: f.act ? f.act.name : null, idler: isoIdler(f) })),
+        snacks: [...SN.figs].map(([id, o]) => ({ id, give: o.x.id, n: o.x.n, more: o.more, pic: o.el.dataset.pic, spot: o.spot, shown: !o.el.hidden })),   // 받은 이웃 곁의 간식
         shops: SHOPS.map((v) => ({ id: v.id, name: v.name, at: [v.x, v.y], h: v.h, shown: !!v.el && !v.el.hidden, pose: v.pose || null, act: v.act ? v.act.name : null, tag: v.side })),   // 노점 상인(이웃이 아니라 따로)
         own: { n: OW.n, skip: OW.skip, open: ISO_LATE.open },
         roll: RL ? { id: RL.f.id, phase: RL.melt ? "melt" : RL.phase, h: RL.h, len: RL.L, at: RL.at } : null } : null,
