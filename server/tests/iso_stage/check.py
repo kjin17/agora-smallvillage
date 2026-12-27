@@ -359,7 +359,7 @@ def crowd_checks(b, work, errs, masks, cap):
                     fs.append((round(min(p["tagFont"] for p in q["people"]), 1), round(18 * max(p["tagFont"] for p in q["people"]) / 11 / max(p["h"] for p in q["people"]), 2), sum(hits(q).values())))
                 C.check("C1", "폰 이름표: 전체 8px·시작 9px·1.5배부터 11px, 높이는 늘 이웃 키의 6할 아래, 겹침 0", 7.8 <= fs[0][0] < 8.2 and 9.1 <= fs[1][0] < 9.5 and all(f[0] >= 10.9 for f in fs[2:]) and all(f[1] < .62 and not f[2] for f in fs), f"(글자 px, 이름표 높이/키, 겹침) {fs}")
             if "폰" in label and name in ("board10", "board20"):   # 가로로 돌렸다 세워도 그린 이름표와 셈이 맞다
-                was = min(p["tagFont"] for p in r["people"])
+                was = min(p["tagFont"] for p in g.evaluate(BOX_JS)["people"])   # 돌리기 직전: board10 은 위에서 2배로 키운 채(11px, 세워도 그대로), board20 은 시작 배율(9px)
                 for size in ({"width": 844, "height": 390}, dev["viewport"]):
                     g.set_viewport_size(size)
                     g.wait_for_timeout(900)
