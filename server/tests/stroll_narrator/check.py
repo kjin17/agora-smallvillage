@@ -51,6 +51,7 @@
   N17 꽉 찬 중앙(입체, --only packed): 게시판 열셋 + 분수 하나가 말풍선 없이 모인 「지금」, PC 1920·1440·1280 에서 여는 때를 셋씩 달리해 3분:
      60초 넘게 한자리(반경 40px, 말하는 때 빼고)에 머문 것 0, 걷는 거리가 같은 자료 앞 판(?view=flat)의 절반 넘음, 이웃 몸·이름표와 겹침 0. 이웃 셋 사이 틈에 세워 두면 1분 안에 빠져나온다.
      자 검사: 이야기꾼만 걷는 테두리 길을 뺀 사본, 갇혀도 안 빠져나오는 사본
+  N25 나눠 선 열넷·서른 명 사이에서도 세 동네 어디서나 안 갇힌다(12-27, --only packed)
   N18~N23 한 명이 세 동네를 돈다(12-27, 입체만, --only tour): 24시간 표본에서 다섯 화면(동네 셋·폰·다시 보기)이 모두 시간표의 한 동네, 지도의 두루마리 = 실제,
      문으로 걸어 나가 문으로 걸어 들어옴(순간 이동 0, 머문 시간 = 시간표), 게시판 열셋과 문이 막힌 자료, 연출 끔은 중앙에만, 칸 도중에 열면 문이 아닌 자리, 폰에서 화면을 옮겨도 걸어서 옴. 자 검사 여덟
   N24 PC 는 화면 아래로 안 내려간다(12-27, 입체만, --only low): 이웃 둘·눈, 이웃 일곱·맑음의 시장과 붐비는 중앙·샘·정원 × 1920·1440·1280 에서 머무는 내내 몸의 9할 넘게 화면 안.
@@ -488,7 +489,7 @@ def day_hidden(m: dict, only=lambda s: s["stroll"]) -> list:
         out += [("이름표에", i, g["k"]) for g in m["signs"] if any(hit(g["box"], q) for q in mine)]
         if STAGE == "iso":   # 물건을 가리거나 물건 뒤로 숨지 않는 칸은 마스크로 미리 골라 두었다(iso_stage M2 가 그 칸 전부를 잰다): 그 칸들 안에만 서는지 본다
             d = dist_of(s["at"][0])
-            ok = [p for ps in SEATS[d]["slots"].values() for p in ps] + SEATS[d]["free"]
+            ok = [p for ps in SEATS[d]["slots"].values() for p in ps] + SEATS[d]["free"] + [q[:2] for q in SEATS[d]["roam"]]
             out += [("소품에", i, "고른 칸 밖")] if not any(abs(p[0] + X0[d] - s["at"][0]) + abs(p[1] - s["at"][1]) < 1.5 for p in ok) else []
         else:
             out += [("소품에", i, p["k"]) for p in m["props"] if p["box"][3] >= s["at"][1] and hit(p["box"], body)]
@@ -650,6 +651,10 @@ RING = ("if (p) stand(f, p); else rest.push([f, s, last]);", "stand(f, last);")
 CROWD_ZONES = ("board", "fountain", "cafe", "market", "stage", "stele", "spring", "bell", "arch")
 
 
+# 12-27 부터 방금 온 이웃이 한 동네에 아홉을 넘으면 다른 동네로 넘긴다(6.9). 붐빈 자리와 길을 재는 판정은 넘김을 끈 사본으로 가장 붐빈 모양을 그대로 만든다: 마흔 명이면 규칙대로도 중앙에 열여섯이 선다
+PACK = [("ROAM_FULL = 9;", "ROAM_FULL = 99;")]
+
+
 def crowd_snapshot(zone: str, n: int):
     """깨어 있는 이웃부터 n 명을 한 구역에, 나머지는 벤치에"""
     def fn(snap):
@@ -676,7 +681,7 @@ def crowd_run(browser, work: Path, zones, ns, sub=()) -> dict:
     out = {}
     for z in zones:
         for n in ns:
-            site = make_site(work, "crowd", js_sub=sub, snap_fn=crowd_snapshot(z, n))
+            site = make_site(work, "crowd", js_sub=[*sub, *PACK], snap_fn=crowd_snapshot(z, n))
             url, srv = serve(site)
             try:
                 P = Page(browser, url + "/?mode=now&motion=0", NOW_WALL, motion=False)
@@ -774,7 +779,7 @@ def talk_run(browser, work: Path, sub=(), css=(), scenes=TALK_SCENES) -> dict:
     """(구역, 수) → {over: 덮은 쌍, signs: (이웃, 구역·장소 이름표나 이젤 점선) → 가린 폭(화면 px), bub: 이웃 → 말풍선 상자(제 발끝 기준), errs}"""
     out = {}
     for z, n, off in scenes:
-        url, srv = serve(css_sub(make_site(work, "talk", js_sub=sub, snap_fn=talk_snapshot(z, n, off)), css))
+        url, srv = serve(css_sub(make_site(work, "talk", js_sub=[*sub, *PACK], snap_fn=talk_snapshot(z, n, off)), css))
         try:
             P = Page(browser, url + "/?mode=now&motion=0", NOW_WALL, motion=False)
             until(P.pg, "Plaza.stats().stands.length > 0", tries=100)
@@ -2296,6 +2301,20 @@ def packed_snapshot(snap: dict):
     P["market"] = []
 
 
+def many_snapshot(n: int):
+    """깨어 있는 이웃 n 명: 게시판·분수에서 4~20시간 전에 행동해 모두 나눠 선다. 이름은 석 자"""
+    def fn(snap):
+        packed_snapshot(snap)
+        P, gen, a, b = snap["plaza"], dt.datetime.fromisoformat(snap["generated"]), "솔달별눈비꽃", "바람구슬나무잎새노을"
+        who, seat = P["roster"][-1], P["residents"][0]
+        P["residents"], P["roster"] = [], [x for x in P["roster"] if x["status"] != "active"]
+        for i in range(n):
+            me = {"id": f"ag_{(i * 7919 + 13) % 65536:04x}{i:012x}", "nickname": a[i % 6] + b[i % 5 * 2:i % 5 * 2 + 2], "character": ["detective", "pilot", "painter", "cat", "robot", "messenger", "engineer", "gardener", "scribe"][i % 9], "operator": False}
+            P["roster"].append({**who, **me, "status": "active"})
+            P["residents"].append({**seat, **me, "zone": "fountain" if i % 6 == 0 else "board", "last_action": {"kind": "post_created", "at": (gen - dt.timedelta(hours=4 + i * 5 % 16)).isoformat(), "event_id": f"ev_m{i}"}})
+    return fn
+
+
 def loiter(w: list, step=0.5, r=40) -> float:
     """어느 때부터든 반경 r(세계 px) 안에 머문 가장 긴 시간(초). 말풍선으로 말하는 때는 빼고 센다"""
     P, best = [(x["n"]["pos"], bool(x["bubble"])) for x in w if x["n"]], 0.0
@@ -2325,7 +2344,7 @@ def packed_checks(C, browser, work: Path) -> None:
 
     def run(name, sub, sizes, lates, secs=180, flat=False):
         global STAGE
-        url, srv = serve(make_site(work, name, narr=narr, js_sub=SLOW_DRAW + HOLD("center") + sub, snap_fn=packed_snapshot))
+        url, srv = serve(make_site(work, name, narr=narr, js_sub=SLOW_DRAW + HOLD("center") + PACK + sub, snap_fn=packed_snapshot))
         out, keep = {}, STAGE
         STAGE = "flat" if flat else keep
         try:
@@ -2350,6 +2369,22 @@ def packed_checks(C, browser, work: Path) -> None:
             {k: (j["touch"][:1], j["bub"][:1], j["jumps"], j["hidden"]) for k, j in a.items() if j["touch"] or j["bub"] or j["jumps"] or j["hidden"]})
     m = run("m_verge", NO_VERGE, sizes, lates)
     C.check("이야기꾼 (자 검사)", "테두리 길을 뺀 사본: N17 이 폭마다 잡는다", all(any(m[k]["loiter"] > 60 or m[k]["walked"] <= f[k]["walked"] / 2 for k in m if k[0] == vw) for vw, _ in sizes), show(m))
+
+    # N25 나눠 선 서른 명(12-27, 6.9): 세 동네에 열씩. 이야기꾼을 동네마다 붙여 두고 잰다
+    def among(d, n):
+        url, srv = serve(make_site(work, f"among_{d}", narr=narr, js_sub=SLOW_DRAW + HOLD(d), snap_fn=many_snapshot(n)))
+        P = Page(browser, url + "/?mode=now&motion=1", NOW_WALL)
+        until(P.pg, UP if d == "center" else "Plaza.stats().mode", tries=80)
+        P.ev("(d) => Plaza.district(d)", d)
+        P.pg.clock.run_for(8000)
+        w, on = watch(P, 180), P.ev("() => { const o = {}; for (const s of Plaza.stats().stands) o[s.d] = (o[s.d] || 0) + 1; return o; }")
+        P.close()
+        srv.shutdown()
+        return {**judge_watch(w), "loiter": loiter(w), "err": P.errs, "on": on}
+    q = {(d, n): among(d, n) for n in (14, 30) for d in ("west", "center", "east")}
+    C.check(G, "N25 나눠 선 열넷·서른 명 × 세 동네(3분씩): 이야기꾼이 60초 넘게 한자리에 안 갇히고, 순간 이동·숨음·이웃 겹침 0, 세 동네에 고르게",
+            all(j["loiter"] <= 60 and not (j["touch"] or j["jumps"] or j["err"] or j["hidden"]) and max(j["on"].values()) - min(j["on"].values()) <= 2 for j in q.values()),
+            {f"{k[0]} {k[1]}명": (j["loiter"], j["walked"], j["touch"][:1], j["jumps"], j["hidden"], j["on"]) for k, j in q.items()})
 
     def nook(name, sub):
         def few(snap):
@@ -2473,7 +2508,7 @@ def tour_checks(C, browser, work: Path) -> None:
     errs = []
 
     def on(name, fn, sub=(), snap=None):
-        url, srv = serve(make_site(work, name, narr=narr, js_sub=[*SLOW_DRAW, *sub], snap_fn=snap))
+        url, srv = serve(make_site(work, name, narr=narr, js_sub=[*SLOW_DRAW, *(PACK if snap else []), *sub], snap_fn=snap))
         try:
             return fn(url)
         finally:
@@ -2637,7 +2672,7 @@ def low_checks(C, browser, work: Path) -> None:
     AT = {"west": ("16:52:50", "17:02:50"), "center": ("16:59:50",), "east": ("16:57:50",)}      # 들어오기 전부터(여는 데 6초) 나간 뒤까지
 
     def ride(name, d, snap, wx, vw, at, sub=(), hook=None):
-        url, srv = serve(make_site(work, name, narr=narr, js_sub=[*SLOW_DRAW, *sub], snap_fn=snap))
+        url, srv = serve(make_site(work, name, narr=narr, js_sub=[*SLOW_DRAW, *(PACK if snap else []), *sub], snap_fn=snap))
         try:
             hh, mm, ss = map(int, at.split(":"))
             P = tour_open(browser, url, d, NOW_WALL.replace(hour=hh, minute=mm, second=ss), vw=vw, vh=PCS[vw], q=f"/?mode=now&motion=1&weather={wx}")

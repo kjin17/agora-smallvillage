@@ -347,10 +347,14 @@ def occ_checks(b, url, errs, masks, shots: Path):
     g.context.close()
 
 
+# 12-27 부터 방금 온 이웃이 한 동네에 아홉을 넘으면 다른 동네로 넘긴다(6.9). 붐빈 자리를 재는 판정은 넘김을 끈 사본으로 가장 붐빈 모양을 그대로 만든다: 마흔 명이면 규칙대로도 중앙에 열여섯이 선다(Z7)
+PACK = [("ROAM_FULL = 9;", "ROAM_FULL = 99;")]
+
+
 def crowd_checks(b, work, errs, masks, cap):
     rows = {}
     for name, fn, d in (("board10", crowd(10, "board", 14, 3), "center"), ("board20", crowd(20, "board", 20, 3), "center"), ("bench9", crowd(9, "bench", 9, 0), "east"), ("fountain8", crowd(0, "board", 8, 8), "center")):
-        url, srv = serve(site(work, name, fn))
+        url, srv = serve(cut(work, name, fn, PACK))
         for label, dev in (("PC 1440", PC), ("PC 1280", PC2), ("폰 390", PHONE)):
             g = page(b, dev, url, f"mode=now&motion=0&district={d}", errs)
             if label.startswith("폰") and name == "bench9":
