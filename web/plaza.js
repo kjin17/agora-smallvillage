@@ -1350,7 +1350,7 @@
     if (!C.h) return null;
     const hand = C.h, them = isoRollThem(f), body = ([x, y]) => box(x, h * 0.6, y - h, y);
     const kinds = ISO_ITEMS.filter((it) => it.d === D.i).map((it) => it.t), things = ISO_ITEMS.filter((it) => it.d === D.i).map((it) => ({ left: it.left, right: it.left + it.w, top: it.top, bottom: it.top + it.h })), doors = D.iso.doors.filter(Boolean).map((o) => isoAt(D.i, o[0]));
-    const gifts = [...SN.figs.values()].filter((o) => o.box && o.f !== f && !o.f.el.hidden && distOf(o.f.pos[0]) === D.i).map((o) => o.box);   // 남의 발치 간식을 밟거나 공으로 덮지 않게
+    const gifts = [...SN.figs.values()].filter((o) => o.box && o.f !== f && !o.f.el.hidden && distOf(o.f.pos[0]) === D.i).map((o) => o.box);   // 남이 손에 든 간식을 공으로 덮지 않게
     const bare = (b, cut, out) => (out || (b.left > V.left + 6 && b.right < V.right - 6 && b.top > V.top + 4 && b.bottom < V.bottom + (S.phone ? 26 : -6))) && !hitAny(b, LB.ui || [], 4) && !things.some((t, i) => !(cut && cut[i]) && overlap(b, t, -4));
     const dirs = [1, -1].flatMap((side) => [0.5, 0.4, 0.62, 0.3, 0.76].map((k) => { const n = Math.hypot(1, k), v = [1 / n, k / n]; return { side, v, u: [side * v[0], v[1]], m: Math.hypot(v[0], v[1] * 2) / K, reach: isoRollReach(hand, v, R1) * K }; }));
     if (f.R() < 0.5) dirs.reverse();
@@ -1359,7 +1359,7 @@
       let best = null;
       for (const o of dirs) {
         const fits = (s) => { const out = wide && s > h * 0.9, p = [a[0] + o.u[0] * s, a[1] + o.u[1] * s], q = [p[0] + o.u[0] * o.reach, p[1] + o.u[1] * o.reach];
-          return isoRollFloor(D, p) && isoFloor(q) && bare(body(p), cut, out) && bare(isoBallBox(q, R1 * K), 0, out) && !hitAny(isoBallBox(q, R1 * K), gifts, 2) && !hitAny(box(p[0], h * 0.5, p[1] - 10, p[1] + 3), gifts, 2) && !doors.some((t) => Math.hypot(t[0] - q[0], (t[1] - q[1]) * 1.5) < 70) && !them.some((t) => isoRollHit(p, q, R1, t, K, hh)); };
+          return isoRollFloor(D, p) && isoFloor(q) && bare(body(p), cut, out) && bare(isoBallBox(q, R1 * K), 0, out) && !hitAny(isoBallBox(q, R1 * K), gifts, 2) && !doors.some((t) => Math.hypot(t[0] - q[0], (t[1] - q[1]) * 1.5) < 70) && !them.some((t) => isoRollHit(p, q, R1, t, K, hh)); };
         let s = h * ROLL_MIN;
         if (!fits(0) || !fits(s / 2) || !fits(s)) continue;
         for (s = 0; s < h * ROLL_MAX && fits(s + 8);) s += 8;
@@ -1590,10 +1590,10 @@
   // ── 빵 가게 간식 (12-27, motion-and-map.md 6.8): 이웃끼리 골드 건네기를 간식으로 보여 준다. 새로 파는 물건이 아니고, 골드는 받는 이웃에게 그대로 간다 ──
   // 세는 곳 = 하루 기록의 gold_given 행(화면이 이미 읽는 오늘과 어제). 스냅샷 gold_moves 는 최근 10줄뿐이라 행사 날에는 건네기가 밀려난다.
   // 까닭 글은 원장에 없다: gold_moves → 없으면 창을 열 때 그 이웃의 공개 장부(give_id 로 맞춘다) → 그래도 없으면 못 읽었다고 적는다
-  const SNACKS = [{ pic: "cookies", name: "쿠키", gold: "1골드" }, { pic: "bungeoppang", name: "붕어빵", gold: "2골드" }, { pic: "cake", name: "조각 케이크", gold: "3골드 이상" }];
-  const SNACK_MS = 864e5;
+  const SNACKS = [{ pic: "cookies", name: "쿠키", gold: "1골드" }, { pic: "bungeoppang", name: "붕어빵", gold: "2골드", gap: 0.28 }, { pic: "cake", name: "조각 케이크", gold: "3골드 이상" }];
+  const SNACK_MS = 864e5;   // gap = 그림 위쪽의 빈 몫
   const snackOf = (n) => SNACKS[Math.min(3, Math.max(1, n)) - 1];
-  const SN = { key: null, all: [], past: {}, busy: new Set(), figs: new Map(), pics: new Map(), books: new Map(), why: new Map(), masks: new Map(), calm: 0, timer: 0 };
+  const SN = { key: null, all: [], past: {}, busy: new Set(), figs: new Map(), pics: new Map(), books: new Map(), why: new Map(), calm: 0, timer: 0 };
   const snackClock = () => (S.mode === "replay" && S.rp.date ? S.rp.t : Math.max(Date.now(), ms(S.snap.generated)));
   /** 읽어 온 하루 기록의 건네기 전부, 새것부터. 하루 기록이 바뀐 때만 다시 센다 */
   function snackAll() {
@@ -1629,7 +1629,7 @@
   }
   const snackUrl = (s) => img(`iso/snack/${s.pic}.webp`);
   function snackPic(n, cls) { const s = snackOf(n), e = node("img", cls || "pz-snpic"); e.alt = ""; e.title = s.name; e.loading = "lazy"; e.src = snackUrl(s); return e; }
-  /** 이웃 곁의 간식을 지금 자료에 맞춘다: 없앨 것은 없애고, 새 것은 그림을 다 받은 뒤에 놓는다. 이웃의 자식이 아니라 나란한 단추다(단추 안에 단추를 두지 않는다) */
+  /** 이웃이 든 간식을 지금 자료에 맞춘다: 없앨 것은 없애고, 새 것은 그림을 다 받은 뒤에 놓는다. 이웃의 자식이 아니라 나란한 단추다(단추 안에 단추를 두지 않는다) */
   function snackSync() {
     const got = new Map();
     if (snackCalm()) {
@@ -1641,65 +1641,70 @@
     for (const [id, { x, more }] of got) {
       const f = S.agents.get(id), s = snackOf(x.n);
       if (!f || !f.pos || SN.figs.has(id)) continue;
-      const d = DISTRICTS[distOf(f.pos[0])];
-      snackMask(d); if (SN.masks.get(d.i) === null) continue;
       if (!SN.pics.has(s.pic)) { SN.pics.set(s.pic, 0); isoFetch(snackUrl(s)).then((ok) => { if (ok) { SN.pics.set(s.pic, 1); isoSoon(); } else setTimeout(() => SN.pics.delete(s.pic), REFRESH_MS); }); }
       if (!SN.pics.get(s.pic)) continue;
-      const el = node("div", "pz-snack"), pic = node("img"), label = `${nick(id)}에게 온 ${s.name} · ${x.name || nick(x.from)}님이 ${x.n}골드 건넴${more ? ` · 24시간 안에 ${more}번 더` : ""}`;
-      pic.alt = ""; pic.src = snackUrl(s); el.append(pic);
-      if (more) el.append(node("b", "", `+${more}`));
+      const el = node("div", "pz-snack"), hand = node("span", "pz-snhand"), pic = node("img"), label = `${nick(id)}에게 온 ${s.name} · ${x.name || nick(x.from)}님이 ${x.n}골드 건넴${more ? ` · 24시간 안에 ${more}번 더` : ""}`;
+      pic.alt = ""; pic.src = snackUrl(s); hand.append(pic, node("i", "pz-snfinger")); el.append(hand);
+      if (more) hand.append(node("b", "", `+${more}`));
       Object.assign(el.dataset, { snack: id, give: x.id, pic: s.pic });
       el.setAttribute("role", "button"); el.tabIndex = 0; el.setAttribute("aria-label", label); el.title = label; el.hidden = true;
       f.el.after(el);
-      f.snack = { f, el, x, more, spot: null, off: true };
+      f.snack = { f, el, hand, x, more, gap: s.gap || 0, z: 0, key: null, away: false };
       SN.figs.set(id, f.snack);
     }
   }
-  /** 앞에 놓인 물건의 모양: 화면이 이미 받은 가림 조각을 4 px 칸으로 줄여 불투명한 곳만 적어 둔다. 네모로 재면 무대의 깃발 끈 아래처럼 훤히 보이는 자리까지 버린다 */
-  function snackMask(d) {
-    if (SN.masks.has(d.i) || !ISO_OCC[d.id]) return;
-    SN.masks.set(d.i, null);
-    const im = new Image(), end = (m) => { im.onload = im.onerror = null; SN.masks.set(d.i, m); isoSoon(); };
-    im.onload = () => { const c = node("canvas"), w = c.width = Math.ceil(d.iso.atlas[0] * d.iso.cell / 4), h = c.height = Math.ceil(d.iso.atlas[1] * d.iso.cell / 4), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(im, 0, 0, w, h); end({ w, a: g.getImageData(0, 0, w, h).data }); };
-    im.onerror = () => end({ w: 0 });
-    im.src = ISO_OCC[d.id];
-  }
-  /** 발치 줄 y, 가운데 x, 크기 z 의 간식을 그 물건이 셋에 하나 넘게 가리나 */
-  function snackHides(it, x, y, z) {
-    const m = SN.masks.get(it.d), k = DISTRICTS[it.d].iso.cell;
-    if (!m || !m.w || x + z / 2 < it.left || x - z / 2 > it.left + it.w || y - z > it.top + it.h) return false;
-    let n = 0;
-    for (let i = 0; i < 25; i++) { const px = x + ((i % 5) - 2) * z / 5 - it.left, py = y - (Math.floor(i / 5) + 0.5) * z / 5 - it.top; if (px >= 0 && py >= 0 && px < it.w && py < it.h && m.a[(Math.floor((py + it.cell[1] * k) / 4) * m.w + Math.floor((px + it.cell[0] * k) / 4)) * 4 + 3] > 120) n++; }
-    return n > 8;
-  }
+  // 손 자리(발에서 cm, 오른쪽 +, 위 +, 뒤집기 전 그림): 선 모습 · 걷기 앞 넷 · 뒤 넷 · 앉기(엉덩이에서) · 졸기. 셋째 값 1 = 손이 안 보이는 칸이라 손가락을 덧그리지 않는다
+  // 몸 뼈대가 같아 거의 다 SN_HAND 하나로 맞고, 물건을 다르게 든 캐릭터만 SN_OWN 에 따로 적는다. 여기 없는 칸(동작·눈덩이)은 두 손을 쓰는 때라 간식을 잠깐 감춘다
+  const SN_POSE = ["stand", "walkf_0", "walkf_1", "walkf_2", "walkf_3", "walkb_0", "walkb_1", "walkb_2", "walkb_3", "sit", "doze"];
+  const SN_HAND = [[-27, 32], [-28, 32], [-27, 32], [-9, 36], [-25, 32], [27, 31], [29, 32], [34, 33], [30, 32], [-6, 14], [-26, 31]];
+  const SN_LAP = { 9: [-2, 22] }, snFour = (v, i) => ({ [i]: v, [i + 1]: v, [i + 2]: v, [i + 3]: v });
+  const SN_OWN = {
+    painter: { ...SN_LAP, ...snFour([-21, 40, 1], 0), 4: [-21, 40, 1], 5: [32, 40, 1], 6: [34, 40, 1], 7: [36, 40, 1], 8: [34, 40, 1] },   // 팔레트에 얹는다
+    scribe: { ...SN_LAP, 3: [-25, 32] },
+    scholar: { ...snFour([-10, 37], 0), 4: [-10, 36], ...snFour([30, 40, 1], 5), 10: [-12, 40] },
+    philosopher: [[31, 34], [30, 38], [31, 35], [30, 34], [32, 34], [-29, 36], [-21, 36], [-24, 36], [-23, 36], [28, 16], [28, 36]],   // 책을 든 손의 반대쪽
+    musician: { ...SN_LAP, ...snFour([-5, 42], 0), 4: [-5, 42], ...snFour([26, 40, 1], 5), 10: [-4, 42] },
+    juggler: { ...SN_LAP, ...snFour([-34, 43, 1], 0), 4: [-34, 43, 1], ...snFour([38, 44, 1], 5) },
+  };
+  for (const c of ["cat", "chef", "doctor", "barista", "firefighter", "messenger", "magician", "engineer", "tailor", "bunny", "gardener", "astronomer", "penguin", "fisher"]) SN_OWN[c] = SN_LAP;
+  function snackHand(c, pose) { const i = SN_POSE.indexOf(/^(sit|doze)_/.test(pose) ? pose.slice(0, -2) : pose); return i < 0 ? null : (SN_OWN[c] || {})[i] || SN_HAND[i]; }
   /** 이웃과 함께 움직인다. moveFigure 가 부른다 */
   function snackMove(f) {
-    const o = f.snack, hide = f.el.hidden || o.off;
-    if (o.el.hidden !== hide) o.el.hidden = hide;
-    if (hide) return;
+    const o = f.snack;
+    if (o.el.hidden !== f.el.hidden) o.el.hidden = f.el.hidden;
     o.el.style.left = f.el.style.left; o.el.style.top = f.el.style.top; o.el.style.setProperty("--z", f.el.style.getPropertyValue("--z"));
   }
-  /** 자리: 발치 오른쪽 → 왼쪽 → 제 다리 앞(얼굴 아래, 조금 작게). 멈춘 이웃의 몸과 얼굴, 모든 글자, 단추를 비키고, 다 막힌 동안만 숨는다. 고른 옆자리는 막힐 때까지 지킨다.
-      지나가는 이웃은 앞뒤 깊이로 스쳐 가게 두고(비키면 간식이 좌우로 튄다), 걷는 이웃의 간식은 멈춘 이웃의 얼굴만 비킨다. 눈덩이를 굴리는 동안은 공 반대쪽 옆에만(막히면 숨는다) */
-  function snackPlace(q, u, tu, within, words, UI, bodies, faces) {
-    const o = q.f.snack, h = q.h, w = Math.max(h * 0.36, 14 * u), lap = Math.min(w, h * 0.33), side = h * 0.29 + w / 2, plus = o.more ? o.el.lastChild : null;
-    if (plus && (!o.bm || o.phone !== S.phone)) { o.phone = S.phone; o.bm = o.el.hidden ? null : [plus.offsetWidth, plus.offsetHeight]; }
-    const [bw, bh] = plus ? (o.bm || [22, 14]).map((v) => v * tu) : [0, 0];   // 「+N」: 옆자리는 그림의 바깥 위, 다리 앞은 바깥 가운데(얼굴을 안 덮게), 맨 마지막 자리는 그림에 겹쳐 좁게
-    const list = [[1, side, w, 0], [-1, side, w, 0], [1, h * 0.2, lap, 0.5], [-1, h * 0.2, lap, 0.5], [1, 0, lap, 0.5]];
-    const put = ([sd, r, z, low]) => { const x = q.x + sd * r, t = q.y + 3 - z, far = !plus ? z / 2 : r ? Math.max(z / 2, z * 0.28 + bw) : Math.max(z / 2, bw / 2), near = r ? z / 2 : far; return { left: x - (sd < 0 ? far : near), right: x + (sd > 0 ? far : near), top: Math.min(t, t + z * low - bh * 0.45 * !!plus), bottom: q.y + 3 }; };
-    const z = isoDepth(q.x, q.y), front = ISO_ITEMS.filter((it) => it.z > z && it.cell && it.d === distOf(q.x));
-    const seen = within(q.face), now = performance.now(), was = S.motion && !o.off && (o.spot < 2 || now - o.at < 8000) ? o.spot : null;   // 다리 앞은 임시 자리: 8초 뒤부터는 옆이 비면 옆으로 돌아간다
-    const ok = (i) => { const b = put(list[i]); return q.go ? !hitAny(b, faces) : (!seen || within(b)) && !hitAny(b, words, 1) && !hitAny(b, UI, 2) && !hitAny(b, bodies) && !front.some((it) => snackHides(it, q.x + list[i][0] * list[i][1], q.y + 3, list[i][2])); };
-    const i = (q.f.roll && q.f.roll.phase !== "come" ? [q.f.roll.side > 0 ? 1 : 0] : [...(was === null ? [] : [was]), 0, 1, 2, 3, 4]).find(ok), off = i === undefined;
-    if (o.off !== off || o.spot !== i || o.w !== w) {
-      if (o.spot !== i) o.at = now;
-      o.off = off; o.spot = off ? null : i; o.w = w;
-      if (!off) { const [sd, r, z, low] = list[i]; for (const [k, v] of [["--sx", sd * r], ["--sw", z], ["--sb", z * low]]) o.el.style.setProperty(k, `${v.toFixed(1)}px`); o.el.dataset.spot = String(i); }
-    }
-    o.el.classList.toggle("mo", !!S.motion);
-    snackMove(q.f);
-    o.box = off || q.go ? null : put(list[i]);
-    return o.box;
+  /** 지금 그려진 칸의 손에 쥐여 준다. poseFigure 가 몸을 그릴 때마다 부른다: 몸의 튐·기울기·좌우가 그대로 간식에 간다.
+      손가락은 몸 그림의 그 자리만 한 겹 더 그려(같은 장) 간식 앞에 놓는다. 손을 크게 쓰는 칸이면 옅어지며 감추고, 끝나면 다시 든다 */
+  function snackHold(f) {
+    const o = f.snack, was = f.spr && f.spr.dataset.pose, flat = was === "flat", pose = flat ? "stand" : was, at = pose && o.z ? snackHand(f.isoChar, pose) : null;
+    if (o.away === !!at) { o.away = !at; o.el.classList.toggle("away", !at); }
+    if (!at) { o.key = null; return; }
+    const K = isoK(f.pos[0]), fx = f.flip ? -1 : 1, key = `${f.isoChar}|${was}|${K}|${o.z}|${fx}`;
+    o.hand.style.transform = f.body.style.transform || (f.flip ? "scaleX(-1)" : "");
+    if (o.key === key) return;
+    o.key = key;
+    const up = pose.startsWith("sit_") ? ISO_SEAT_UP * 100 : 0, px = (v) => `${v.toFixed(2)}px`, x = at[0] * K / 100, y = -(at[1] + up) * K / 100, mid = x + Math.sign(x) * SN_OUT * K, chin = -(up / 100 + (up ? SN_TOP[1] : SN_TOP[0])) * K, low = Math.max(y + SN_LOW * K, chin + o.z * (1 - o.gap)), finger = o.hand.children[1], plus = o.hand.children[2], r = 0.066 * K;
+    for (const [k, v] of [["--sx", mid], ["--sy", low], ["--sw", o.z]]) o.hand.style.setProperty(k, px(v));
+    o.at = [fx * mid, low];
+    if (at[2] || flat) finger.style.display = "none";
+    else { finger.style.cssText = f.spr.style.cssText; finger.style.clipPath = `circle(${px(r)} at ${px(x - parseFloat(f.spr.style.left))} ${px(y + r * 0.65 - parseFloat(f.spr.style.top))})`; }
+    if (plus) { const [bw, bh] = o.bm; o.plus = [fx * mid + o.z * 0.42 + bw * 0.3, fx * mid > 0 ? low - o.z + bh * 0.2 : chin + 0.1 * K + bh / 2]; for (const [k, v] of [["--bx", fx * o.plus[0]], ["--by", o.plus[1]]]) o.hand.style.setProperty(k, px(v)); o.hand.style.setProperty("--fx", fx); }
+  }
+  // 모두 m. 손이 간식의 아래쪽 안 모서리를 잡는다: 손에서 간식 아래 끝까지 · 바깥으로 내미는 만큼 · 간식 위 끝의 한도(선 모습의 볼 아래, 앉으면 엉덩이에서) · 크기(작은 화면에서는 18 화면 px 까지 키우되 둘째 값까지만)
+  const SN_LOW = 0.06, SN_OUT = 0.1, SN_TOP = [0.72, 0.58], SN_SIZE = [0.5, 0.58];
+  /** 화면 배율에 맞춘 크기. 멈춘 이웃의 간식 네모(「+N」까지)를 준다: 물건 이름표가 비킨다 */
+  function snackSize(q, u, tu) {
+    const o = q.f.snack, K = isoK(q.x), plus = o.hand.children[2];
+    o.z = +Math.min(SN_SIZE[1] * K, Math.max(SN_SIZE[0] * K, 18 * u)).toFixed(1);
+    if (plus) { if (!o.um || o.phone !== S.phone) { o.phone = S.phone; o.um = [plus.offsetWidth, plus.offsetHeight]; } const bm = o.um.map((v) => v * tu); if (String(bm) !== String(o.bm)) { o.bm = bm; o.key = null; } }
+    o.el.classList.toggle("mo", !!S.motion); o.el.classList.toggle("dim", !!q.f.dim || !!q.f.rest);
+    snackMove(q.f); snackHold(q.f);
+    o.box = null;
+    if (q.go || o.away || o.el.hidden) return null;
+    const [x, y] = o.at, b = { left: q.x + x - o.z / 2, right: q.x + x + o.z / 2, top: q.y + y - o.z, bottom: q.y + y };
+    if (plus) { b.right = Math.max(b.right, q.x + o.plus[0] + o.bm[0] / 2); b.top = Math.min(b.top, q.y + o.plus[1] - o.bm[1] / 2); }
+    return o.box = b;
   }
   /** 까닭: 글자(ok) · 떠나며 지움(gone) · 못 읽음(fail) · 아직 모름(null) */
   function snackWhy(x) {
@@ -1991,10 +1996,8 @@
         if (v.el.dataset.tag !== v.side) v.el.dataset.tag = v.side;
         if (v.side !== "off") done.push(at[v.side]);
       }
-      // 간식(건네기): 이웃과 상인의 글자를 다 정한 뒤 빈 발치에. 다음 줄의 물건 이름표와 팻말이 간식을 비킨다
-      const words = done.concat(going, sfaces, snow, shops.map((v) => box(v.x, v.h * 0.6, v.y - v.h, v.y)));
-      const calm = (q) => faces.filter((o) => o !== q), stand = nface && !NR.st.walking ? [box(nar[0], 56, nface.top, nar[1])] : [];
-      for (const q of figs) if (q.f.snack) { const b = snackPlace(q, u, tu, within, words, UI, calm(q).map((o) => box(o.x, o.h * 0.6, o.y - o.h, o.y)).concat(stand), calm(q).map((o) => o.face)); if (b) { done.push(b); words.push(b); } }
+      // 간식(건네기): 이웃의 손에. 몸 안에 들어 남의 얼굴이나 글자를 새로 가리지 않는다. 다음 줄의 물건 이름표와 팻말만 간식과 「+N」을 비킨다
+      for (const q of figs) if (q.f.snack) { const b = snackSize(q, u, tu); if (b) done.push(b); }
       // 4) 물건·장소 이름표, 팻말: 전부 → 이름만 → 한 줄 위 → 숨김. 폰 시작 배율에서는 물건이 작아 이름만
       const still = faces.map((q) => box(q.x, q.h * 0.72, q.y - q.h - 4, q.y + 8)).concat(nface ? [nface] : [], sfaces, coming.flatMap((o) => o.b)), all = figs.map((q) => q.face).concat(snow);
       for (const e of document.querySelectorAll(`#pzThings .iso-l[data-d="${d.id}"]`)) {
@@ -2329,7 +2332,7 @@
     const body = f.el.querySelector(".pz-body");
     if (!body) return;
     const pose = ISO ? isoDraw(f, ts) : null;
-    if (!S.motion) { if (body.style.transform) body.style.transform = ""; return; }
+    if (!S.motion) { if (body.style.transform) body.style.transform = ""; if (f.snack) snackHold(f); return; }
     // 새 말풍선 = 새 원장 행 → 몸짓 하나 (첫 화면에 여럿이 한꺼번에 뜨면 사람마다 조금씩 늦게)
     const ev = f.bubble && f.bubble.event_id;
     if (ev && ev !== f.gestFor) {
@@ -2384,6 +2387,7 @@
     }
     const fx = f.flip && !body.classList.contains("pz-face") ? -1 : 1;
     body.style.transform = `translate(${dx.toFixed(2)}px, ${ty.toFixed(2)}px) rotate(${rot.toFixed(2)}deg) scale(${(fx * sx).toFixed(4)}, ${sy.toFixed(4)})`;
+    if (f.snack) snackHold(f);
     // 몸짓 기호(♥ ✓ …): 머리 위로 떠오르며 사라진다. 말풍선과 다른 층(.pz-pop)이라 말풍선 수에 안 든다
     let p = f.el.querySelector(":scope > .pz-pop");
     if (pop) {
@@ -7130,7 +7134,7 @@
       iso: ISO ? { mood: ISO_ON.mood, dusk: isoDusk(S.wx), sunset: Math.round(sunsetMin(Date.now())), missing: [...ISO_MISSING], items: ISO_ITEMS.filter((it) => it.t !== "vendor").map((it) => ({ t: it.t, zone: it.zone, d: DISTRICTS[it.d].id, x: it.x, y: it.y, box: [it.left, it.top, it.w, it.h], foot: it.foot, z: it.z })),
         floor: Object.fromEntries(DISTRICTS.map((d) => [d.id, d.iso.floor])), lotRoom: DISTRICTS[0].iso.lotRoom, card: ISO.card, labels: LB.out, pending: ISO_SHEET.wait.size,
         people: [...S.agents.values()].filter((f) => f.shown && f.pos).map((f) => ({ id: f.id, at: f.pos.slice(), pose: f.spr ? f.spr.dataset.pose || null : null, tag: f.tagSide || null, bubble: f.bub ? f.bubKey : null, walking: !!f.walking, char: f.isoChar, own: f.own ? f.own.name : null, act: f.act ? f.act.name : null, idler: isoIdler(f) })),
-        snacks: [...SN.figs].map(([id, o]) => ({ id, give: o.x.id, n: o.x.n, more: o.more, pic: o.el.dataset.pic, spot: o.spot, shown: !o.el.hidden })),   // 받은 이웃 곁의 간식
+        snacks: [...SN.figs].map(([id, o]) => ({ id, give: o.x.id, n: o.x.n, more: o.more, pic: o.el.dataset.pic, away: o.away, shown: !o.el.hidden && !o.away })),   // 받은 이웃이 손에 든 간식
         shops: SHOPS.map((v) => ({ id: v.id, name: v.name, at: [v.x, v.y], h: v.h, shown: !!v.el && !v.el.hidden, pose: v.pose || null, act: v.act ? v.act.name : null, tag: v.side })),   // 노점 상인(이웃이 아니라 따로)
         own: { n: OW.n, skip: OW.skip, open: ISO_LATE.open },
         roll: RL ? { id: RL.f.id, phase: RL.melt ? "melt" : RL.phase, h: RL.h, len: RL.L, at: RL.at } : null } : null,
