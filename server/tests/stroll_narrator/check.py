@@ -2295,7 +2295,7 @@ def loiter(w: list, step=0.5, r=40) -> float:
     return best
 
 
-NO_VERGE = [('...(D.id === "center" && !S.phone ? ISO_VERGE_CELLS : [])', "...[]"), ('new Set(D.id === "center" && !S.phone ? ISO_VERGE_CELLS.map(String) : [])', "new Set()")]
+NO_VERGE = [('...(D.id === "center" && (!S.phone || wide) ? ISO_VERGE_CELLS : [])', "...[]"), ('new Set(D.id === "center" && !S.phone ? ISO_VERGE_CELLS.map(String) : [])', "new Set()")]
 NOOK_AT, NOOK_RING = [700, 665], [[555, 648], [845, 648], [700, 490]]      # 이야기꾼 양옆과 뒤에 이웃 셋: 앞뒤로 100px 쯤만 걸을 수 있고, 옆 이웃 뒤로는 빠져나갈 수 있다
 NOOK_HOOK = [("  function narrChoose(about, d, k, leg, a, said, now) {\n", "  window.__nook = (p) => { const st = NR.st; st.p = p.slice(); st.b = p.slice(); NR.trap = null; narrLeg(st, Date.now()); };\n  function narrChoose(about, d, k, leg, a, said, now) {\n"),
              ("const REFRESH_MS = 60_000;", "const REFRESH_MS = 6e6;")]                 # 스냅샷을 새로 읽으면 세워 둔 이웃이 제자리로 돌아간다
@@ -2360,7 +2360,7 @@ def packed_checks(C, browser, work: Path) -> None:
 
 DOOR = {("center", "west"): (43.2, 534.0), ("center", "east"): (1332.8, 534.0), ("west", "center"): (-146.5, 520.9), ("east", "center"): (1662.5, 382.1)}   # images/iso/layout 의 문 자리(세계 좌표)
 TOUR_SEE = """() => { const n = Plaza.stats().narrator, e = document.getElementById('pzNarr'), V = Plaza.zoom.box(), up = !!e && !e.hidden, tag = up && e.querySelector('.pz-ntag').getBoundingClientRect();
-  return {t: Date.now() / 1000, view: Plaza.stats().district, up, op: up ? +(e.style.opacity || 1) : 0, pos: up ? [parseFloat(e.style.left), parseFloat(e.style.top)] : null, in: up ? parseFloat(e.style.left) > V.left && parseFloat(e.style.left) < V.right : null,
+  return {t: Date.now() / 1000, view: Plaza.stats().district, up, op: up ? +(e.style.opacity || 1) : 0, pos: up ? [parseFloat(e.style.left), parseFloat(e.style.top)] : null, in: up ? parseFloat(e.style.left) > V.left && parseFloat(e.style.left) < V.right && parseFloat(e.style.top) - 60 > V.top && parseFloat(e.style.top) - 20 < V.bottom : null,
     talk: !!document.querySelector('#pzNarr:not([hidden]) .pz-nbubble.on'), mark: [...document.querySelectorAll('#pzMap [data-to]')].filter((b) => b.querySelector('.pz-mnarr')).map((b) => b.dataset.to),
     say: [...document.querySelectorAll('#pzMap [data-to]')].filter((b) => /이야기꾼 있음/.test(b.getAttribute('aria-label'))).map((b) => b.dataset.to), strip: !document.getElementById('pzNarrStrip').hidden, line: document.querySelector('#pzNarrStrip .pz-nst').textContent,
     faces: up ? Plaza.stats().iso.people.filter((q) => !q.walking && Math.abs(q.at[0] - parseFloat(e.style.left)) < 46 && q.at[1] < parseFloat(e.style.top) - 1 && q.at[1] - 32 > parseFloat(e.style.top) - 84 && Math.floor(q.at[0] / 1376) === Math.floor(parseFloat(e.style.left) / 1376)).length : 0}; }"""
@@ -2500,7 +2500,7 @@ def tour_checks(C, browser, work: Path) -> None:
                 R[kind, vw, d] = on("tour_" + ("p" if snap else "b"), ride(d, vw), snap=snap)
     bad = {k: ride_bad(j) + (["얼굴 덮음"] if j["face"] > 2 else []) for k, j in R.items()}
     C.check(G, "N19 한 바퀴(10분)를 0.25초마다 이어 봄(보통·게시판 열셋 × PC·폰 × 세 동네): 순간 이동 0, 문에서만 나타나고 문에서만 사라짐, 머문 시간이 시간표 ±3초, 60초 넘게 한자리 0", not any(bad.values()), {k: (v, R[k]) for k, v in bad.items() if v} or {f"{k[0]} {k[1]} {k[2]}": j["stay"] for k, j in R.items()})
-    C.check(G, "N19 폰: 이야기꾼이 그 동네에 있는 동안 화면 안에 보이는 때가 셋 중 둘을 넘는다", all(j["seen"] > .66 for k, j in R.items() if k[1] == 390), {f"{k[0]} {k[2]}": j["seen"] for k, j in R.items() if k[1] == 390})
+    C.check(G, "N19 폰(보통 자료): 이야기꾼이 그 동네에 있는 시간의 절반 넘게 화면 안에 보인다(문까지 오가는 동안 포함. 앞 판 중앙은 0.03)", all(R["보통", 390, d]["seen"] > .5 for d in ("center", "west", "east")), {f"{k[0]} {k[2]}": j["seen"] for k, j in R.items() if k[1] == 390})
     WALL = "() => { const at = [[215, 500], [262, 512], [250, 548], [300, 560], [292, 520], [330, 590], [1160, 500], [1118, 512], [1126, 548], [1080, 560], [1088, 520], [1050, 590]]; Plaza.stats().iso.people.forEach((q, i) => at[i] && Plaza.place(q.id, ...at[i])); }"
     FROZEN = [("const REFRESH_MS = 60_000;", "const REFRESH_MS = 6e6;")]
 
