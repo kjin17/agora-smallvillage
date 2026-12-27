@@ -240,8 +240,8 @@ def main():
     (OUT / "chars" / "snow_ball.webp").unlink(missing_ok=True)
     chars, sz, miss = characters(a.cut)
     sizes.update(sz)
-    doc.update(pack(chars))
     doc["card"] = geo.CARD
+    doc.update(pack(chars))
     # 비밀 검사가 이중 대괄호를 위키 링크로 읽지 않게 사이를 띄운다
     js = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).replace("[[", "[ [").replace("]]", "] ]")
     P = REPO / "web" / "plaza.js"
