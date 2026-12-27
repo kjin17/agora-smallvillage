@@ -1576,7 +1576,7 @@
       const pull = (b, q) => { if (!mine) return 0; const l = V.left + 3 * u - b.left, r = b.right - V.right + 3 * u, dx = l > 0 ? l : r > 0 ? -r : 0; return Math.abs(dx) <= q.w / 2 - q.h * 0.1 ? dx : 0; };
       // 옆이나 머리 위 이름표가 남의 발밑에 놓이면 그 사람 이름으로 읽힌다: 그런 자리는 안 쓴다
       const whole = (q) => faces.filter((o) => o !== q).map((o) => box(o.x, o.h * 0.68, o.y - o.h, o.y)).concat(nface ? [nface] : []);
-      const feet = (q) => faces.filter((o) => o !== q).map((o) => box(o.x, o.h * 0.6, o.y - 4, o.y + 4 + 18 * tu));
+      const feet = (q) => figs.filter((o) => o !== q && (!o.go || o.f.roll)).map((o) => box(o.x, o.h * 0.6, o.y - 4, o.y + 4 + 18 * tu));
       const others = (q) => faces.filter((o) => o !== q).map((o) => o.face).concat(nface ? [nface] : []);
       // 이름표는 지나가는 이웃의 얼굴도 안 덮는다(다음에 다시 고를 때까지 나아갈 만큼 넉넉히). 비킬 데가 없으면 지나는 동안 숨는다
       const snow = RL && RL.at && distOf(RL.at[0]) === d.i ? [isoBallBox(RL.at, RL.r * RL.K)] : [];
@@ -1596,7 +1596,7 @@
       const stay = done.slice(), goods = ISO_ITEMS.filter((it) => it.d === d.i && it.zone).map((it) => ({ zone: it.zone, left: it.left, right: it.left + it.w, top: it.top, bottom: it.top + it.h }));   // 말풍선은 되도록 물건도 덜 가린다
       const going = [];
       for (const q of figs.filter((o) => o.go).sort((a, b) => b.y - a.y || (a.f.id < b.f.id ? -1 : 1))) {   // 걷는 이웃끼리도: 앞사람이 먼저, 뒷사람은 머리 위로, 그것도 막히면 숨는다
-        const side = (q.f.tagSide === "above" || (q.f.roll && RL.at) ? ["above", "below"] : ["below", "above"]).find((sd) => { const b = tagAt(q, sd); return !hitAny(b, stay) && !hitAny(b, going, 1) && !hitAny(b, others(q)) && !hitAny(b, passing(q)) && !hitAny(b, UI) && (sd === "below" || !hitAny(b, whole(q).concat(figs.filter((o) => o !== q && o.go).map((o) => o.face)))); });
+        const side = (q.f.roll && RL.at ? ["above", RL.side < 0 ? "right" : "left"] : q.f.tagSide === "above" ? ["above", "below"] : ["below", "above"]).find((sd) => { const b = tagAt(q, sd); return !hitAny(b, stay) && !hitAny(b, going, 1) && !hitAny(b, others(q)) && !hitAny(b, passing(q)) && !hitAny(b, UI) && (sd === "below" || !hitAny(b, whole(q).concat(figs.filter((o) => o !== q && o.go).map((o) => o.face)))); });
         if (!side) { setTag(q, "off"); continue; }
         setTag(q, side); q.tag = tagAt(q, side); going.push(q.tag);
       }
