@@ -2007,7 +2007,7 @@
         if (v.el.dataset.tag !== v.side) v.el.dataset.tag = v.side;
         if (v.side !== "off") done.push(at[v.side]);
       }
-      // 간식(건네기): 이웃의 손에. 몸 안에 들어 남의 얼굴이나 글자를 새로 가리지 않는다. 다음 줄의 물건 이름표와 팻말만 간식과 「+N」을 비킨다
+      // 간식(건네기): 이웃의 손에. 몸과 같은 깊이라 글자는 늘 그 위다. 다음 줄의 물건 이름표와 팻말만 간식과 「+N」을 비킨다
       for (const q of figs) if (q.f.snack) { const b = snackSize(q, u, tu); if (b) done.push(b); }
       // 4) 물건·장소 이름표, 팻말: 전부 → 이름만 → 한 줄 위 → 숨김. 폰 시작 배율에서는 물건이 작아 이름만
       const still = faces.map((q) => box(q.x, q.h * 0.72, q.y - q.h - 4, q.y + 8)).concat(nface ? [nface] : [], sfaces, coming.flatMap((o) => o.b)), all = figs.map((q) => q.face).concat(snow);
