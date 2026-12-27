@@ -2274,7 +2274,7 @@
     if (tag && (f.zone === "bench" || ISO)) tag.title = name;
     // 리플레이 벤치(쉬기·졸기): 툴팁에 「마지막 기록 N시간 전」(리플레이 시각 기준, 시간 단위 내림)
     if (S.mode === "replay" && (f.rest || f.dim) && f.idleHours != null) f.el.title = `${name} · 마지막 기록 ${f.idleHours}시간 전${f.roam ? ` · ${DISTRICTS[f.roam.d].name} 쪽에서 쉬는 중` : ""}`;
-    else if (f.stroll) f.el.title = f.stroll.kind === "mate" ? `${name} · 산책 중 · ${nick(f.stroll.with)} 곁으로` : `${name} · 산책 중 · ${(ZONES[f.stroll.zone] || PLACES[f.stroll.zone] || {}).name || ""} 쪽`;
+    else if (f.stroll && f.stroll.kind !== "roam") f.el.title = f.stroll.kind === "mate" ? `${name} · 산책 중 · ${nick(f.stroll.with)} 곁으로` : `${name} · 산책 중 · ${(ZONES[f.stroll.zone] || PLACES[f.stroll.zone] || {}).name || ""} 쪽`;
     else if (f.roam) f.el.title = `${name} · ${roamText(f)}`;
     else f.el.removeAttribute("title");
     if (ISO) { const sub = f.el.querySelector(".pz-sub"); if (sub) f.el.title = `${f.el.title || name} · ${sub.textContent}`; }
@@ -2769,12 +2769,13 @@
         if (!ok(f)) continue;
         const R = rng(`${f.id}~stroll~${slot}`), r = R();
         if (r < STROLL_STAY) continue;
-        // 입체는 나눠 선 동네 안에서만 거닌다: 즐겨 찾던 곳이 거의 게시판·분수라 그대로 두면 모두 중앙으로 돌아온다
-        const near = (p) => !ISO || distOf(p[0]) === distOf(f.target[0]);
+        // 나눠 선 이웃은 그 동네 안에서만 거닌다: 즐겨 찾던 곳이 거의 게시판·분수라 그대로 두면 모두 중앙으로 돌아온다
+        const near = (p) => !f.roam || distOf(p[0]) === distOf(f.target[0]);
         const mates = (ties.get(f.id) || []).filter(([o]) => byId.has(o) && near(byId.get(o).target) && byId.get(o).shown && !byId.get(o).crowd && byId.get(o).zone !== "bench" && !byId.get(o).dim && !byId.get(o).rest);
         const spots = (H.get(f.id) || []).filter(([z]) => z !== f.zone && near((STROLL_PLACES[z] ? STROLL_PLACES[z].spots : SLOTS[z])[0]));
         if (r < STROLL_STAY + STROLL_TIE && mates.length) want.push({ f, mate: weighted(mates, R()) });
         else if (spots.length) want.push({ f, zone: weighted(spots, R()) });
+        else if (f.roam) want.push({ f, seat: true });   // 나눠 선 동네에 즐겨 찾던 곳이 없으면(시장 거리는 거의 그렇다) 그 동네의 다른 지낼 자리로
       }
       S.strollWants = want.map((x) => ({ id: x.f.id, zone: x.zone || null, with: x.mate || null }));
       // 구역 산책 먼저, 그다음 짝 곁(짝이 정해진 자리 옆으로). 짝도 짝 곁으로 가는 중이면 둘 다 제자리.
@@ -2787,9 +2788,10 @@
         x.to = spots.find((p) => slotOpen(x.f, p, others)) || null;
         if (!x.to) return;
         at.set(x.f.id, x.to); boxes.set(x.f.id, strollBoxes(x.f, x.to, false));
-        x.f.stroll = { ...key, key: `${key.zone ? `z:${key.zone}` : `m:${key.with}`}:${x.to.join()}` };
+        x.f.stroll = { ...key, key: `${key.zone ? `z:${key.zone}` : key.with ? `m:${key.with}` : `r:${key.d}`}:${x.to.join()}` };
       };
       for (const x of want.filter((w) => w.zone)) settle(x, strollZoneSpots(x.zone), { kind: "zone", zone: x.zone });
+      for (const x of want.filter((w) => w.seat)) settle(x, roamSeats(x.f.id, `s${slot}`, x.f.roam.d).filter((q) => q.w && String(q.at) !== String(x.f.target)).map((q) => q.at), { kind: "roam", d: x.f.roam.d });
       for (const x of want.filter((w) => w.mate && !mateGoing.has(w.mate))) settle(x, strollMateSpots(at.get(x.mate), x.f.id < x.mate ? -1 : 1), { kind: "mate", with: x.mate });
       for (const x of want) if (x.f.stroll) {
         x.f.target = x.to.slice(); x.f.home = x.to.slice();
