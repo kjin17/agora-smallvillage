@@ -1,6 +1,6 @@
 """입체 무대 (2026-12-26, docs/design/motion-and-map.md 6절). 헤드리스 Chromium 으로 정적 사본을 띄워 잰다.
 
-  python3 -m server.tests.iso_stage.check [--work <폴더>] [--capture <폴더>] [--only map|occ|crowd|touch|sky|det|walk|stall|motion|look|narr|cut|hang|act|roll|doing|blink|home|flat|load|open|shop|snack|mix] [--flat-before <커밋>]
+  python3 -m server.tests.iso_stage.check [--work <폴더>] [--capture <폴더>] [--only map|occ|crowd|touch|sky|det|walk|stall|motion|look|narr|cut|hang|act|roll|doing|blink|home|flat|load|open|shop|snack|mix|spread] [--flat-before <커밋>]
 
 기대값은 화면 코드가 아니라 렌더 배치(images/iso/layout)와 물건 마스크(images/iso/mask)에서 파이썬으로 따로 셈한다.
  M1 물건 자리·조각 네모 = 배치에서 셈한 값(1 px 안), 구역·장소가 빠짐없이 있음
@@ -56,6 +56,8 @@
  W1 간식(골드 건네기): 1·2·3·5골드의 그림, 「+N」, 없으면 없음, gold_moves 에서 밀려난 날에도 보임. W2 24시간의 끝과 다시 보기 앞뒤, 전날 기록. W3 누르기(PC·폰·키보드)와 까닭(HTML 글자·지운 것·못 읽음·같은 초 둘). W4 이웃 수에 안 듦
  W5 이웃이 모두 받은 다섯 자리 × 화면 다섯에서 겹침 0·가려짐 0. W6 걷는 동안 붙어 있고 안 튐. W7 여섯 배경. W8 첫 화면 뒤에 받음·404. W9 빵 가게 창과 노점 창. W10 장부·이웃 창의 그림, ?view=flat 그대로. 묶음마다 자 검사
  X1 간식·눈덩이·이야기꾼이 한 화면에: 공이 간식을 안 덮고, 간식이 이야기꾼 이름표를 안 덮고, 이야기꾼이 안 갇힌다. 자 검사: 서로를 안 보는 사본
+ Z1~Z9 나눠 세우기(6.9): Z1 세 동네에 고르게, Z2 세 시간 앞뒤, Z3 누가 봐도 같은 자리, Z4 새 이웃 하나에 옮기는 앞사람 둘 안, Z5 붐비면 오래된 이웃부터(말풍선 이웃은 그대로), Z6 문으로 걸어서,
+    Z7 40명까지 겹침 0(자리는 배치에서 따로 셈), Z8 툴팁·창·작은 지도, Z9 하루 두세 번 저마다 다른 때·밤에는 0. 자 검사: 나누기 끔, 창마다 다른 자리, 하나 늘면 모두 옮김, 말풍선 이웃도 옮김, 순간 이동, 안 비킴, 같은 때 옮김
  P1 구역 열·장소 여섯 모두 그림과 이름표 어느 쪽을 눌러도 창이 열린다(PC), 폰은 확대해서 그림을 두드려
 """
 from __future__ import annotations
@@ -140,7 +142,7 @@ def crowd(n_zone: int, zone: str, total: int, talk: int):
 
 
 def page(b, dev, url, q, errs, wait=1500, at=None, rm=None):
-    c = b.new_context(locale="ko-KR", timezone_id="Asia/Seoul", **({"reduced_motion": rm} if rm else {}), **dev)
+    c = b.new_context(**{"locale": "ko-KR", "timezone_id": "Asia/Seoul", **({"reduced_motion": rm} if rm else {}), **dev})
     g = c.new_page()
     g.on("pageerror", lambda e: errs.append(str(e)[:200]))
     if at:
@@ -2694,11 +2696,230 @@ def mix_checks(b, work, errs):
     C.check("X1", "자 검사: 눈덩이와 간식이 서로를 안 보는 사본은 걸린다", x["굴리며 든 표본"] > 0, str(x))
 
 
+# ───────────────────────── 나눠 세우기 (12-27, Z) ─────────────────────────
+MORE = ["물수제비", "귤껍질", "연필심", "도토리", "단팥죽", "우체통", "뜨개실", "가로등", "징검돌", "실타래", "풀피리", "구름빵", "호루라기", "주전자", "손수레", "아침이슬", "돌담길", "보리차"]
+FOLK_AT = dt.datetime.fromisoformat("2026-09-26T14:00:00+09:00")
+ISO_ALL = ["merchant", "philosopher", "scholar", "messenger", "robot", "gardener", "scribe", "watchman", "chef", "engineer", "detective", "painter", "cat", "astronomer", "doctor", "barista", "fisher", "magician", "knight", "pilot",
+           "firefighter", "tailor", "photographer", "rainwalker", "bunny", "puppy", "athlete", "penguin", "juggler"]
+
+
+def folk(rows, at=FOLK_AT, flip=False):
+    """지어낸 이웃: rows = [(구역, 몇 시간 전 행동, 말풍선)]. 가입은 적힌 차례. flip 이면 스냅샷 순서만 뒤집는다"""
+    def fn(s):
+        P = s["plaza"]
+        base, rost = P["residents"][0], P["roster"][0]
+        P["roster"], out = [r for r in P["roster"] if r["status"] != "active"], []
+        for i, (z, h, talk) in enumerate(rows):
+            who = {"id": f"ag_{(i * 7919 + 13) % 65536:04x}{i:012x}", "nickname": (NAMES + MORE)[i % 40], "character": ISO_ALL[i % len(ISO_ALL)], "operator": False}
+            P["roster"].append({**rost, **who, "status": "active", "joined_at": (at - dt.timedelta(days=40 - i * .5)).isoformat()})
+            rest = z == "bench"
+            out.append({**base, **who, "zone": z, "dim": rest, "last_action": None if rest else {"kind": "post", "at": (at - dt.timedelta(hours=h)).isoformat(), "event_id": f"ev_z{i}"},
+                        "bubble": {"icon": "actions/post", "event_id": f"ev_z{i}"} if talk else None, "type_tag": None, "next_visit": None})
+        P["residents"], P["market"], P["sociogram"], s["generated"] = out[::-1] if flip else out, [], {**P.get("sociogram", {}), "edges": []}, at.isoformat()
+    return fn
+
+
+STAND_JS = "() => Object.fromEntries(Plaza.stats().stands.map((s) => [s.id, [s.d, s.at.join(), !!s.roam, s.zone]]))"
+TRY_JS = """([S, ts]) => { const t0 = Date.parse(S.generated), f = S.plaza.residents.map((r) => ({id: r.id, zone: r.zone, dim: r.dim, lastRow: r.last_action ? Date.parse(r.last_action.at) : 0, bubble: r.bubble ? {text: '', snippet: ''} : null, isoChar: r.character}));
+  return ts.map((h) => Object.fromEntries(Plaza.roamTry(f, t0 + h * 36e5).map((x) => [x.id, [x.d, x.at.join(), !!x.roam, x.crowd]]))); }"""
+
+
+def tally(st) -> dict:
+    return {d: sum(v[0] == d for v in st.values()) for d in X0}
+
+
+def spread_checks(b, work, errs):
+    quiet = [("board", 5 + i * .3, 0) for i in range(12)] + [("fountain", 4 + i, 0) for i in range(2)]
+    n_site = [0]
+
+    def opened(rows, subs=(), dev=PC, q="mode=now&motion=0&weather=clear-day", at=FOLK_AT, wait=300, flip=False, tz="Asia/Seoul", site_=None):
+        n_site[0] += 1
+        d = site_ or cut(work, f"z{n_site[0]}", folk(rows, flip=flip), subs)
+        url, srv = serve(d)
+        g = page(b, {**dev, **({"timezone_id": tz} if tz != "Asia/Seoul" else {})}, url, q, errs, wait=wait, at=at)
+        return g, srv
+
+    def stands(rows, **k):
+        g, srv = opened(rows, **k)
+        r = g.evaluate(STAND_JS)
+        g.context.close()
+        srv.shutdown()
+        return r
+
+    def tries(rows, hours, subs=(), more=None):
+        """같은 화면에서 여러 시각·여러 이웃 묶음을 세워 본다"""
+        g, srv = opened(rows, subs=subs)
+        raw = json.loads((DATA / "snapshot.json").read_text(encoding="utf-8"))
+        out = []
+        for r in [rows] + (more or []):
+            s = json.loads(json.dumps(raw))
+            folk(r)(s)
+            out.append(g.evaluate(TRY_JS, [s, hours]))
+        g.context.close()
+        srv.shutdown()
+        return out
+
+    # Z1 나누기
+    even = lambda c: max(c.values()) - min(c.values()) <= 1
+    a = stands(quiet)
+    C.check("Z1", "다섯 시간 전에 게시판·분수에서 행동한 열넷이 세 동네에 고르게(차이 1 안), 기록 구역은 그대로", even(tally(a)) and sorted(v[3] for v in a.values()) == sorted(z for z, _, _ in quiet), str(tally(a)))
+    x = stands(quiet, subs=[("roam = ISO ? roamPlan(list, t) : []", "roam = []")])
+    C.check("Z1", "자 검사: 나누기를 끈 사본은 모두 중앙이라 걸린다", not even(tally(x)), str(tally(x)))
+    # Z2 세 시간
+    rows = [("board", 2.99, 0), ("board", 3.01, 0), ("cafe", 2.9, 0), ("cafe", 3.2, 0), ("market", .2, 1), ("arch", 0, 0), ("bench", 0, 0)]
+    r = list(stands(rows).values())
+    C.check("Z2", "3시간 앞이면 기록이 정한 동네(게시판·카페·노점), 지나면 나눠 선다. 벤치는 그대로", [v[2] for v in r] == [False, True, False, True, False, False, False] and [r[i][0] for i in (0, 2, 4, 5, 6)] == ["center", "east", "west", "west", "east"], str(r))
+    # Z3 누가 봐도 같다
+    many = quiet + [("board", .5 + i * .2, 0) for i in range(5)] + [("bench", 0, 0)] * 2
+    same = {"PC 1440": stands(many), "PC 1280": stands(many, dev=PC2), "폰": stands(many, dev=PHONE), "순서를 뒤집은 자료": stands(many, flip=True), "뉴욕 시간대": stands(many, tz="America/New_York"), "연출 켬": None, "30분 전에 연 화면": None}
+    for k, q, back in (("연출 켬", "mode=now&motion=1&weather=clear-day", 0), ("30분 전에 연 화면", "mode=now&motion=0&weather=clear-day", 30)):
+        g, srv = opened(many, q=q, at=FOLK_AT - dt.timedelta(minutes=back))
+        if back:
+            g.clock.run_for(back * 60000)
+            g.wait_for_timeout(300)
+        same[k] = g.evaluate(STAND_JS)
+        g.context.close()
+        srv.shutdown()
+    ref = {i: v[:2] for i, v in same["PC 1440"].items() if v[2]}
+    diff = {k: sum(v[i][:2] != w and (k != "연출 켬" or v[i][0] != w[0]) for i, w in ref.items()) for k, v in same.items()}      # 연출 켬은 그 동네 안에서 거닐 수 있어 동네만 본다
+    C.check("Z3", "나눠 선 이웃은 PC·폰·시간대·자료 순서·연 때가 달라도 같은 동네 같은 자리", len(ref) >= 14 and not any(diff.values()), str(diff))
+    odd = [("base = Math.floor(rng(`${f.id}~home`)() * 3) + turn;", "base = Math.floor(rng(`${f.id}~home`)() * 3) + turn + (innerWidth % 3);")]
+    x = [{i: v[0] for i, v in stands(many, subs=odd, dev=dv).items()} for dv in (PC, PHONE, {"viewport": {"width": 1441, "height": 900}})]
+    C.check("Z3", "자 검사: 창마다 자리가 다른 사본은 걸린다", x[0] != x[1] or x[0] != x[2], f"다른 이웃 {sum(x[0][i] != x[2][i] for i in x[0])}")
+    # Z4 새 이웃 하나
+    hours = [i * .5 for i in range(0, 20)]
+    packs = [[("board", 3 + (i * k) % 9, 0) for i in range(n)] for n, k in ((8, 1), (13, 2), (14, 3), (19, 5), (24, 7))]
+    more = [p + [("board", 6, 0)] for p in packs]
+
+    def moved(subs):
+        o = tries(packs[0], hours, subs, packs[1:] + more)
+        return [sum(p[i][0] != q[i][0] for i in p) for A, B in zip(o[:5], o[5:]) for p, q in zip(A, B)]
+    m = moved(())
+    C.check("Z4", "새 이웃이 하나 와도(여덟~스물넷, 스무 시각씩) 동네를 바꾸는 앞사람은 많아야 둘", len(m) == 100 and max(m) <= 2, f"가장 많이 {max(m)} · 평균 {sum(m) / len(m):.2f}")
+    m = moved([("rng(`${f.id}~home`)", "rng(`${f.id}~home${folk.length}`)")])
+    C.check("Z4", "자 검사: 하나 늘면 모두 다시 뽑는 사본은 걸린다", max(m) > 2, f"가장 많이 {max(m)}")
+    # Z5 붐비면
+    busy = [("board", 2.8 - i * .1, i == 0) for i in range(12)] + [("fountain", 6, 0)] * 2
+    ids = [f"ag_{(i * 7919 + 13) % 65536:04x}{i:012x}" for i in range(14)]
+
+    def crowdy(subs=()):
+        r = stands(busy, subs=subs)
+        held = [i for i in ids if not r[i][2]]
+        return len(held), r[ids[0]][2], [ids.index(i) for i in ids[:12] if r[i][2]], tally(r)
+    n, gone, out, c = crowdy()
+    C.check("Z5", "방금 온 열둘이 게시판에 몰리면 아홉만 남고, 말풍선이 뜬 이웃을 빼고 가장 오래전에 행동한 셋이 옮긴다", n == 9 and not gone and out == [1, 2, 3] and c["center"] == 9, f"남음 {n} · 말풍선 이웃 옮김 {gone} · 옮긴 차례 {out} · {c}")
+    n, gone, out, c = crowdy([("fs.filter((f) => !f.bubble && !f.typeTag && !f.quiet)", "fs.filter((f) => true)")])
+    C.check("Z5", "자 검사: 말풍선이 뜬 이웃도 옮기는 사본은 걸린다", gone, f"옮긴 차례 {out}")
+    # Z6 걸어서
+    walk_rows = [("board", 2.955, 0)] + [("board", .5, 0)] * 7 + [("bench", 0, 0)] * 4     # 14:02:42 에 세 시간 → 14:04 칸에 나선다. 중앙 일곱·샘과 정원 넷이라 빈 시장 거리로
+
+    def ride(subs=()):
+        g, srv = opened(walk_rows, subs=subs, q="mode=now&motion=1&weather=clear-day")
+        first = g.evaluate("(i) => { const p = Plaza.stats().iso.people.find((x) => x.id === i); return [p.at[0], p.at[1], p.walking]; }", ids[1])
+        pos, tr = first, []
+        for _ in range(1100):
+            g.clock.run_for(250)
+            tr.append(g.evaluate("(i) => { const s = Plaza.stats(), p = s.iso.people.find((x) => x.id === i), q = s.stands.find((x) => x.id === i); return [p.at[0], p.at[1], p.walking, !!q.roam, q.at[0]]; }", ids[0]))
+            if tr[-1][3] and not tr[-1][2] and abs(tr[-1][0] - tr[-1][4]) < 45:
+                break
+        g.context.close()
+        srv.shutdown()
+        doors = [X0[d] + geo.px(geo.load(d), *o[0])[0] for d in X0 for o in geo.DOORS[d] if o]
+        jumps = [(round(p[0]), round(q[0])) for p, q in zip(tr, tr[1:]) if math.dist(p[:2], q[:2]) > 60]
+        off = [j for j in jumps if min(abs(j[0] - x) for x in doors) > 40 or min(abs(j[1] - x) for x in doors) > 40]
+        end = tr[-1]
+        return {"처음 튐": first[2], "문 건넘": len(jumps) - len(off), "문 밖에서 튐": off, "끝": [round(v) for v in end[:2]], "옮김": end[3], "걸은 표본": sum(t[2] for t in tr), "동네": "west" if end[0] < 0 else "center" if end[0] < 1376 else "east"}
+    r = ride()
+    C.check("Z6", "세 시간이 지난 이웃이 문으로 걸어 나가 옆 동네 문으로 들어와 선다: 문 밖에서 튄 자리 0", r["옮김"] and not r["문 밖에서 튐"] and r["걸은 표본"] > 8 and (r["동네"] == "center" or r["문 건넘"] >= 1), str(r))
+    C.check("Z6", "사람이 없는 시장 거리로 갔다", r["동네"] == "west", r["동네"])
+    x = ride([("    return routeTo(f, f.target);\n", "    f.pos = f.target.slice(); return [];\n")])
+    C.check("Z6", "자 검사: 그 자리로 바로 옮기는 사본은 걸린다", bool(x["문 밖에서 튐"]), str(x))
+    g, srv = opened(quiet, q="mode=now&motion=1&weather=clear-day", wait=0)
+    s0 = g.evaluate("() => Plaza.stats().iso.people.map((p) => { const s = Plaza.stats().stands.find((x) => x.id === p.id); return [s.d, p.at[0] < 0 ? 'west' : p.at[0] < 1376 ? 'center' : 'east']; })")
+    g.context.close()
+    srv.shutdown()
+    C.check("Z6", "처음 열면 걸어오는 모습 없이 이미 제 동네에 있다(연출 켬)", len(s0) == 14 and all(p == q for p, q in s0), str(s0[:3]))
+    # Z7 늘어날 때
+    seats = json.loads((geo.HERE / "layout" / "seats.json").read_text(encoding="utf-8"))
+    bad = []
+    for d in X0:
+        M, h = Mask(d), TALL[d]
+        for i, (x, y, w) in enumerate(seats[d]["roam"]):
+            bad += [(d, x, y, f)] if (f := stand_faults(M, d, x, y, seats[d]["lotRoom"], geo.CARD if d == "center" else None)) else []
+            bad += [(d, x, y, "겹침")] if any(abs(x - q[0]) < .7 * h and abs(y - q[1]) < h for q in seats[d]["roam"][:i]) else []
+            bad += [(d, x, y, "상인")] if d == "west" and any(abs(x - vx) < .7 * h and abs(y - vy) < h for vx, vy in (geo.px(M.G, *v["c"]) for v in geo.vendors(M.G))) else []
+    C.check("Z7", "지낼 자리 마흔 곳 넘게: 바닥 안, 물건·상인·빈 땅(W1 눈사람 자리)·서로와 안 겹침", not bad and sum(len(seats[d]["roam"]) for d in X0) >= 40, f"{ {d: len(seats[d]['roam']) for d in X0} } · 걸림 {bad[:3]}")
+
+    def folks(n, k):
+        z = ["board", "board", "fountain", "board", "cafe", "board", "fountain", "market"]
+        return [("bench", 0, 0) if (i * 7 + k) % 11 == 0 else (z[(i + k) % 8], .4 + (i * (k + 3) * 1.7) % 20, 0) for i in range(n)]
+
+    def packed(n, subs=()):
+        out = 0
+        for o in tries(folks(n, 0), [0, 2, 4, 6, 8], subs, [folks(n, k) for k in range(1, 8)]):
+            for s in o:
+                v = [(q[0], *map(float, q[1].split(","))) for q in s.values() if not q[3]]
+                out += sum(p[0] == q[0] and abs(p[1] - q[1]) < .7 * TALL[p[0]] and abs(p[2] - q[2]) < TALL[p[0]] for i, p in enumerate(v) for q in v[:i])
+        return out
+    p = {n: packed(n) for n in (20, 30, 40)}
+    C.check("Z7", "지어낸 20·30·40명 × 마흔 장면: 몸이 겹친 쌍 0", not any(p.values()), str(p))
+    x = packed(30, [("(whole ? o.some((b) => m.some((x) => overlap(x, b))) : overlap(m[0], o[0]))", "false")])
+    C.check("Z7", "자 검사: 남을 안 비키는 사본은 걸린다", x > 0, f"쌍 {x}")
+    faults, see = {}, {}
+    for n in (30, 40):
+        for nm, dv in (("PC", PC), ("폰", PHONE)):
+            g, srv = opened(folks(n, 2), dev=dv)
+            for d in X0:
+                g.evaluate("(d) => Plaza.district(d)", d)
+                g.clock.run_for(900)
+                g.wait_for_timeout(120)
+                q = g.evaluate(BOX_JS)
+                see[n, nm, d] = sum(on(z["face"], q["w"], q["h"]) for z in q["people"])
+                if any(hits(q).values()):
+                    faults[n, nm, d] = {k: v for k, v in hits(q).items() if v}
+            g.context.close()
+            srv.shutdown()
+    C.check("Z7", "30·40명의 세 동네 화면(PC·폰 시작): 얼굴·이름표 겹침 0", not faults, f"{faults} · 보이는 이웃 { {f'{k[0]} {k[1]}': [see[(*k, d)] for d in X0] for k in ((30, 'PC'), (30, '폰'), (40, 'PC'), (40, '폰'))} }")
+    # Z8 글과 수
+    g, srv = opened(quiet)
+    st = g.evaluate(STAND_JS)
+    ko = {"west": "시장 거리", "center": "중앙 광장", "east": "샘·정원"}
+    tip = g.evaluate("() => Object.fromEntries([...document.querySelectorAll('#pzFigures .pz-agent')].map((e) => [e.dataset.id, [e.title, !!e.querySelector('.pz-bubble')]]))")
+    bad = [i for i, v in st.items() if f"산책 중 · {ko[v[0]]} 쪽" not in tip[i][0] or tip[i][1]]
+    C.check("Z8", "나눠 선 이웃의 툴팁은 「산책 중 · ○○ 쪽」, 말풍선은 없다", not bad and len(st) == 14, str(list(tip.values())[:2]))
+    dots = g.evaluate("() => Object.fromEntries([...document.querySelectorAll('#pzMap [data-to]')].map((e) => [e.dataset.to, [e.querySelectorAll('i').length, parseInt(e.querySelector('em').textContent)]]))")
+    C.check("Z8", "작은 지도의 점과 동네별 수 = 보이는 자리", all(dots[d] == [n, n] for d, n in tally(st).items()), f"{dots} · {tally(st)}")
+    one = next(i for i, v in st.items() if v[0] == "west")
+    g.evaluate("(i) => document.querySelector(`#pzFigures .pz-agent[data-id='${i}']`).click()", one)
+    for _ in range(30):
+        g.clock.run_for(200)
+        g.wait_for_timeout(40)
+        if g.evaluate("() => !!document.querySelector('#pzWho .pz-whonow')"):
+            break
+    txt = g.evaluate("() => (document.querySelector('#pzWho .pz-roaming') || {}).textContent || ''")
+    C.check("Z8", "누르면 나오는 창: 그림 자리는 연출이고 기록이 아니라고 적고, 마지막에 한 일의 자리를 따로 적는다", "시장 거리에서 산책 중" in txt and "기록이 아니에요" in txt and ("게시판" in txt or "분수" in txt), txt)
+    g.context.close()
+    srv.shutdown()
+    # Z9 천천히, 저마다 다른 때
+    base = [("board", 30, 0) for _ in range(14)]
+    ts = [round(-4 + i / 30, 4) for i in range(30 * 24)]          # 10:00 부터 24시간, 2분 칸
+
+    def drift(subs=()):
+        o = tries(base, ts, subs)[0]
+        mv = [sum(p[i][0] != q[i][0] for i in p) for p, q in zip(o, o[1:])]
+        night = sum(n for n, t in zip(mv, ts[1:]) if (14 + t) % 24 >= 23.04 or (14 + t) % 24 < 7)
+        return {"한 칸 최대": max(mv), "한 이웃 하루": round(sum(mv) / 14, 2), "밤": night}
+    d = drift()
+    C.check("Z9", "조용한 열넷을 하루 동안: 한 이웃이 하루 두세 번(1.5~5) 동네를 바꾸고, 2분 칸에 많아야 셋이 움직이고, 밤(23~07시)에는 아무도 안 바꾼다", d["한 칸 최대"] <= 3 and 1.5 <= d["한 이웃 하루"] <= 5 and d["밤"] == 0, str(d))
+    x = drift([("dayClock(t) / ROAM_TURN_MS + rng(`${f.id}~turn`)()", "dayClock(t) / ROAM_TURN_MS")])
+    C.check("Z9", "자 검사: 모두 같은 때 옮기는 사본은 걸린다", x["한 칸 최대"] > 3, str(x))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work")
     ap.add_argument("--capture")
-    ap.add_argument("--only", help="map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,roll,doing,blink,home,flat,load,open,shop,snack,mix 가운데 쉼표로")
+    ap.add_argument("--only", help="map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,roll,doing,blink,home,flat,load,open,shop,snack,mix,spread 가운데 쉼표로")
     ap.add_argument("--flat-before", default="85c2943", help="?view=flat 이 같아야 할 앞 판 커밋")
     a = ap.parse_args()
     from playwright.sync_api import sync_playwright
@@ -2708,7 +2929,7 @@ def main():
     cap = Path(a.capture) if a.capture else None
     if cap:
         cap.mkdir(parents=True, exist_ok=True)
-    want = set((a.only or "map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,roll,doing,blink,home,flat,load,open,shop,snack,mix").split(","))
+    want = set((a.only or "map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,roll,doing,blink,home,flat,load,open,shop,snack,mix,spread").split(","))
     errs: list = []
     url, srv = serve(site(work, "main"))
     with sync_playwright() as p:
@@ -2758,6 +2979,8 @@ def main():
             snack_checks(b, work, errs)
         if "mix" in want:
             mix_checks(b, work, errs)
+        if "spread" in want:
+            spread_checks(b, work, errs)
         if "flat" in want:
             flat_checks(b, work, url, errs, a.flat_before, shots)
         b.close()
