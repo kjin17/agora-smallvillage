@@ -246,7 +246,22 @@ def run(data: Path, work: Path, capture: Path | None) -> Checks:
             want_chip = {k: f"⏳ 답할 차례 {wait_hours(v[1], now_ms)}" for k, v in owe.items() if v[1]}
             C.check(G, "이름표 아래 띠 = 그 이웃 · 기다린 시간(requests 단계 시각)", {c["id"]: c["text"] for c in chips} == want_chip, f"화면 {chips} · 기대 {want_chip}")
             lines = pg.evaluate("[...document.querySelectorAll('#pzLinks .oweline')].map((l) => l.dataset.request)")
-            C.check(G, "끈(점선) = 띠마다 하나 (같은 동네일 때)", sorted(lines) == sorted(v[0] for v in owe.values()), f"끈 {lines}")
+            # 12-27 부터 3시간 조용한 이웃은 다른 동네에 나눠 선다: 끈은 둘이 같은 동네에 서 있을 때만(기다리는 쪽은 stats().owe 의 wait)
+            at = {x["id"]: x["d"] for x in pg.evaluate("Plaza.stats().stands")}
+            here = [o["request"] for o in pg.evaluate("Plaza.stats().owe") if at.get(o["id"]) and at.get(o["id"]) == at.get(o["wait"])]
+            C.check(G, "끈(점선) = 둘이 같은 동네에 선 띠마다 하나, 다른 동네면 없음", sorted(lines) == sorted(here), f"끈 {lines} · 같은 동네 {here}")
+            near = json.loads(json.dumps(snap))
+            for r in near["plaza"]["residents"]:      # 모두 방금 게시판에서 행동하면 둘 다 중앙이다
+                if r["id"] in owe or r["id"] in {o["wait"] for o in pg.evaluate("Plaza.stats().owe")}:
+                    r.update(zone="board", dim=False, last_action={"kind": "post_created", "at": near["generated"], "event_id": "ev_near"})
+            nsite = plaza_site(work / "site_near", data)
+            (nsite / "public" / "snapshot.json").write_text(json.dumps(near, ensure_ascii=False), encoding="utf-8")
+            nurl, nsrv = serve(nsite)
+            nctx, npg = open_page(browser, nurl, "mode=now&motion=0", when, errs)
+            lines = npg.evaluate("[...document.querySelectorAll('#pzLinks .oweline')].map((l) => l.dataset.request)")
+            nctx.close()
+            nsrv.shutdown()
+            C.check(G, "둘 다 방금 행동해 중앙에 서면 끈이 띠마다 하나", len(owe) > 0 and sorted(lines) == sorted(v[0] for v in owe.values()), f"끈 {lines}")
 
             # 2. 관계 한 장 — 선이 가장 많은 이웃 둘
             G = "관계 한 장"
