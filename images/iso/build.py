@@ -1,10 +1,10 @@
 """입체 광장 그림 묶기. 새 배경이나 새 캐릭터 조각이 오면 이것만 다시 돌린다.
 
-  python3 images/iso/build.py --bg <배경 폴더> --cut <캐릭터 조각 폴더> [--sprout <새싹 조각 폴더>] [--final]
+  python3 images/iso/build.py --bg <배경 폴더> --cut <캐릭터 조각 폴더> [더할 조각 폴더 …] [--sprout <새싹 조각 폴더>] [--final]
 
 들어오는 것
   배경 폴더     <west|center|east>_<day|night|dusk|gray|snow|snow-night>.webp|png (layout/ 의 frame 전체). 없는 변형은 화면이 day 로 대신한다
-  조각 폴더     MANIFEST.json 과 stand_<캐릭터>.png, walkf_<캐릭터>_0~3, walkb_<캐릭터>_0~3, act_<동작>_<캐릭터>_0~1, bard_<동작>[_n]
+  조각 폴더     여럿이면 차례로 더한다. MANIFEST.json 과 stand_<캐릭터>.png, walkf_<캐릭터>_0~3, walkb_<캐릭터>_0~3, act_<동작>_<캐릭터>_0~1, bard_<동작>[_n]
 나가는 것 (images/gemini/iso/, 서버가 img/iso/ 로 낸다)
   bg/<동네>_<변형>.webp, bg/<동네>_<변형>_s.webp(폰 시작용)      배경. 물건까지 다 그려져 있다
   occ/<동네>_<변형>.webp                                        가림 조각: 배경에서 물건 마스크대로 오려 색이 늘 배경과 같다
@@ -104,13 +104,13 @@ def clean(im):
     return Image.fromarray(a.round().clip(0, 255).astype(np.uint8))
 
 
-def sheet(cut, M, names, dst, q):
+def sheet(M, names, dst, q):
     """조각들을 가로 한 줄로. 칸 = [x, y, 폭, 높이, 발 x, 발 y] (시트 px)"""
     cells, x, hh, top = {}, 0, 0, 0
     ims = []
     for pose, n in names:
         m = M[n]
-        im = clean(Image.open(cut / m.get("file", f"{n}.png")).convert("RGBA"))
+        im = clean(Image.open(m["path"]).convert("RGBA"))
         an, r = list(m["anchor"]), m["scale"] * UNIT * CP
         if "left" in m.get("front", ""):
             im = im.transpose(Image.FLIP_LEFT_RIGHT)
@@ -130,32 +130,38 @@ def sheet(cut, M, names, dst, q):
     return {"w": x, "h": hh, "p": cells}, n, top
 
 
-def characters(cut):
-    M = json.loads((cut / "MANIFEST.json").read_text(encoding="utf-8"))["pieces"]
-    M = {k: v for k, v in M.items() if (cut / v.get("file", f"{k}.png")).exists()}
+def characters(cuts):
+    M = {}
+    for cut in cuts:
+        P = json.loads((cut / "MANIFEST.json").read_text(encoding="utf-8"))["pieces"]
+        new = {k: {**v, "path": cut / v.get("file", f"{k}.png")} for k, v in P.items()}
+        new = {k: v for k, v in new.items() if v["path"].exists()}
+        if twice := sorted(set(M) & set(new)):
+            sys.exit(f"두 폴더에 같은 이름의 조각이 있음: {twice[:5]}")
+        M.update(new)
     pool = json.loads((REPO / "images" / "gemini" / "chars" / "pool.json").read_text(encoding="utf-8"))["pool"]
     want = [p["id"] for p in pool]
     out, sizes = {}, {}
     for c in want + ["bard"]:
         if f"stand_{c}" not in M:
             continue
-        s, n, tall = sheet(cut, M, [("stand", f"stand_{c}")], OUT / "chars" / f"{c}_s.webp", 86)
+        s, n, tall = sheet(M, [("stand", f"stand_{c}")], OUT / "chars" / f"{c}_s.webp", 86)
         e = {"tall": round(tall, 3), "s": s}
         sizes[f"{c}_s"] = n
         walk = [(f"{k}_{i}", f"{k}_{c}_{i}") for k in ("walkf", "walkb") if all(f"{k}_{c}_{i}" in M for i in range(4)) for i in range(4)]
         if walk:
-            e["w"], sizes[f"{c}_w"], _ = sheet(cut, M, walk, OUT / "chars" / f"{c}_w.webp", 84)
+            e["w"], sizes[f"{c}_w"], _ = sheet(M, walk, OUT / "chars" / f"{c}_w.webp", 84)
         acts = []
         for k in sorted(M):
             m = re.fullmatch(rf"act_([a-z]+)_{c}_(\d)", k) or (re.fullmatch(r"bard_([a-z_]+?)(?:_(\d))?", k) if c == "bard" else None)
             if m:
                 acts.append((f"{m.group(1)}_{m.group(2) or 0}", k))
         if acts and c == "bard":
-            e["a"], sizes[f"{c}_a"], _ = sheet(cut, M, acts, OUT / "chars" / f"{c}_a.webp", 84)
+            e["a"], sizes[f"{c}_a"], _ = sheet(M, acts, OUT / "chars" / f"{c}_a.webp", 84)
         elif acts:   # a.f = 동작마다 그 장의 [폭, 높이], a.p = 칸(자리는 그 장 안에서)
             e["a"] = {"f": {}, "p": {}}
             for act in sorted({p.rsplit("_", 1)[0] for p, _ in acts}):
-                sh, n, _ = sheet(cut, M, [x for x in acts if x[0].rsplit("_", 1)[0] == act], OUT / "chars" / f"{c}_a_{act}.webp", 84)
+                sh, n, _ = sheet(M, [x for x in acts if x[0].rsplit("_", 1)[0] == act], OUT / "chars" / f"{c}_a_{act}.webp", 84)
                 e["a"]["f"][act] = [sh["w"], sh["h"]]
                 e["a"]["p"].update(sh["p"])
                 sizes[f"{c}_a"] = sizes.get(f"{c}_a", 0) + n
@@ -166,7 +172,7 @@ def characters(cut):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bg", type=Path, required=True)
-    ap.add_argument("--cut", type=Path, required=True)
+    ap.add_argument("--cut", type=Path, nargs="+", required=True)
     ap.add_argument("--sprout", type=Path)
     ap.add_argument("--final", action="store_true")
     a = ap.parse_args()
@@ -201,7 +207,7 @@ def main():
         f.unlink()
     chars, sz, miss = characters(a.cut)
     sizes.update(sz)
-    doc["chars"] = chars
+    doc["chars"] = {c: pack(e) for c, e in chars.items()}
     doc["card"] = geo.CARD
     # 비밀 검사가 이중 대괄호를 위키 링크로 읽지 않게 사이를 띄운다
     js = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).replace("[[", "[ [").replace("]]", "] ]")
@@ -221,6 +227,23 @@ def main():
     print("동작이 모자란 캐릭터:", short or "없음", "· 동작", sum(len(e["a"]["f"]) for c, e in chars.items() if c != "bard" and "a" in e), "가지")
     if (miss or short) and a.final:
         sys.exit(1)
+
+
+def pack(e) -> dict:
+    """화면이 받는 글자를 줄인다: 칸은 한 줄로 2px 씩 띄워 붙어 있으니 [폭, 높이, 발 x, 발 y] 만 이어 적고, 칸 x 와 장 크기는 화면(web/plaza.js 의 isoUnpack)이 셈한다.
+    s = 선 모습, w = 걷기 여덟 칸(앞 넷, 뒤 넷), a = 동작마다 그 칸들. 이야기꾼은 동작이 한 장이라 b"""
+    row = lambda *cells: [v for q in cells for v in q[2:]]
+    out = {"tall": e["tall"], "s": row(e["s"]["p"]["stand"])}
+    if "w" in e:
+        if [k for k in e["w"]["p"]] != [f"walk{d}_{i}" for d in "fb" for i in range(4)]:
+            sys.exit("걷기는 앞뒤 네 칸씩이어야 함")
+        out["w"] = row(*e["w"]["p"].values())
+    if "a" in e:
+        acts = {}
+        for k, q in e["a"]["p"].items():
+            acts.setdefault(k.rsplit("_", 1)[0], []).append(q)
+        out["a" if "f" in e["a"] else "b"] = {n: row(*q) for n, q in acts.items()}
+    return out
 
 
 COMMON = ["cheer", "doze", "sit", "talk", "thanks", "wave", "wonder", "write"]

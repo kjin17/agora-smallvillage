@@ -738,16 +738,16 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso .pz-agent.flip .pz-body, .pz-iso .pz-narr.flip .pz-nbody { transform: scaleX(-1); }
 .pz-iso .pz-narr.walking .pz-nbody { animation: none; }
 .pz-iso .pz-narr.slip .pz-ntag { visibility: hidden; }
-.pz-iso .pz-spr { position: absolute; display: block; background-repeat: no-repeat; }
+.pz-iso :is(.pz-spr, .pz-old) { position: absolute; display: block; background-repeat: no-repeat; }
 .pz-iso .pz-shade { position: absolute; left: -29px; top: -15px; width: 64px; height: 30px; background: radial-gradient(closest-side, rgba(84, 54, 28, .42), rgba(84, 54, 28, .22) 50%, rgba(84, 54, 28, 0)); }
-.pz-iso .pz-agent.dim .pz-spr { opacity: .62; }
-.pz-iso .pz-agent.rest .pz-spr { opacity: .85; }
+.pz-iso .pz-agent.dim :is(.pz-spr, .pz-old) { opacity: .62; }
+.pz-iso .pz-agent.rest :is(.pz-spr, .pz-old) { opacity: .85; }
 .pz-iso .pz-agent:focus-visible { outline: none; }
 .pz-iso .pz-agent:focus-visible .pz-tag { outline: 2px solid var(--pz-blue); outline-offset: 2px; }
-.pz-iso .pz-stage[data-mood=night] .pz-spr, .pz-iso .pz-stage[data-mood=snow-night] .pz-spr { filter: brightness(.84) saturate(.92); }
-.pz-iso .pz-stage[data-night=tint] .pz-spr { filter: none; }
-.pz-iso .pz-stage[data-mood=dusk] .pz-spr { filter: sepia(.14) saturate(1.06) brightness(.97); }
-.pz-iso .pz-stage[data-mood=gray] .pz-spr { filter: saturate(.9) brightness(.96); }
+.pz-iso .pz-stage[data-mood=night] :is(.pz-spr, .pz-old), .pz-iso .pz-stage[data-mood=snow-night] :is(.pz-spr, .pz-old) { filter: brightness(.84) saturate(.92); }
+.pz-iso .pz-stage[data-night=tint] :is(.pz-spr, .pz-old) { filter: none; }
+.pz-iso .pz-stage[data-mood=dusk] :is(.pz-spr, .pz-old) { filter: sepia(.14) saturate(1.06) brightness(.97); }
+.pz-iso .pz-stage[data-mood=gray] :is(.pz-spr, .pz-old) { filter: saturate(.9) brightness(.96); }
 .pz-iso .pz-under { position: absolute; left: 0; top: 0; z-index: 910; width: max-content; display: flex; flex-direction: column; align-items: center; gap: 1px;
   transform-origin: 50% 0; transform: translate(calc(-50% + var(--tx, 0px)), 4px) scale(var(--pz-tu, 1)); }
 .pz-iso .pz-agent[data-tag=above] .pz-under { transform-origin: 50% 100%; transform: translate(calc(-50% + var(--tx, 0px)), calc(-100% - var(--h) - 4px)) scale(var(--pz-tu, 1)); }
