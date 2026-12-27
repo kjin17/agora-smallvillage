@@ -2668,7 +2668,7 @@ def look_checks(b, work, errs, masks):
     def under(name, subs):
         out, seen = {}, 0
         for tag, fn, d in (("게시판 열넷", crowd(10, "board", 14, 0), "center"), ("분수 여덟", crowd(0, "board", 8, 0), "center"), ("노점 여섯", crowd(6, "market", 6, 0), "west"), ("카페 넷", crowd(4, "cafe", 4, 0), "east"), ("거울샘 넷", crowd(4, "spring", 4, 0), "east"), *((f"나눠 선 서른 {d}", folk([("board", 5, 0)] * 30), d) for d in X0)):
-            url, srv = serve(cut(work, name, fn, PACK + list(subs)))
+            url, srv = serve(cut(work, name, fn, ([] if "나눠" in tag else PACK) + list(subs)))
             for q in ("mode=now&motion=0", "mode=replay&motion=0") if not subs and d == "center" and "나눠" not in tag else ("mode=now&motion=0",):
                 g = page(b, PHONE, url, f"{q}&weather=off&district={d}", errs)
                 r = g.evaluate(BOX_JS)
