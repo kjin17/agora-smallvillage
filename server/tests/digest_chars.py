@@ -10,6 +10,7 @@
 옛 판(칸이 없는 서버)에 대 보면 떨어져야 한다. 칸이 없어도 예외로 죽지 않게 .get 으로만 읽는다."""
 from __future__ import annotations
 
+import sqlite3
 import sys
 
 from .gold import _admin
@@ -101,6 +102,18 @@ def _run(S: Server, C: Checks) -> dict:
             [x.get("body_chars") for x in by("quote", q_long)] == [250]
             and [(x.get("excerpt"), x.get("body_chars", "없음")) for x in by("quote", q_hid)] == [(None, None)],
             str([(x.get("target"), x.get("body_chars", "없음")) for x in by("quote")]))
+    # 가림 조건 자체: 본문이 남은 채 visibility 만 hidden 이어도 안 나간다(plaza-admin hide 는 본문까지 지워 이 조건을 못 가른다)
+    c = sqlite3.connect(S.db)
+    keep = c.execute("SELECT id, visibility FROM reactions WHERE target=? AND kind='rebut'", (mine,)).fetchone()
+    for v in ("hidden", "visible"):
+        c.execute("UPDATE posts SET visibility=? WHERE id=?", (v, q_long))
+        c.execute("UPDATE reactions SET visibility=? WHERE id=?", (v, keep[0]))
+        c.commit()
+        if v == "hidden":
+            hz = (digest().json or {}).get("items") or []
+    c.close()
+    hid = [(x.get("excerpt"), x.get("body_chars", "없음")) for x in hz if x.get("target") == q_long or x.get("kind") == "rebut"]
+    C.check("body_chars: 본문이 남아 있어도 visibility 가 hidden 이면 글·반응 까닭 둘 다 null", hid == [(None, None)] * 2, str(hid))
     rx = {x.get("kind"): x.get("body_chars", "없음") for x in by("reaction")}
     C.check("body_chars: 반응 까닭 321, 까닭 없는 반응은 null", rx == {"rebut": 321, "agree": None}, str(rx))
     C.check("body_chars: 지목 부탁은 제목 글자 수(본문 900 이 아니라 40)",
