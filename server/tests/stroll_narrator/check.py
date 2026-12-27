@@ -54,7 +54,7 @@
   N25 나눠 선 열넷·서른 명 사이에서도 세 동네 어디서나 안 갇힌다(12-27, --only packed)
   N18~N23 한 명이 세 동네를 돈다(12-27, 입체만, --only tour): 24시간 표본에서 다섯 화면(동네 셋·폰·다시 보기)이 모두 시간표의 한 동네, 지도의 두루마리 = 실제,
      문으로 걸어 나가 문으로 걸어 들어옴(순간 이동 0, 머문 시간 = 시간표), 게시판 열셋과 문이 막힌 자료, 연출 끔은 중앙에만, 칸 도중에 열면 문이 아닌 자리, 폰에서 화면을 옮겨도 걸어서 옴. 자 검사 여덟
-  N24 PC 는 화면 아래로 안 내려간다(12-27, 입체만, --only low): 이웃 둘·눈, 이웃 일곱·맑음의 시장과 붐비는 중앙·샘·정원 × 1920·1440·1280 에서 머무는 내내 몸의 9할 넘게 화면 안.
+  N24 화면 아래로 안 내려간다(12-27, 입체만, --only low. 폰 시장도): 이웃 둘·눈, 이웃 일곱·맑음의 시장과 붐비는 중앙·샘·정원 × 1920·1440·1280 에서 머무는 내내 몸의 9할 넘게 화면 안.
      화면 안쪽 길이 이웃으로 다 막히면 갇히는 대신 잠깐 내려가서라도 제때 나간다. 자 검사: 화면 아래 칸을 안 가리는 사본(앞 판), 무슨 일이 있어도 안 내려가는 사본
      이야기꾼이 보는 동네에 늘 있다고 본 판정은 그 동네에 있는 시각으로 옮겨 잰다(wait_home). 머무는 시간보다 오래 보는 판정(N13·N17)은 한 동네에 붙여 둔 사본(HOLD)으로 걷는 규칙만 잰다
 올리기 잡(ops/plaza_narration_push.py): 접속 실패·시간 초과는 다음 회차에 다시·종료 코드 1, 내용 거절은 한 번만·종료 코드 1, 기록과 출력에 주소·키 경로 0
@@ -2381,9 +2381,9 @@ def packed_checks(C, browser, work: Path) -> None:
         P.close()
         srv.shutdown()
         return {**judge_watch(w), "loiter": loiter(w), "err": P.errs, "on": on}
-    q = {(d, n): among(d, n) for n in (14, 30) for d in ("west", "center", "east")}
-    C.check(G, "N25 나눠 선 열넷·서른 명 × 세 동네(3분씩): 이야기꾼이 60초 넘게 한자리에 안 갇히고, 순간 이동·숨음·이웃 겹침 0, 세 동네에 고르게",
-            all(j["loiter"] <= 60 and not (j["touch"] or j["jumps"] or j["err"] or j["hidden"]) and max(j["on"].values()) - min(j["on"].values()) <= 2 for j in q.values()),
+    q = {(d, n): among(d, n) for n in (14, 30, 36) for d in ("west", "center", "east")}
+    C.check(G, "N25 나눠 선 열넷·서른·서른여섯 명 × 세 동네(3분씩): 이야기꾼이 60초 넘게 한자리에 안 갇히고, 순간 이동·숨음·이웃 겹침 0, 시장은 일곱까지",
+            all(j["loiter"] <= 60 and not (j["touch"] or j["jumps"] or j["err"] or j["hidden"]) and j["on"]["west"] <= 7 and abs(j["on"]["center"] - j["on"]["east"]) <= 1 for j in q.values()),
             {f"{k[0]} {k[1]}명": (j["loiter"], j["walked"], j["touch"][:1], j["jumps"], j["hidden"], j["on"]) for k, j in q.items()})
 
     def nook(name, sub):
@@ -2675,7 +2675,7 @@ def low_checks(C, browser, work: Path) -> None:
         url, srv = serve(make_site(work, name, narr=narr, js_sub=[*SLOW_DRAW, *(PACK if snap else []), *sub], snap_fn=snap))
         try:
             hh, mm, ss = map(int, at.split(":"))
-            P = tour_open(browser, url, d, NOW_WALL.replace(hour=hh, minute=mm, second=ss), vw=vw, vh=PCS[vw], q=f"/?mode=now&motion=1&weather={wx}")
+            P = tour_open(browser, url, d, NOW_WALL.replace(hour=hh, minute=mm, second=ss), vw=vw, vh=PCS.get(vw, 844), q=f"/?mode=now&motion=1&weather={wx}")
             w, end = [], 190 if d == "center" else 130
             if hook:      # 들어온 지 20초쯤에 안쪽에 세우고 막는다. 화면이 1분쯤 뒤에 이웃을 제자리로 돌려보내니 표본마다 다시 세운다
                 P.pg.clock.run_for(24000)
@@ -2696,6 +2696,13 @@ def low_checks(C, browser, work: Path) -> None:
     show = lambda x: {f"{k[0]} {k[1]} {k[2]}": (j["least"], j["secs"], j["times"]) for k, j in x.items()}
     x = low("low", SCENES)
     C.check(G, "N24 PC 폭 셋: 시장(이웃 둘·눈, 이웃 일곱·맑음)·붐비는 중앙·샘·정원에 머무는 내내 몸의 9할 넘게 화면 안, 순간 이동 0, 문에서만, 시간표대로", len(x) == 18 and not any(map(off, x.values())), {k: j for k, j in x.items() if off(j)} or f"{len(x)}번, 가장 적게 {min(j['least'] for j in x.values())}")
+    # 폰(12-27 재검수 S4): 시장 바닥은 폰 시작 화면 아래로도 이어진다. 앞 판은 이웃 둘·눈 밤에 117초 가운데 61초를 화면 아래에 있었다
+    PH = {"시장 둘·눈 밤": ("west", west_folk(2), "snow-night"), "시장 일곱·맑음": SCENES["시장 일곱·맑음"], "시장 나눠 선 스물": ("west", many_snapshot(20), "clear-day")}
+    phone = lambda name, keys, sub=(): {(k, 390, at): ride(name, *PH[k], 390, at, sub) for k in keys for at in AT["west"]}
+    x = phone("low_ph", PH)
+    C.check(G, "N24 폰 시장(이웃 둘·눈 밤, 이웃 일곱, 나눠 선 스물): 몸의 반이 화면 아래로 내려간 것 한 번에 3초 안, 순간 이동 0, 문에서만, 시간표대로", len(x) == 6 and all(j["secs"] <= 3 and not (j["jump"] or j["odd"] or j["off"] > 3 or not j["stay"] or j["wrong"]) for j in x.values()), show(x))
+    x = phone("low_ph_m", ("시장 둘·눈 밤",), [("low = S.phone ? isoNarrView().bottom : H", "low = S.phone ? Infinity : H"), ("if (S.phone && from !== null) { const up = pick(", "if (false) { const up = pick(")])
+    C.check(GM, "폰에서 아래를 안 따지는 사본(앞 판) → 폰 판정 틀림", any(j["secs"] > 3 for j in x.values()), show(x))
     # 이야기꾼이 안에 있는데 이웃 열넷이 문 앞을 바닥 위 끝에서 화면 끝까지 막아 섰다: 남의 얼굴을 안 덮는 길은 화면 아래뿐이다
     BLOCK = "() => Plaza.stats().iso.people.forEach((q, i) => Plaza.place(q.id, -300, 484 + i * 21))"
     shut = lambda name, sub=(): {vw: ride(name, "west", west_folk(2), "clear-day", vw, "16:52:50", [*NOOK_HOOK, *sub], BLOCK) for vw in PCS}

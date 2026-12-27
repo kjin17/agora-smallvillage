@@ -184,8 +184,8 @@ def search(d):
 
 
 def roam(d, G, grid, rounds=2600):
-    """지낼 자리 [x, y, 무게]. 서로 몸·이름표가 안 겹치게 가장 많이 놓는다: 한 군데를 비우고 다시 채우기를 되풀이해 나아지면 남긴다(씨앗이 정해져 있어 늘 같은 답).
-    무게: 3 폰 시작 화면 안, 2 그 밖, 1 중앙의 안쪽(방금 온 이웃 몫), 0 폰 시작 화면에서 확대 단추 밑(다른 자리가 없을 때만),
+    """지낼 자리 [x, y, 차례]. 차례가 큰 자리부터 찬다. 서로 몸·이름표가 안 겹치게 가장 많이 놓는다: 한 군데를 비우고 다시 채우기를 되풀이해 나아지면 남긴다(씨앗이 정해져 있어 늘 같은 답).
+    차례: 3 폰 시작 화면 안, 2 그 밖, 1 중앙의 안쪽(방금 온 이웃 몫), 0 폰 시작 화면에서 확대 단추 밑(다른 자리가 없을 때만),
     4 다시 보기에서만 「따라가기」 단추 밑(「지금」에서는 3, 다시 보기에서는 0)"""
     h, (tw, th), k, st = TALL[d], ROAM_TAG[d], G["k"], G["start"]
     span, top = st["span"] * k, (st["top"] - G["view"][1]) * k
@@ -193,7 +193,8 @@ def roam(d, G, grid, rounds=2600):
     l, r, b = cx - span / 2, cx + span / 2, top + 300 * u
     under = [(r - 150 * u, b - 58 * u, r, b + 90), (l, b - 58 * u, l + 100 * u, b + 90)]      # 확대 단추, 다시 보기의 따라가기
     gates = [geo.px(G, *p) for o in geo.DOORS[d] if o for p in o]
-    pts = [p for p in grid if all(math.hypot(p[0] - x, (p[1] - y) * 1.5) > 70 for x, y in gates)]
+    # 문 앞은 비우고, 이름표가 그림 양 끝에 걸리는 칸은 안 쓴다
+    pts = [p for p in grid if all(math.hypot(p[0] - x, (p[1] - y) * 1.5) > 70 for x, y in gates) and tw / 2 + 12 <= p[0] <= geo.W - tw / 2 - 12]
     bs = [((x - .35 * h, y - h, x + .35 * h, y), (x - tw / 2, y + 4, x + tw / 2, y + 4 + th)) for x, y in pts]
     n = len(pts)
     clash = [0] * n
