@@ -1294,7 +1294,7 @@
     return up > 3 ? up * (1 - Math.sin(Math.PI * (((ts - f.own.t0) % ISO_FRAME_MS) / ISO_FRAME_MS))) : 0;
   }
   // ── 눈덩이 굴리며 나아가기(12-27, motion-and-map.md 6.3). 걸음도 공도 칸은 시간이 아니라 간 거리로 넘긴다 ──
-  let RL = null;   // 지금 굴러가거나 녹는 눈덩이
+  let RL = null;
   // 거리(키의 배), 공 반지름(m: 처음·다 컸을 때·한도), 걸음 한 칸(m), 공 한 칸의 각도
   const ROLL_MIN = 1.5, ROLL_MAX = 3, ROLL_R = [0.2, 0.38, 0.48], ROLL_STEP = 0.18, ROLL_CELL = Math.PI / 8, UP = Math.sqrt(3) / 2;
   const ROLL_MS = { grab: 700, back: 800, look: 1500, melt: 2600, drop: 420, hold: 2500, track: 3800, rest: 12000 }, ROLL_FAR = 420;
@@ -1308,7 +1308,7 @@
     return out;
   }
   const isoBallBox = ([x, y], r) => ({ left: x - r, right: x + r, top: y - (UP + 1) * r, bottom: y + (1 - UP) * r }), isoFaceBox = ([x, y], h) => ({ left: x - h * 0.31, right: x + h * 0.31, top: y - h, bottom: y - h * 0.36 });
-  /** 발 p·공 q 가 사람 t 와 부딪히나: 얼굴끼리, 공과 얼굴, 바닥, 앞사람이 공을 가림. g = 틈(px) */
+  /** 발 p·공 q 가 사람 t 와 부딪히나. g = 틈(px) */
   function isoRollHit(p, q, r, t, K, h, g = 3) {
     const o = isoFaceBox(t, h), c = isoBallBox(q, r * K), far = (a) => Math.hypot(a[0] - t[0], (a[1] - t[1]) * 2) / K;
     return overlap(isoFaceBox(p, h), o, g) || overlap(c, o, g) || far(p) < 0.45 + g / 60 || far(q) < r + 0.2 + g / 60 || (g > 0 && t[1] > q[1] && overlap(c, { left: t[0] - h * 0.2, right: t[0] + h * 0.2, top: t[1] - h * 0.4, bottom: t[1] }));
@@ -1320,7 +1320,7 @@
     if (!G) { G = ROLL_GRID[D.i] = new Set(); for (const p of [...D.iso.free, ...Object.values(D.iso.slots).flat()]) for (const i of [-8, 0, 8]) for (const j of [-6, 0, 6]) G.add(`${Math.floor((p[0] + i) / 8)},${Math.floor((p[1] + j) / 6)}`); }
     return G.has(`${Math.floor((x - D.x0) / 8)},${Math.floor(y / 6)}`) && isoFloor([x, y]);
   }
-  /** 굴릴 길: 선 자리에서(near = 거기서만), 안 되면 가까운 트인 데서. 없으면 null */
+  /** 굴릴 길: 선 자리에서(near = 거기서만), 안 되면 가까운 트인 데서 */
   function isoRollWay(f, near) {
     const C = ISO.chars[f.isoChar], D = DISTRICTS[distOf(f.pos[0])], K = D.iso.k, h = isoHead(f), hh = Math.max(h, heightAt(0, f.pos[0])), V = zoom.box(), R1 = ROLL_R[2];
     if (!C.h) return null;
@@ -1329,7 +1329,7 @@
     const bare = (b, cut, out) => (out || (b.left > V.left + 6 && b.right < V.right - 6 && b.top > V.top + 4 && b.bottom < V.bottom + (S.phone ? 26 : -6))) && !hitAny(b, LB.ui || [], 4) && !things.some((t, i) => !(cut && cut[i]) && overlap(b, t, -4));
     const dirs = [1, -1].flatMap((side) => [0.5, 0.4, 0.62, 0.3, 0.76].map((k) => { const n = Math.hypot(1, k), v = [1 / n, k / n]; return { side, v, u: [side * v[0], v[1]], m: Math.hypot(v[0], v[1] * 2) / K, reach: isoRollReach(hand, v, R1) * K }; }));
     if (f.R() < 0.5) dirs.reverse();
-    const from = (a, here, wide) => {   // wide = 앞쪽만 보이면 된다(폰)
+    const from = (a, here, wide) => {
       const cut = here && things.map((t) => overlap(body(a), t, -4));
       let best = null;
       for (const o of dirs) {
@@ -1388,7 +1388,7 @@
       if (R.t >= ROLL_MS.grab) next("go");
     } else if (R.phase === "go") {
       const x = Math.min(1, R.t / R.ms), e = 0.14, v = 1 / (1 - e), s = R.L * (x < e ? v * x * x / (2 * e) : x > 1 - e ? 1 - v * (1 - x) ** 2 / (2 * e) : v * (x - e / 2)), on = Math.min(R.L, s + 14), p = isoRollAt(R, on), q = isoRollAt(R, on + R.reach);
-      if ([...S.agents.values()].filter((g) => g !== f && g.shown && !g.crowd && g.pos).map((g) => g.pos).concat(NR.st && NR.st.p && !NR.el.hidden ? [NR.st.p] : []).some((t) => isoRollHit(p, q, ROLL_R[2], t, R.K, R.hh, -4))) {   // 누가 앞에 옴
+      if ([...S.agents.values()].filter((g) => g !== f && g.shown && !g.crowd && g.pos).map((g) => g.pos).concat(NR.st && NR.st.p && !NR.el.hidden ? [NR.st.p] : []).some((t) => isoRollHit(p, q, ROLL_R[2], t, R.K, R.hh, -4))) {
         R.t -= dt; f.walking = false;
         if ((R.hold += dt) > (R.s < R.h * ROLL_MIN ? ROLL_MS.hold : 500)) next("back");
         return true;
@@ -1397,7 +1397,7 @@
       f.pos = isoRollAt(R, s); R.pose = `roll_${(Math.floor(s * R.m / ROLL_STEP + 1e-6) + 1) % 4}`;
       if (x >= 1) next("back");
     } else if (R.phase === "back") {
-      const x = Math.min(1, R.t / ROLL_MS.back), q = 2 * ISO_STEP * x * x * (3 - 2 * x);   // 걷기 칸을 거꾸로
+      const x = Math.min(1, R.t / ROLL_MS.back), q = 2 * ISO_STEP * x * x * (3 - 2 * x);
       f.pos = isoRollAt(R, R.s - q / R.m); R.pose = `walkf_${3 - Math.min(2, Math.floor(q / ISO_STEP + 1e-6))}`;
       if (x >= 1) { next("look"); R.pose = "stand"; }
     } else if (R.t >= ROLL_MS.look) { isoRollFree(f, ts, ROLL_MS.melt, 0); f.path = routeTo(f, f.home); return false; }
@@ -1426,7 +1426,6 @@
     shade.style.transform = `scale(${(R.r * R.K / 27).toFixed(4)})`;
     balls.forEach((b, j) => Object.assign(b.style, { width: px(d * q), height: px(d * q), backgroundImage: `url("${isoUrl("snow", "ball")}")`, backgroundSize: `${px((d * 4 + 6) * q)} ${px(d * q)}`, backgroundPosition: `${px(-((i + j) % 4) * (d + 2) * q)} 0`,
       transform: `translate(${px(-d * q / 2)}, ${px((1 - UP) * R.r * R.K - sink * R.r * R.K - d * q / 2)}) scale(${(k * R.side).toFixed(4)}, ${(k * sink).toFixed(4)})`, opacity: j ? (c - i).toFixed(3) : 1 }));
-    // 자국: 오래된 쪽부터 사라진다
     const live = R.track.filter((t) => R.clock - t[0] < ROLL_MS.track), a = live[0], z = live[live.length - 1], n = live.length > 1 ? 1 : 0;
     if (n) for (const [name, v] of [["x1", a[1]], ["y1", a[2]], ["x2", a[1] + (z[1] - a[1]) * 0.7 + R.u[0]], ["y2", a[2] + (z[2] - a[2]) * 0.7 + R.u[1]]]) for (const G of R.mark.querySelectorAll("linearGradient")) G.setAttribute(name, v.toFixed(1));
     R.mark.querySelectorAll("path").forEach((e, j) => { const w = 0.54 - j * 0.12, at = (t, s) => `${(t[1] - R.u[0] * t[3] * 0.35 - R.u[1] * t[3] * w * s).toFixed(1)} ${(t[2] - R.u[1] * t[3] * 0.35 + R.u[0] * t[3] * w * s * 0.62).toFixed(1)}`; e.setAttribute("d", n ? `M${at(a, 1)}L${at(z, 1)}L${at(z, -1)}L${at(a, -1)}Z` : ""); });
@@ -6554,7 +6553,7 @@
         floor: Object.fromEntries(DISTRICTS.map((d) => [d.id, d.iso.floor])), lotRoom: DISTRICTS[0].iso.lotRoom, card: ISO.card, labels: LB.out, pending: ISO_SHEET.wait.size,
         people: [...S.agents.values()].filter((f) => f.shown && f.pos).map((f) => ({ id: f.id, at: f.pos.slice(), pose: f.spr ? f.spr.dataset.pose || null : null, tag: f.tagSide || null, bubble: f.bub ? f.bubKey : null, walking: !!f.walking, char: f.isoChar, own: f.own ? f.own.name : null, act: f.act ? f.act.name : null, idler: isoIdler(f) })),
         own: { n: OW.n, skip: OW.skip, open: ISO_LATE.open },
-        roll: RL ? { id: RL.f.id, phase: RL.melt ? "melt" : RL.phase, h: RL.h, len: RL.L, at: RL.at || null, u: RL.u } : null } : null,
+        roll: RL ? { id: RL.f.id, phase: RL.melt ? "melt" : RL.phase, h: RL.h, len: RL.L, at: RL.at } : null } : null,
       pausedScenes: S.rp.pausedScenes ? [...S.rp.pausedScenes] : [],
       faces: [...document.querySelectorAll("#pzFigures .pz-agent:not([hidden]) .pz-body")].map((b) =>
         ({ id: b.closest(".pz-agent").dataset.id, face: b.dataset.face || null, rule: b.dataset.rule || null, src: b.getAttribute("src") })),
