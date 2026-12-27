@@ -177,7 +177,7 @@ def characters(cuts):
                 hands = [[(M[k]["hand"][j] - M[k]["anchor"][j]) * M[k]["scale"] * UNIT for k in roll] for j in (0, 1)]   # 손: 발 자리에서 몇 m(화면 기준 오른쪽, 아래)
                 if max(max(v) - min(v) for v in hands) > .04:
                     sys.exit(f"{c}: 미는 네 칸의 손 자리가 서로 너무 다름 {hands}")
-                e["h"] = [round(sum(v) / 4, 3) for v in hands]
+                e["h"] = [round(sum(v) / 4, 2) for v in hands]
         out[c] = e
     ball = [M.get(f"ball_{i}") for i in range(4)]
     if all(ball):

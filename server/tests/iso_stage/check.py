@@ -1211,7 +1211,7 @@ def roll_checks(b, work, errs):
     C.check("R2", "자 검사: 걸음 칸을 시간으로 넘기는 사본은 「미끄러짐」", bool(X) and not slip(X), str([round(v["미끄러짐 px"], 1) for v in X]))
     X = many("roll-x2", [("R.turn += Math.hypot", "R.turn += .3 * Math.hypot")], 2)
     C.check("R2", "자 검사: 공이 덜 도는 사본은 걸린다", bool(X) and not ball(X), str([(v["구른 각도"], round(v["각도 어긋남"])) for v in X]))
-    X = many("roll-x3", [("ROLL_TOUCH = 1,", "ROLL_TOUCH = 1.6,")], 2)
+    X = many("roll-x3", [("- y * y + r * r;", "- y * y + (1.6 * r) ** 2;")], 2)
     C.check("R3", "자 검사: 공이 손에서 떨어진 사본은 걸린다", bool(X) and not hand(X), str([v["손과 공 px"] for v in X]))
     X = many("roll-x4", [("them = isoRollThem(f), body", "them = [], body"), ("|| !isoRoom(f, end)", ""), ("  function isoRollHit(p, q, r, t, K, h, g = 3) {\n", "  function isoRollHit(p, q, r, t, K, h, g = 3) {\n    return false;\n")], 4)
     C.check("R4", "자 검사: 사람을 안 보는 사본은 「겹침」", bool(X) and not clear(X), str([v["겹침"] for v in X]))
