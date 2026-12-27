@@ -2237,9 +2237,9 @@ NO_WAYS = [("can = ways.length ? ways : all;", "can = all;")]
 # 고른 칸을 드나드는 길을 다 막고 다시 고르게 하면 나갈 길이 있는 다른 칸을 골라야 한다
 START_TRAP_ISO = [("    const way = (p, s = a) => { if (", "    const way = (p, s = a) => { if ([String(s), String(p)].includes(window.__trap)) return false; if ("),
                   ("  function narrChoose(about, d, k, leg, a, said, now) {\n", "  window.__startTest = () => { const r = isoAt(0, DISTRICTS[0].iso.narr[0]), B = narrBoxes(), n = isoNarrCells('west', r, false, B).length; window.__trap = null; const a = isoNarrStart('west', r, B); "
-                   "window.__trap = String(a); const b = isoNarrStart('west', r, B), out = isoNarrCells('west', b, true, B).length; window.__trap = null; return { cells: n, a, b, out }; };\n  function narrChoose(about, d, k, leg, a, said, now) {\n")]
+                   "window.__trap = String(a); const b = isoNarrStart('west', r, B), out = isoNarrCells('west', b, true, B).length, go = isoNarrChoose('trap', 'west', 0, 0, b, true, Date.now(), B), far = go.i === null ? 0 : Math.round([go.p, ...(go.via || [])].reduce((m, q) => Math.max(m, Math.hypot(q[0] - b[0], q[1] - b[1])), 0)); window.__trap = null; return { cells: n, a, b, out, far }; };\n  function narrChoose(about, d, k, leg, a, said, now) {\n")]
 # PC 는 칸을 고를 때부터 한 걸음도 못 나갈 칸을 뒤로 미룬다(roomy). 사본은 두 보호를 다 뺀다
-NO_WAYS_ISO = [("from = can.length ? can : list;", "from = list;"), ("if (S.phone || roomy(p)) out.push(p);", "if (true) out.push(p);")]
+NO_WAYS_ISO = [("    if (S.phone && (!open.seen || ", "    if (false && (!open.seen || "), ("from = can.length ? can : list;", "from = list;"), ("if (S.phone || roomy(p)) out.push(p);", "if (true) out.push(p);")]
 
 
 def start_checks_iso(C, browser, work: Path) -> None:
@@ -2254,7 +2254,8 @@ def start_checks_iso(C, browser, work: Path) -> None:
                 P.close()
         finally:
             srv.shutdown()
-    ok = lambda q: q["cells"] >= 2 and q["b"] != q["a"] and q["out"] > 0
+    # 폰은 보이는 칸이 적어 다른 칸이 없을 수 있다(12-27 상인이 선 시장). 그때는 이웃을 돌아 걷는 길로 120px 넘게 걸어 나가야 한다
+    ok = lambda q: q["cells"] >= 2 and (q["b"] != q["a"] and q["out"] > 0 or q["far"] >= 120)
     C.check("이야기꾼 (화면)", "N6 리플레이 시장(폰·PC): 나갈 길이 막힌 자리가 씨앗에서 가장 가까우면 나갈 길이 있는 다른 자리에서 시작한다", all(ok(R["지금 판", v]) for v in (390, 1280)), R)
     C.check("이야기꾼 (자 검사)", "처음 자리에서 나갈 길을 안 보는 사본 → 위 판정 틀림", not any(ok(R["사본", v]) for v in (390, 1280)), {v: R["사본", v] for v in (390, 1280)})
 
