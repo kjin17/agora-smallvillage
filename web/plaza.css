@@ -749,6 +749,7 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-snack::after { content: ""; position: absolute; left: calc(var(--sx) - var(--sw) / 2 - 5px * var(--pz-u, 1)); top: calc(3px - var(--sw) - 4px * var(--pz-u, 1)); width: calc(var(--sw) + 10px * var(--pz-u, 1)); height: calc(var(--sw) + 10px * var(--pz-u, 1)); border-radius: 8px; }
 .pz-snack b { position: absolute; left: calc(var(--sx) + var(--sw) * .28); top: calc(3px - var(--sw) + var(--sb)); transform-origin: 0 50%; transform: translateY(-45%) scale(var(--pz-tu, 1)); padding: 0 4px; border-radius: 7px; font-size: 10px; line-height: 1.35; color: #fff; background: #a8482f; white-space: nowrap; }
 .pz-snack:is([data-spot="1"], [data-spot="3"]) b { left: auto; right: calc(var(--sw) * .28 - var(--sx)); transform-origin: 100% 50%; }
+.pz-snack[data-spot="4"] b { left: var(--sx); transform-origin: 50% 50%; transform: translate(-50%, -45%) scale(var(--pz-tu, 1)); }
 .pz-snack.mo :is(img, b) { transition: left .25s, right .25s; }
 .pz-snack:focus { outline: none; }
 .pz-snack:focus-visible::after { outline: 2px solid var(--pz-blue); }

@@ -1516,19 +1516,20 @@
     if (hide) return;
     o.el.style.left = f.el.style.left; o.el.style.top = f.el.style.top; o.el.style.setProperty("--z", f.el.style.getPropertyValue("--z"));
   }
-  /** 자리: 발치 오른쪽 → 왼쪽 → 제 다리 앞(얼굴 아래, 조금 작게). 멈춘 이웃의 몸과 얼굴, 모든 글자, 단추를 비키고, 다 막힌 동안만 숨는다. 고른 자리는 막힐 때까지 지킨다.
+  /** 자리: 발치 오른쪽 → 왼쪽 → 제 다리 앞(얼굴 아래, 조금 작게). 멈춘 이웃의 몸과 얼굴, 모든 글자, 단추를 비키고, 다 막힌 동안만 숨는다. 고른 옆자리는 막힐 때까지 지킨다.
       지나가는 이웃은 앞뒤 깊이로 스쳐 가게 두고(비키면 간식이 좌우로 튄다), 걷는 이웃의 간식은 멈춘 이웃의 얼굴만 비킨다 */
   function snackPlace(q, u, tu, within, words, UI, bodies, faces) {
     const o = q.f.snack, h = q.h, w = Math.max(h * 0.36, 14 * u), lap = Math.min(w, h * 0.33), side = h * 0.29 + w / 2, plus = o.more ? o.el.lastChild : null;
     if (plus && (!o.bm || o.phone !== S.phone)) { o.phone = S.phone; o.bm = o.el.hidden ? null : [plus.offsetWidth, plus.offsetHeight]; }
-    const [bw, bh] = plus ? (o.bm || [22, 14]).map((v) => v * tu) : [0, 0];   // 「+N」: 옆자리는 그림의 바깥 위, 다리 앞은 바깥 가운데(얼굴을 안 덮게)
+    const [bw, bh] = plus ? (o.bm || [22, 14]).map((v) => v * tu) : [0, 0];   // 「+N」: 옆자리는 그림의 바깥 위, 다리 앞은 바깥 가운데(얼굴을 안 덮게), 맨 마지막 자리는 그림에 겹쳐 좁게
     const list = [[1, side, w, 0], [-1, side, w, 0], [1, h * 0.2, lap, 0.5], [-1, h * 0.2, lap, 0.5], [1, 0, lap, 0.5]];
-    const put = ([sd, r, z, low]) => { const x = q.x + sd * r, t = q.y + 3 - z, far = plus ? Math.max(z / 2, z * 0.28 + bw) : z / 2; return { left: x - (sd < 0 ? far : z / 2), right: x + (sd > 0 ? far : z / 2), top: Math.min(t, t + z * low - bh * 0.45 * !!plus), bottom: q.y + 3 }; };
+    const put = ([sd, r, z, low]) => { const x = q.x + sd * r, t = q.y + 3 - z, far = !plus ? z / 2 : r ? Math.max(z / 2, z * 0.28 + bw) : Math.max(z / 2, bw / 2), near = r ? z / 2 : far; return { left: x - (sd < 0 ? far : near), right: x + (sd > 0 ? far : near), top: Math.min(t, t + z * low - bh * 0.45 * !!plus), bottom: q.y + 3 }; };
     const z = isoDepth(q.x, q.y), front = ISO_ITEMS.filter((it) => it.z > z && it.cell && it.d === distOf(q.x));
-    const seen = within(q.face), was = S.motion && !o.off ? o.spot : null;
+    const seen = within(q.face), now = performance.now(), was = S.motion && !o.off && (o.spot < 2 || now - o.at < 8000) ? o.spot : null;   // 다리 앞은 임시 자리: 8초 뒤부터는 옆이 비면 옆으로 돌아간다
     const ok = (i) => { const b = put(list[i]); return q.go ? !hitAny(b, faces) : (!seen || within(b)) && !hitAny(b, words, 1) && !hitAny(b, UI, 2) && !hitAny(b, bodies) && !front.some((it) => snackHides(it, q.x + list[i][0] * list[i][1], q.y + 3, list[i][2])); };
     const i = [...(was === null ? [] : [was]), 0, 1, 2, 3, 4].find(ok), off = i === undefined;
     if (o.off !== off || o.spot !== i || o.w !== w) {
+      if (o.spot !== i) o.at = now;
       o.off = off; o.spot = off ? null : i; o.w = w;
       if (!off) { const [sd, r, z, low] = list[i]; for (const [k, v] of [["--sx", sd * r], ["--sw", z], ["--sb", z * low]]) o.el.style.setProperty(k, `${v.toFixed(1)}px`); o.el.dataset.spot = String(i); }
     }
