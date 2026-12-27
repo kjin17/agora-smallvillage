@@ -6,12 +6,14 @@
  - 같은 구역 자리끼리, 그리고 모든 구역의 앞자리(FIRST)끼리 몸·이름표가 안 겹친다. 이름표는 폰 시작 배율(가장 빡빡함)에서 다섯 글자 폭
  - 지붕 있는 물건(ROOF) 뒤에서는 발밑 바닥이 보여야 한다. 지붕 바로 위에 발이 놓이면 지붕에 올라선 것처럼 보인다(지나가는 것은 괜찮다)
  - 빈 땅(LOTS)과 이야기꾼 자리(NARR)는 이웃 자리와 떨어뜨린다
+ - 지낼 자리(roam, 12-27)는 조용해진 이웃이 흩어져 서는 곳이다: 서로 몸·이름표가 안 겹치게 가장 많이 놓은 묶음. 이름표는 폰 시작 화면의 실제 글자(9 px)로 잰다
  - 노점 상인(geo.VENDORS)은 물건이다: 발자국에서 0.35 m 넘게, 몸과 발밑 한 줄(VENDOR_TAG)을 이웃 몸·이름표가 안 덮는다. 그 한 줄이 있어야 앞에 선 이웃의 말풍선이 상인 얼굴 아래에 들어간다
 """
 from __future__ import annotations
 
 import json
 import math
+import random
 import sys
 
 import numpy as np
@@ -23,6 +25,7 @@ TALL = {"west": 93, "center": 84, "east": 93}          # 1.46 m
 TAG = {"west": (150, 38), "center": (128, 33), "east": (150, 38)}   # 폰 시작 배율에서 11 px 글자 다섯 + 여백
 # 빈 땅 [발끝 가운데 x, 발끝 y, 폭, 높이]. W1 은 눈사람(폭 130, 높이 125 안팎)이 들어올 자리
 # 지붕·파라솔·차양이 있는 물건: 그 뒤에서 발밑 바닥이 안 보이면 지붕 위에 선 것처럼 읽힌다
+ROAM_TAG = {"west": (128, 32), "center": (109, 27), "east": (128, 32)}   # 지낼 자리의 이름표: 폰 시작 화면 9 px 글자 다섯 + 여백
 ROOF = {"spring", "cafe", "well", "seed", "stall", "gold", "doorway"}
 VENDOR_TAG = (100, 26)
 LOTS = {"west": {"W1": (452, 706, 150, 130), "W2": (1092, 734, 150, 130)}, "center": {}, "east": {}}
@@ -180,12 +183,68 @@ def search(d):
     return G, B, grid, {"slots": got, "free": free, "narr": narr, "lots": {k: [x, y - 40, w, 80] for k, (x, y, w, h) in LOTS[d].items()}, "lotRoom": LOTS[d]}, miss
 
 
+def roam(d, G, grid, rounds=2600):
+    """지낼 자리 [x, y, 무게]. 서로 몸·이름표가 안 겹치게 가장 많이 놓는다: 한 군데를 비우고 다시 채우기를 되풀이해 나아지면 남긴다(씨앗이 정해져 있어 늘 같은 답).
+    무게: 3 폰 시작 화면 안, 2 그 밖, 1 중앙의 안쪽(방금 온 이웃 몫), 0 폰 시작 화면에서 단추 밑(다른 자리가 없을 때만)"""
+    h, (tw, th), k, st = TALL[d], ROAM_TAG[d], G["k"], G["start"]
+    span, top = st["span"] * k, (st["top"] - G["view"][1]) * k
+    cx, u = (st["u"] - G["view"][0]) * k, span / 368
+    l, r, b = cx - span / 2, cx + span / 2, top + 300 * u
+    under = [(r - 150 * u, b - 58 * u, r, b + 90), (l, b - 58 * u, l + 100 * u, b + 90)]      # 확대 단추, 다시 보기의 따라가기
+    gates = [geo.px(G, *p) for o in geo.DOORS[d] if o for p in o]
+    pts = [p for p in grid if all(math.hypot(p[0] - x, (p[1] - y) * 1.5) > 70 for x, y in gates)]
+    bs = [((x - .35 * h, y - h, x + .35 * h, y), (x - tw / 2, y + 4, x + tw / 2, y + 4 + th)) for x, y in pts]
+    n = len(pts)
+    clash = [0] * n
+    for i in range(n):
+        for j in range(i):
+            if any(hit(a, c) for a in bs[i] for c in bs[j]):
+                clash[i] |= 1 << j
+                clash[j] |= 1 << i
+    low = [any(hit(bs[i][0], q) for q in under) for i in range(n)]
+    R, order = random.Random(5), list(range(n))
+
+    def fill(sel):
+        m = 0
+        for i in sel:
+            m |= clash[i] | 1 << i
+        R.shuffle(order)
+        for i in order:
+            if not m >> i & 1:
+                sel.add(i)
+                m |= clash[i] | 1 << i
+        return sel
+
+    def worth(sel):
+        return sum(1 - .12 * low[i] for i in sel)
+    cur = fill(set())
+    best = set(cur)
+    for _ in range(rounds):
+        a, rad = pts[R.randrange(n)], R.choice((90, 140, 200))
+        s = fill({i for i in cur if (pts[i][0] - a[0]) ** 2 + ((pts[i][1] - a[1]) * 1.6) ** 2 > rad * rad})
+        if worth(s) >= worth(cur) - (.05 if R.random() < .1 else 0):
+            cur = s
+        if worth(cur) > worth(best):
+            best = set(cur)
+
+    def weight(i):
+        x, y = pts[i]
+        p = geo.um(G, x, y)
+        if low[i]:
+            return 0
+        if d == "center" and math.hypot(*p) < 5.2:
+            return 1
+        return 3 if l + 30 <= x <= r - 30 and y - h >= top and y <= b + 6 else 2
+    return sorted([[*pts[i], weight(i)] for i in best], key=lambda p: (p[1], p[0]))
+
+
 def main():
     out = {}
     for d in ("west", "center", "east"):
         G, B, grid, r, miss = search(d)
+        r["roam"] = roam(d, G, grid)
         out[d] = r
-        print(d, "설 수 있는 칸", len(grid), {z: len(v) for z, v in r["slots"].items()}, "이야기꾼", len(r["narr"]), "못 채운", miss)
+        print(d, "설 수 있는 칸", len(grid), {z: len(v) for z, v in r["slots"].items()}, "이야기꾼", len(r["narr"]), "못 채운", miss, "지낼 자리", len(r["roam"]), "무게", [sum(p[2] == w for p in r["roam"]) for w in (3, 2, 1, 0)])
         if "--view" in sys.argv:
             i = sys.argv.index("--view")
             bg, od = sys.argv[i + 1], sys.argv[i + 2]
@@ -206,6 +265,9 @@ def main():
             for v in B.vendors:
                 x, y = geo.px(G, *v["c"])
                 q.rectangle(boxes(d, x, y)[0], outline=(0, 0, 0, 255), fill=(0, 0, 0, 60)); q.text((x - 20, y - 50), v["id"], fill=(255, 255, 255))
+            for x, y, w in r["roam"]:
+                h, (tw, th) = TALL[d], ROAM_TAG[d]
+                q.rectangle((x - .35 * h, y - h, x + .35 * h, y), outline=(0, 0, 0, 255), width=3); q.rectangle((x - tw / 2, y + 4, x + tw / 2, y + 4 + th), outline=(0, 0, 0, 255)); q.text((x - 4, y - h + 6), str(w), fill=(0, 0, 0))
             for p in r["narr"]:
                 q.ellipse((p[0] - 7, p[1] - 4, p[0] + 7, p[1] + 4), fill=(90, 60, 0, 255))
             for k, (x, y, w2, h2) in LOTS[d].items():

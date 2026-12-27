@@ -3,6 +3,7 @@
   python3 images/iso/build.py --bg <배경 폴더> --cut <캐릭터 조각 폴더> [더할 조각 폴더 …] [--sprout <새싹 조각 폴더>] [--vendor <상인 조각 폴더>] [--final]
   python3 images/iso/build.py --snack <물건 조각 폴더>       빵 가게 간식 셋(쿠키·붕어빵·조각 케이크)만 작은 그림으로. 지도 줄은 안 건드린다
   python3 images/iso/build.py --vendor <상인 조각 폴더>      노점 상인과 자리표(seats.json)만 새로 넣는다. 배경과 이웃 그림은 안 건드린다
+  python3 images/iso/build.py --seats                     자리표(seats.json)만 새로 넣는다. 그림은 하나도 안 건드린다
 
 들어오는 것
   배경 폴더     <west|center|east>_<day|night|dusk|gray|snow|snow-night>.webp|png (layout/ 의 frame 전체). 없는 변형은 화면이 day 로 대신한다
@@ -277,6 +278,7 @@ def main():
     ap.add_argument("--sprout", type=Path)
     ap.add_argument("--vendor", type=Path)
     ap.add_argument("--snack", type=Path)
+    ap.add_argument("--seats", action="store_true")
     ap.add_argument("--final", action="store_true")
     a = ap.parse_args()
     if a.snack:
@@ -285,6 +287,11 @@ def main():
             return
     seats = json.loads((geo.HERE / "layout" / "seats.json").read_text(encoding="utf-8"))
     was = read_map()
+    if a.seats:
+        for d, q in was["districts"].items():
+            q.update(seats[d], free=runs(seats[d]["free"]))
+        print("자리표만 넣음 · 지도", write_map(was), "B")
+        return
     if a.vendor and not (a.bg or a.cut):
         for d, q in was["districts"].items():
             q.update(seats[d], free=runs(seats[d]["free"]))
