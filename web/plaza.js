@@ -1858,7 +1858,8 @@
       if (mine && NR.el && !NR.el.hidden && NR.st && !(NR.st.slip && NR.st.walking)) {   // 이야기꾼 이름표가 확대 단추 밑에 걸리면 머리 위로, 거기도 단추나 남의 얼굴이나 제 말풍선이면 그동안 숨긴다
         const [nx, ny] = NR.st.p || NR.st.b, low = { left: nx - 44 * tu, right: nx + 44 * tu, top: ny + 4, bottom: ny + 4 + 20 * tu };   // 연출 끔이면 선 자리는 b
         const put = (side) => { if ((NR.el.dataset.tag || "") !== side) NR.el.dataset.tag = side; };
-        if (hitAny(low, UI, S.phone ? 2 : NARR_SPEED * LB_MS / 1000 + 2)) {   // PC 는 다음에 고를 때까지 걸어갈 만큼
+        const sunk = S.phone && low.bottom > V.bottom && ny < V.bottom + 4;   // 폰: 이름표가 화면 아래 끝에 반쯤 잘린다
+        if (sunk || hitAny(low, UI, S.phone ? 2 : NARR_SPEED * LB_MS / 1000 + 2)) {   // PC 는 다음에 고를 때까지 걸어갈 만큼
           const top = ny - ISO.chars.bard.tall * isoK(nx) - 4, up = { ...low, top: top - 20 * tu, bottom: top };
           const free = up.top > V.top && !NR.el.querySelector(".pz-nbubble.on") && !hitAny(up, UI, 2) && !hitAny(up, figs.map((q) => q.face));
           if (S.phone) { ntag = free ? up : null; put(free ? "above" : "off"); }

@@ -1613,7 +1613,7 @@ def home_checks(b, work, errs):
             g.context.close()
         return out
     u, srv = serve(narrate(site(work, "ntag", crowd(6, "board", 6, 0))))
-    ux, srvx = serve(narrate(cut(work, "ntag-x", crowd(6, "board", 6, 0), [("if (hitAny(low, UI, S.phone ? 2 : NARR_SPEED * LB_MS / 1000 + 2)) {", "if (false) {")])))
+    ux, srvx = serve(narrate(cut(work, "ntag-x", crowd(6, "board", 6, 0), [("if (sunk || hitAny(low, UI, S.phone ? 2 : NARR_SPEED * LB_MS / 1000 + 2)) {", "if (false) {")])))
     r, rx = under(u), under(ux)
     C.check("H3", "폰: 이야기꾼이 확대 단추 곁에 와도 이름표가 단추 밑에 안 걸린다(머리 위로 가거나 숨는다)", all(q and not q[0] for q in r) and any(q[1] == "above" for q in r), str(r))
     C.check("H3", "자 검사: 안 비키는 사본은 「걸림」", any(q and q[0] for q in rx), str(rx))
