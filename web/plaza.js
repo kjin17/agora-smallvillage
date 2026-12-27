@@ -2453,7 +2453,7 @@
   const ROAM_SEATS = DISTRICTS.map((d) => (ISO ? d.iso.roam.map(([x, y, w]) => ({ at: isoAt(d.i, [x, y]), w })) : [])), ROAM_ORDER = new Map();
   /** 낮(07~23시 KST)만 가는 시계: 밤에는 동네를 옮기지 않는다 */
   const dayClock = (t) => { const k = t + 9 * 3600e3, d = Math.floor(k / 864e5); return d * 16 * 3600e3 + Math.min(16 * 3600e3, Math.max(0, k - d * 864e5 - 7 * 3600e3)); };
-  /** 그 동네의 지낼 자리를 이 이웃이 좋아하는 순서로(폰 시작 화면에 보이는 자리부터, 확대 단추 밑은 맨 뒤). 이웃마다 순서가 따로라 누가 오고 가도 남의 차례가 안 밀린다 */
+  /** 그 동네의 지낼 자리를 이 이웃이 좋아하는 순서로(폰 시작 화면에 보이는 자리부터, 확대 단추 밑은 맨 뒤). 이웃마다 순서가 따로라 누가 오고 가도 순서는 그대로다(앞사람이 먼저 앉으면 다음 자리로) */
   function roamSeats(id, turn, d) {
     const rp = S.mode === "replay", key = `${id}~${turn}~${d}`, memo = key + (rp ? "~r" : "");   // 차례(seats.py): 4 는 다시 보기의 「따라가기」 단추 밑
     if (!ROAM_ORDER.has(memo)) {
@@ -2463,7 +2463,7 @@
     }
     return ROAM_ORDER.get(memo);
   }
-  /** 누가 어느 동네에서 지내나: [[이웃, 동네 번호, 몇 번째 자리바꿈]…]. 먼저 온 이웃부터 정해 새 이웃이 와도 앞사람이 안 바뀐다 */
+  /** 누가 어느 동네에서 지내나: [[이웃, 동네 번호, 몇 번째 자리바꿈]…]. 먼저 온 이웃부터 정해 새 이웃이 와도 동네를 바꾸는 앞사람은 많아야 둘이다(시험 Z4) */
   function roamPlan(list, t) {
     const folk = list.filter((f) => f.shown), load = DISTRICTS.map(() => 0), here = DISTRICTS.map(() => []), go = [], ban = new Map();
     const age = (a, b) => a.lastRow - b.lastRow || (a.id < b.id ? -1 : 1), zoneD = (f) => distOf((SLOTS[f.zone] || SLOTS.fountain)[0][0]);
@@ -4143,7 +4143,7 @@
     const extra = { stele: `새겨진 기록 ${(P.steles || []).length}`, bell: `운영 개입 ${P.bell.count_30d}`, stage: `산출물 ${(P.stage || []).length}`,
                     spring: `30일 ${P.spring ? P.spring.takers : 0}명이 풂` };
     const zs = Object.keys(ZONES);
-    const hint = S.phone ? "두 손가락으로 벌리거나 두 번 탭·+ 버튼으로 확대, 확대한 뒤 끌어서 이동 · 구역 이름을 누르면 그 자리 기록" : ISO ? "마지막에 한 일이 그 자리인 이웃 · 구역 이름을 누르면 그 자리 기록" : "지금 무대에 선 이웃 · 구역 이름을 누르면 그 자리 기록";
+    const hint = S.phone ? "두 손가락으로 벌리거나 두 번 탭·+ 버튼으로 확대, 확대한 뒤 끌어서 이동 · " + (ISO ? "마지막에 한 일이 그 자리인 이웃, " : "") + "구역 이름을 누르면 그 자리 기록" : ISO ? "마지막에 한 일이 그 자리인 이웃 · 구역 이름을 누르면 그 자리 기록" : "지금 무대에 선 이웃 · 구역 이름을 누르면 그 자리 기록";
     // 오늘의 질문(2026-12-22): 폰에선 지도 위 카드를 안 그리니 장면 아래 여기 맨 위에 질문과 최근 답 두 줄을 글로. 누르면 팝업
     const dq = S.phone && S.mode === "now" && P.daily_question && P.daily_question.today;   // 데스크톱은 지도 위 카드가 같은 일을 한다
     const qcard = dq ? `<div class="pz-qcard" data-place="daily_q" role="button" tabindex="0"><b>${esc(DQ_NAME)}</b> <span class="pz-qq">${esc(dq.question)}</span>` +
