@@ -2546,8 +2546,9 @@
     for (const f of list) f.roam = null;
     for (const [f, d0, turn] of roam) {
       let at = null, d = d0;
-      for (const q of [d0, (d0 + 1) % 3, (d0 + 2) % 3]) {
-        const s = roamSeats(f.id, turn, q).find(({ at: p }) => { const m = small(f, p); return !near.some((o) => o.some((b) => m.some((x) => overlap(x, b)))); });
+      const free = (whole) => ({ at: p }) => { const m = small(f, p); return !near.some((o) => (whole ? o.some((b) => m.some((x) => overlap(x, b))) : overlap(m[0], o[0]))); };
+      for (const [q, whole] of [true, false].flatMap((w) => [0, 1, 2].map((i) => [(d0 + i) % 3, w]))) {   // 마흔 명쯤이나 이름이 길 때는 몸만 비키는 자리도(이름표는 isoLabels 가 접는다)
+        const s = roamSeats(f.id, turn, q).find(free(whole));
         if (s) { at = s.at; d = q; break; }
       }
       if (!at) at = isoLeast(f, SLOTS[["market", "fountain", "cafe"][d0]], placed);
