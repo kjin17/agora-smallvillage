@@ -174,7 +174,10 @@ def characters(cuts):
                 sh, sizes[f"{c}_a_roll"], _ = sheet(M, [(f"roll_{i}", k) for i, k in enumerate(roll)], OUT / "chars" / f"{c}_a_roll.webp", 84)
                 e["a"]["f"]["roll"] = [sh["w"], sh["h"]]
                 e["a"]["p"].update(sh["p"])
-                e["h"] = [round((M[k]["hand"][j] - M[k]["anchor"][j]) * M[k]["scale"] * UNIT, 3) for k in roll for j in (0, 1)]   # 손: 발 자리에서 몇 m(화면 기준 오른쪽, 아래)
+                hands = [[(M[k]["hand"][j] - M[k]["anchor"][j]) * M[k]["scale"] * UNIT for k in roll] for j in (0, 1)]   # 손: 발 자리에서 몇 m(화면 기준 오른쪽, 아래)
+                if max(max(v) - min(v) for v in hands) > .04:
+                    sys.exit(f"{c}: 미는 네 칸의 손 자리가 서로 너무 다름 {hands}")
+                e["h"] = [round(sum(v) / 4, 3) for v in hands]
         out[c] = e
     ball = [M.get(f"ball_{i}") for i in range(4)]
     if all(ball):
@@ -225,7 +228,7 @@ def main():
                                "start": {"span": round(st["span"] * G["k"], 1), "top": r1((st["top"] - G["view"][1]) * G["k"]), "x": r1((st["u"] - G["view"][0]) * G["k"])},
                                "floor": [[r1(v) for v in geo.px(G, *p)] for p in geo.floor(d)], "items": items,
                                "doors": [o and [[r1(v) for v in geo.px(G, *p)] for p in o] for o in geo.DOORS[d]],
-                               "signs": [o and [r1(v) for v in geo.px(G, *o)] for o in geo.SIGNS[d]], **seats[d]}
+                               "signs": [o and [r1(v) for v in geo.px(G, *o)] for o in geo.SIGNS[d]], **seats[d], "free": runs(seats[d]["free"])}
         if d == "west":
             doc["enter"] = [[r1(v) for v in geo.px(G, *p)] for p in geo.ENTER]
     if a.sprout:
@@ -237,7 +240,7 @@ def main():
     (OUT / "chars" / "snow_ball.webp").unlink(missing_ok=True)
     chars, sz, miss = characters(a.cut)
     sizes.update(sz)
-    doc["chars"] = {c: pack(e) for c, e in chars.items()}
+    doc.update(pack(chars))
     doc["card"] = geo.CARD
     # 비밀 검사가 이중 대괄호를 위키 링크로 읽지 않게 사이를 띄운다
     js = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).replace("[[", "[ [").replace("]]", "] ]")
@@ -259,23 +262,44 @@ def main():
         sys.exit(1)
 
 
-def pack(e) -> dict:
-    """화면이 받는 글자를 줄인다: 칸은 한 줄로 2px 씩 띄워 붙어 있으니 [폭, 높이, 발 x, 발 y] 만 이어 적고, 칸 x 와 장 크기는 화면(web/plaza.js 의 isoUnpack)이 셈한다.
-    s = 선 모습, w = 걷기 여덟 칸(앞 넷, 뒤 넷), a = 동작마다 그 칸들, h = 눈덩이를 미는 네 칸의 손 자리(발 자리에서 몇 m). 이야기꾼은 동작이 한 장이라 b"""
-    row = lambda *cells: [v for q in cells for v in q[2:]]
-    out = {"tall": e["tall"], "s": row(e["s"]["p"]["stand"])}
-    if "w" in e:
-        if [k for k in e["w"]["p"]] != [f"walk{d}_{i}" for d in "fb" for i in range(4)]:
-            sys.exit("걷기는 앞뒤 네 칸씩이어야 함")
-        out["w"] = row(*e["w"]["p"].values())
-    if "a" in e:
-        acts = {}
-        for k, q in e["a"]["p"].items():
-            acts.setdefault(k.rsplit("_", 1)[0], []).append(q)
-        out["a" if "f" in e["a"] else "b"] = {n: row(*q) for n, q in acts.items()}
-    if "h" in e:
-        out["h"] = e["h"]
-    return out
+def pack(chars) -> dict:
+    """화면이 받는 글자를 줄인다. 캐릭터마다 이름만 남기고(tall 키, w 걷기 칸 수, a = 동작 이름과 칸 수 「cheer2 doze2 …」, 이야기꾼은 동작이 한 장이라 b, h = 눈덩이를 미는 손 자리),
+    칸은 모두 한 줄로 이어 [폭, 높이, 발 x × 10, 칸 아래 끝에서 발까지 × 10] 네 줄에 앞 칸과의 차이로 적는다. 순서는 선 모습, 걷기 앞 넷·뒤 넷, 동작들.
+    칸은 장마다 2px 씩 띄워 붙어 있으니 칸 x 와 장 크기는 화면(web/plaza.js)이 셈한다"""
+    out, cells = {}, []
+    for c, e in chars.items():
+        o = {"tall": e["tall"]}
+        cells.append(e["s"]["p"]["stand"])
+        if "w" in e:
+            if [k for k in e["w"]["p"]] != [f"walk{d}_{i}" for d in "fb" for i in range(4)]:
+                sys.exit("걷기는 앞뒤 네 칸씩이어야 함")
+            o["w"] = 8
+            cells += e["w"]["p"].values()
+        if "a" in e:
+            acts = {}
+            for k, q in e["a"]["p"].items():
+                acts.setdefault(k.rsplit("_", 1)[0], []).append(q)
+            o["a" if "f" in e["a"] else "b"] = " ".join(f"{n}{len(q)}" for n, q in acts.items())
+            cells += [q for v in acts.values() for q in v]
+        if "h" in e:
+            o["h"] = e["h"]
+        out[c] = o
+    cols = [[q[2] for q in cells], [q[3] for q in cells], [round(q[4] * 10) for q in cells], [round((q[3] - q[5]) * 10) for q in cells]]
+    return {"chars": out, "cells": [[b - a for a, b in zip([0] + v, v)] for v in cols]}
+
+
+def runs(cells) -> list:
+    """설 수 있는 칸(가로 16·세로 12px 격자)을 [첫 칸의 y] 뒤에 [줄, 첫 x ÷ 8, 이어진 칸 수] 로 이어 적는다. 화면(web/plaza.js)이 같은 순서로 푼다"""
+    out = []
+    for x, y in cells:
+        if out and out[-1][0] == y and out[-1][1] + 16 * out[-1][2] == x:
+            out[-1][2] += 1
+        else:
+            out.append([y, x, 1])
+    y0 = cells[0][1]
+    if any((y - y0) % 12 or x % 8 for y, x, _ in out):
+        sys.exit("설 자리 칸이 격자에서 벗어남")
+    return [y0] + [v for y, x, n in out for v in ((y - y0) // 12, x // 8, n)]
 
 
 COMMON = ["cheer", "doze", "sit", "talk", "thanks", "wave", "wonder", "write"]

@@ -1,6 +1,6 @@
 """입체 무대 (2026-12-26, docs/design/motion-and-map.md 6절). 헤드리스 Chromium 으로 정적 사본을 띄워 잰다.
 
-  python3 -m server.tests.iso_stage.check [--work <폴더>] [--capture <폴더>] [--only map|occ|crowd|touch|sky|det|walk|stall|motion|look|narr|cut|hang|act|doing|blink|home|flat|load|open] [--flat-before <커밋>]
+  python3 -m server.tests.iso_stage.check [--work <폴더>] [--capture <폴더>] [--only map|occ|crowd|touch|sky|det|walk|stall|motion|look|narr|cut|hang|act|roll|doing|blink|home|flat|load|open] [--flat-before <커밋>]
 
 기대값은 화면 코드가 아니라 렌더 배치(images/iso/layout)와 물건 마스크(images/iso/mask)에서 파이썬으로 따로 셈한다.
  M1 물건 자리·조각 네모 = 배치에서 셈한 값(1 px 안), 구역·장소가 빠짐없이 있음
@@ -27,11 +27,18 @@
  B1 연출 끔·움직임 줄이기: 그림이 늦게 와도 이야기꾼 몸(말하는 동작)과 모든 이웃 몸이 보이고, 두 번 열면 픽셀이 같다(PC·폰). 자 검사: 다 받은 뒤 다시 안 그리는 사본은 몸이 빈다
  B2 순간 끊김: 입체 그림마다 앞의 두 번을 못 받아도 몇 초 안에 이웃 몸·배경·가림 조각이 다 온다. 아예 못 받으면(404) 정해진 횟수만 다시 받고 그만두며, 몸은 납작한 그림으로 보인다. 자 검사: 다시 안 받는 사본
  L1 폰 첫 화면에서 받은 양 1.1 MB 안(12-27 동작 서른 종을 넣은 뒤. 앞 판은 1.2 MB 였다), 다른 동네 배경·걷기 장·동작 장은 0. 1분 뒤에는 보이는 이웃의 동작 장만. 자 검사: 처음부터 받는 사본
- A1 동작 목록: 가입 목록 30종 × (공통 여덟 + 개성 둘 이상) × 두 칸, 더 그린 14종은 개성 넷과 눈뭉치까지 지도와 그림에 다 있다. 자 검사: 한 칸 뺀 지도는 걸린다
+ A1 동작 목록: 가입 목록 30종 × (공통 여덟 + 개성 둘 이상) × 두 칸, 더 그린 14종은 개성 넷과 눈덩이 미는 네 칸(손 자리까지)이 지도와 그림에 다 있다. 자 검사: 한 칸 뺀 지도는 걸린다
  A2 개성 동작 빈도: 한가한 이웃 한 명이 1분에 0.7~1.3번, 모두가 한 번은 하고 두 가지를 다 하며, 같은 때 둘을 넘지 않고 셋 중 둘 이상의 시간은 한 명 이하. 자 검사: 뜸한 사본·몰리는 사본
  A3 한 일이 없으면 공통 동작(글쓰기·인사·환호·말하기·고마움·갸웃·졸기)이 안 나온다. 말풍선이 뜬 이웃은 그 일의 동작만 하고 개성 동작은 안 한다. 자 검사: 공통까지 고르는 사본
- A4 발 자리(눈뭉치는 뒷발과 공 밑면 사이가 바닥): 두 칸 모두 발끝이 선 모습과 같은 바닥(뛰는 칸만 떠 있다), 정수리도 안 튄다. 뛰는 칸은 바닥에서 떠올랐다 내려앉는다. 자 검사: 한 칸을 12px 내린 지도, 떠오름을 뺀 사본
- A6 눈뭉치: 눈 배경(낮·밤)에서만 굴리고 다른 날씨에서는 0. 작은 공에서 큰 공으로 한 번만 간다. 자 검사: 날씨를 안 가리는 사본
+ A4 발 자리: 칸마다 발끝이 선 모습과 같은 바닥(뛰는 칸만 떠 있다), 정수리도 안 튄다. 뛰는 칸은 바닥에서 떠올랐다 내려앉는다. 자 검사: 한 칸을 12px 내린 지도, 떠오름을 뺀 사본
+ A6 눈덩이: 눈 배경(낮·밤)에서만 굴리고 다른 날씨에서는 0. 다른 개성 동작의 빈도는 그대로. 자 검사: 날씨를 안 가리는 사본
+ R1 눈덩이 굴리며 나아가기: 오른쪽·왼쪽 아래로 곧게 키의 1.5~3배를 5~7초에, 보통 걸음보다 느리게. 공은 커지기만 하고 밑면이 늘 바닥에 닿는다. 끝나면 공을 두고 한 걸음 물러나 서서 본 뒤 걸어서 제자리로
+ R2 미끄러짐: 걸음 칸이 바뀐 자리 사이의 바닥 거리가 늘 0.18 m(그림의 보폭), 공 칸은 공이 구른 각도와 맞다. 자 검사: 시간으로 넘기는 사본
+ R3 손과 공: 그려진 공의 표면이 손 자리에서 4px 안. 자 검사: 공을 멀리 둔 사본
+ R4 겹침 0: 얼굴끼리, 공과 얼굴, 바닥에서 부딪힘, 물건 그림, 이야기꾼. 자 검사: 사람을 안 보는 사본
+ R5 순간 이동 0: 나서서 제자리에 돌아올 때까지 한 화면에 걷는 빠르기만큼만 움직인다. 자 검사: 제자리로 옮겨 놓는 사본
+ R6 굴리는 도중 말풍선이 뜨면 바로 멈추고 공은 0.6초 안에 사라진다. 연출을 끄면 곧바로 없다. 자 검사: 안 멈추는 사본
+ R7 눈이 아닌 날·연출 끔·움직임 줄이기에서는 0번, 공 그림도 안 받는다. 공이나 미는 그림을 못 받으면 굴리지 않고 다른 동작은 그대로 한다
  A7 그림 장이 바뀌는 순간(선 모습↔동작) 몸이 비는 화면 프레임 0(진짜 시간, 화면 녹화로 얼굴 자리를 빈 바닥과 견준다). 두 칸이 함께 보이는 때는 0.15초 안. 자 검사: 칸을 안 겹치는 사본
  A8 다시 보기: 말풍선이 뜬 이웃이 서서 그 일의 동작을 보인다(열에 아홉 이상), 서 있는 동안 남의 얼굴을 안 덮는다. 자 검사: 안 서는 사본
  A9 일과 동작의 짝 전부: 말풍선 열세 가지와 말풍선 없는 행 열 가지가 아래 표(WANT_BUBBLE·WANT_ROW)의 동작만 부른다. 다녀가기만 한 방문은 아무 동작도 안 부른다. 자 검사: 감사에 환호, 방문에 동작
@@ -868,17 +875,26 @@ def iso_map(js: str | None = None) -> dict:
     js = js or (REPO / "web" / "plaza.js").read_text(encoding="utf-8")
     M = json.loads(next(ln for ln in js.splitlines() if ln.startswith("  const ISO_MAP = "))[len("  const ISO_MAP = "):-1])
 
-    def cels(row, names):   # [폭, 높이, 발 x, 발 y] 를 이어 적은 줄 → 칸(2px 씩 띄워 한 줄)
+    from itertools import accumulate
+    cells = [[w, h, x / 10, h - y / 10] for w, h, x, y in zip(*map(accumulate, M.pop("cells")))]   # 네 줄(폭, 높이, 발 x × 10, 칸 아래 끝에서 발까지 × 10)에 앞 칸과의 차이
+
+    def cels(names):   # 앞에서부터 꺼내 한 장(2px 씩 띄워 한 줄)으로
         p, x = {}, 0
-        for n, q in zip(names, (row[i:i + 4] for i in range(0, len(row), 4))):
+        for n in names:
+            q = cells.pop(0)
             p[n] = [x, 0, *q]
             x += q[0] + 2
         return p, [x, max(q[3] for q in p.values())]
     for e in M["chars"].values():
-        e["s"] = {"p": cels(e["s"], ["stand"])[0]}
+        e["s"] = {"p": cels(["stand"])[0]}
+        if "w" in e:
+            e["w"] = {"p": cels([f"walk{d}_{i}" for d in "fb" for i in range(4)])[0]}
         if "a" in e:
-            acts = {n: cels(row, [f"{n}_{i}" for i in range(len(row) // 4)]) for n, row in e["a"].items()}
+            acts = {v[:-1]: cels([f"{v[:-1]}_{i}" for i in range(int(v[-1]))]) for v in e["a"].split()}
             e["a"] = {"f": {n: wh for n, (_, wh) in acts.items()}, "p": {k: v for q, _ in acts.values() for k, v in q.items()}}
+        elif "b" in e:
+            cels([f"{v[:-1]}_{i}" for v in e.pop("b").split() for i in range(int(v[-1]))])
+    assert not cells, "지도의 칸이 남음"
     return M
 
 
@@ -891,17 +907,17 @@ def act_gaps(M: dict, pool: list) -> list:
         out += [(c, n) for n in COMMON - names] + ([(c, "개성 둘")] if len(names - COMMON) < 2 else [])
         for n in names:
             f = REPO / "images" / "gemini" / "iso" / "chars" / f"{c}_a_{n}.webp"
-            cells = [a["p"].get(f"{n}_{i}") for i in (0, 1)]
+            cells = [a["p"].get(f"{n}_{i}") for i in range(4 if n == "roll" else 2)]
             if None in cells or not f.exists():
                 out.append((c, n, "칸이나 그림 없음"))
                 continue
             w, h = Image.open(f).size
-            if [w, h] != a["f"].get(n) or any(q[0] + q[2] > w or q[3] > h for q in cells) or cells[1][0] < cells[0][0] + cells[0][2]:
+            if [w, h] != a["f"].get(n) or any(q[0] + q[2] > w or q[3] > h for q in cells) or any(q[0] < p[0] + p[2] for p, q in zip(cells, cells[1:])) or (n == "roll" and len(M["chars"][c].get("h", [])) != 2):
                 out.append((c, n, "그림 크기와 칸이 다름"))
     return out
 
 
-EXTRA = {"astronomer", "cat", "detective", "engineer", "gardener", "merchant", "messenger", "painter", "penguin", "philosopher", "pilot", "rainwalker", "robot", "scribe"}   # 개성 넷과 눈뭉치까지 있는 이웃
+EXTRA = {"astronomer", "cat", "detective", "engineer", "gardener", "merchant", "messenger", "painter", "penguin", "philosopher", "pilot", "rainwalker", "robot", "scribe"}   # 개성 넷과 눈덩이 굴리기까지 있는 이웃
 TALLER = {("astronomer", "starcatch"), ("penguin", "toss")}      # 머리 위로 던지거나 잡는 물건이 있는 동작(머리는 그대로다)
 RISE = {("athlete", "jump"), ("puppy", "hop"), ("bunny", "hop"), ("rainwalker", "splash")}      # 발이 뜨는 동작. 화면이 떠오름을 셈한다
 TOPS = RISE | {("rainwalker", "umbrella")} | TALLER                                                      # 정수리가 높아지는 동작(우산)
@@ -915,21 +931,16 @@ def feet(M: dict, pool: list) -> tuple[list, dict]:
         x, y, w, h, ax, ay = cell
         al = np.asarray(Image.open(REPO / "images" / "gemini" / "iso" / "chars" / f"{c}_{kind}.webp").convert("RGBA").crop((x, y, x + w, y + h)).getchannel("A")) > 128
         ys = np.nonzero(al.any(1))[0]
-        low = (ys[-1] + 1 - ay) * px
-        if kind == "a_snowball":   # 공은 앞발보다 앞(화면 아래), 버틴 뒷발은 그 뒤에 놓인다: 바닥이 뒷발(발 자리 왼쪽의 아래 끝)과 공 밑면 사이면 맞고, 벗어나면 가까운 쪽과의 차이
-            back = (np.nonzero(al[:, :round(ax)].any(1))[0][-1] + 1 - ay) * px
-            low = foot if back <= foot <= low else min((back, low), key=lambda v: abs(v - foot))
-        return low, (ay - ys[0]) * px
+        return (ys[-1] + 1 - ay) * px, (ay - ys[0]) * px
     for c in pool:
         e = M["chars"][c]
-        foot = 0.
         foot, top = ends(c, "s", e["s"]["p"]["stand"])
         for n in e["a"]["f"]:
             if n == "sit":
                 continue
-            v = [ends(c, f"a_{n}", e["a"]["p"][f"{n}_{i}"]) for i in (0, 1)]
+            v = [ends(c, f"a_{n}", e["a"]["p"][f"{n}_{i}"]) for i in range(4 if n == "roll" else 2)]
             df = [abs(q[0] - foot) for q in v]
-            if df[0] > 2.5 or (df[1] > 2.5 and (c, n) not in RISE):
+            if (n == "roll" and max(df) > 4) or (n != "roll" and df[0] > 2.5) or (n != "roll" and df[1] > 2.5 and (c, n) not in RISE):
                 bad.append((c, n, "발", [round(d, 1) for d in df]))
             if abs(v[1][1] - v[0][1]) > 4.5 and (c, n) not in TOPS:
                 bad.append((c, n, "정수리", round(v[1][1] - v[0][1], 1)))
@@ -938,11 +949,11 @@ def feet(M: dict, pool: list) -> tuple[list, dict]:
     return bad, worst
 
 
-WATCH_JS = """() => { const C = new Set(['write','wave','cheer','talk','thanks','sit','wonder','doze']), M = new Set(['walkf','walkb','stand','flat','null']), L = window.__W = {log: [], conc: {}, on: {}, common: {}, talkOwn: 0, common0: 0, back: 0, was: {}, n: 0, t0: performance.now()};
+WATCH_JS = """() => { const C = new Set(['write','wave','cheer','talk','thanks','sit','wonder','doze']), M = new Set(['walkf','walkb','stand','flat','null']), L = window.__W = {log: [], conc: {}, on: {}, common: {}, talkOwn: 0, common0: 0, n: 0, t0: performance.now()};
   window.__watch = () => { let k = 0; L.n++; for (const p of Plaza.stats().iso.people) { const a = String(p.pose).replace(/_\\d$/, ''), own = !C.has(a) && !M.has(a);
       if (own) { k++; if (L.on[p.id] !== a) L.log.push([p.char, a]); if (p.bubble) L.talkOwn++; }
       if (C.has(a)) { L.common[a] = (L.common[a] || 0) + 1; if (!p.bubble) L.common0++; }
-      if (L.was[p.id] === 'snowball_1' && p.pose === 'snowball_0') L.back++; L.was[p.id] = p.pose; L.on[p.id] = own ? a : null; } L.conc[k] = (L.conc[k] || 0) + 1; }; }"""
+      L.on[p.id] = own ? a : null; } L.conc[k] = (L.conc[k] || 0) + 1; }; }"""
 
 
 def watch(b, d, errs, mins, dev=PC, q=""):
@@ -969,8 +980,8 @@ def act_checks(b, work, errs):
     gaps = act_gaps(M, pool)
     n = sum(len(M["chars"][c]["a"]["f"]) for c in pool)
     more = {c: set(M["chars"][c]["a"]["f"]) - COMMON for c in pool}
-    odd = [c for c in pool if len(more[c] - {"snowball"}) != (4 if c in EXTRA else 2) or ("snowball" in more[c]) != (c in EXTRA)]
-    C.check("A1", "가입 목록 30종 모두 공통 여덟 + 개성 둘(14종은 넷과 눈뭉치), 동작마다 두 칸, 그림 크기 = 지도", len(pool) == 30 and not gaps and not odd and n == 342, f"{len(pool)}종 · 동작 {n} · 빠짐 {gaps[:4]} · 수가 다름 {odd}")
+    odd = [c for c in pool if len(more[c] - {"roll"}) != (4 if c in EXTRA else 2) or ("roll" in more[c]) != (c in EXTRA)]
+    C.check("A1", "가입 목록 30종 모두 공통 여덟 + 개성 둘(14종은 넷과 눈덩이 굴리기), 동작마다 두 칸(굴리기는 네 칸), 그림 크기 = 지도", len(pool) == 30 and not gaps and not odd and n == 342, f"{len(pool)}종 · 동작 {n} · 빠짐 {gaps[:4]} · 수가 다름 {odd}")
     broke = iso_map()
     del broke["chars"]["tailor"]["a"]["p"]["sew_1"]
     C.check("A1", "자 검사: 한 칸 뺀 지도는 「빠짐」", act_gaps(broke, pool) == [("tailor", "sew", "칸이나 그림 없음")], str(act_gaps(broke, pool)))
@@ -1004,11 +1015,11 @@ def act_checks(b, work, errs):
     good = lambda W, r: .7 <= r <= 1.3 and max(W["conc"]) <= 2 and few(W) > .67
     C.check("A2", "게시판 열넷 6분: 한 이웃이 1분에 0.7~1.3번, 모두 가진 동작을 차례로(셋 이상), 같은 때 많아야 둘·대부분 한 명 이하", good(W, rate) and all(len(v) >= (3 if c in EXTRA else 2) for c, v in kinds.items()),
             f"화면 시계 {W['mins']:.1f}분 · 한 이웃 1분에 {rate:.2f}번 · 같은 때 {({k: f'{v:.0%}' for k, v in sorted(W['conc'].items())})} · 적은 이웃 {[c for c, v in kinds.items() if len(v) < 3]}")
-    snow = lambda W: sum(1 for _, a in W["log"] if a == "snowball")
-    wet = [watch(b, site(work, "own-wx", crowd(14, "board", 14, 0)), errs, m, q=f"&weather={w}") for w, m in (("snow-day", 3), ("snow-night", 1.5), ("rain-day", 1), ("cloudy-night", 1))]
-    C.check("A6", "눈뭉치는 눈 오는 낮·밤에만 굴리고 작은 공에서 큰 공으로 한 번만 간다. 세 번에 한 번쯤이고 동작 빈도는 그대로", .2 <= snow(wet[0]) / max(1, len(wet[0]["log"])) <= .5 and snow(wet[1]) and not snow(wet[2]) and not snow(wet[3]) and not snow(W) and not any(x["back"] for x in wet) and .6 <= len(wet[0]["log"]) / wet[0]["mins"] / 14 <= 1.4 and max(wet[0]["conc"]) <= 2,
-            f"눈 낮 {snow(wet[0])}번/{len(wet[0]['log'])} · 눈 밤 {snow(wet[1])}번 · 비 {snow(wet[2])} · 구름 밤 {snow(wet[3])} · 맑음 6분 {snow(W)} · 거꾸로 {[x['back'] for x in wet]}")
-    X = watch(b, cut(work, "own-snow", crowd(14, "board", 14, 0), [('OWN_SNOW = new Set(["snowball"])', "OWN_SNOW = new Set()")]), errs, 2)
+    snow = lambda W: sum(1 for _, a in W["log"] if a == "roll")
+    wet = [watch(b, site(work, "own-wx", crowd(14, "board", 14, 0)), errs, m, q=f"&weather={w}") for w, m in (("snow-day", 4), ("snow-night", 3), ("rain-day", 1), ("cloudy-night", 1))]
+    C.check("A6", "눈덩이는 눈 오는 낮·밤에만 굴린다. 다른 개성 동작까지 합친 빈도는 그대로이고 같은 때 많아야 둘", snow(wet[0]) and snow(wet[1]) and not snow(wet[2]) and not snow(wet[3]) and not snow(W) and .6 <= len(wet[0]["log"]) / wet[0]["mins"] / 14 <= 1.4 and max(wet[0]["conc"]) <= 2,
+            f"눈 낮 {snow(wet[0])}번/{len(wet[0]['log'])}(한 이웃 1분에 {len(wet[0]['log']) / wet[0]['mins'] / 14:.2f}번) · 눈 밤 {snow(wet[1])}번/{len(wet[1]['log'])} · 비 {snow(wet[2])} · 구름 밤 {snow(wet[3])} · 맑음 6분 {snow(W)} · 같은 때 {({k: f'{v:.0%}' for k, v in sorted(wet[0]['conc'].items())})}")
+    X = watch(b, cut(work, "own-snow", crowd(14, "board", 14, 0), [('OWN_SNOW = new Set(["roll"])', "OWN_SNOW = new Set()"), ('ISO_ON.mood.startsWith("snow") ? all', "true ? all")]), errs, 2)
     C.check("A6", "자 검사: 날씨를 안 가리는 사본은 맑은 날에도 굴린다", snow(X) > 0, f"{snow(X)}번")
     C.check("A3", "한 일이 없는 열넷에게서 공통 동작은 한 번도 안 나온다", not W["common"], str(W["common"]))
     T = watch(b, site(work, "own-talk", crowd(14, "board", 14, 6)), errs, 2)
@@ -1048,6 +1059,238 @@ def act_checks(b, work, errs):
     s0, h0, n0 = hops([("if (ISO && f.own && !f.walking) ty += isoLift(f, pose, ts);", "")])
     C.check("A4", "뛰는 칸: 바닥에서 떠올랐다(6px 넘게) 내려앉고, 칸이 바뀔 때 발끝이 3px 안에서 이어진다", s1 is not None and s1 < 3 and h1 > 6, f"칸 바뀜 {n1}번 · 가장 큰 튐 {s1} · 뛴 높이 {h1:.1f}")
     C.check("A4", "자 검사: 떠오름을 뺀 사본은 「튐」", s0 is not None and s0 > 6, f"{n0}번 · {s0}")
+
+# ── 눈덩이 굴리며 나아가기 ──
+ROLL_JS = """() => { const s = Plaza.stats(), R = s.iso.roll, st = document.getElementById('pzStage').getBoundingClientRect(), z = Plaza.zoom.state(), k = z.fit * z.z, e = document.querySelector('#pzFigures .pz-roll'), n = document.getElementById('pzNarr'), at = (q) => [parseFloat(q.style.left), parseFloat(q.style.top)];
+  const b = e && [...e.querySelectorAll('.pz-rball')].map((q) => { const r = q.getBoundingClientRect(); return {box: [(r.left - st.left) / k, (r.top - st.top) / k, (r.right - st.left) / k, (r.bottom - st.top) / k], cell: q.style.backgroundPosition, op: +q.style.opacity}; });
+  return {t: performance.now(), roll: R && {id: R.id, phase: R.phase, h: R.h}, ball: e && {at: at(e), op: +getComputedStyle(e).opacity, w: b[1].op, cell: b[0].cell, box: b[0].box}, balls: document.querySelectorAll('.pz-roll').length, track: !!document.querySelector('.pz-rtrack [d]'),
+    narr: n && !n.hidden ? at(n) : null, own: s.iso.people.filter((p) => p.own).length,
+    people: [...document.querySelectorAll('#pzFigures .pz-agent:not([hidden])')].map((q) => { const p = s.iso.people.find((x) => x.id === q.dataset.id); return {id: p.id, char: p.char, at: at(q), pose: q.querySelector('.pz-spr').dataset.pose, flip: q.classList.contains('flip'), walking: p.walking, bubble: !!q.querySelector('.pz-bubble')}; })}; }"""
+ROLL_FAST = [("turn.splice(k % 3 ? turn.length : 0, 0, ...snow)", "turn.splice(0, 0, ...snow)"), ("rest: 12000", "rest: 800")]   # 차례마다 눈덩이부터(동작은 그대로)
+STEP, WALK, ROLL_TURN = .18, 98, math.pi / 8     # 걸음 한 칸의 바닥(m), 보통 걸음(장면 px/초), 공 그림 한 칸이 도는 각도
+
+
+def rolls(b, d, errs, n, dev=PC, q="&weather=snow-day", ms=40, limit=240, mid=None, quiet=False):
+    """가짜 시계로 ms 씩 넘기며 굴리기 n 번을 처음부터 제자리에 돌아올 때까지 적는다. mid(g, 지금까지) 가 참을 주면 그 뒤 3초만 더 적고 끝낸다"""
+    at = dt.datetime.fromisoformat(json.loads((DATA / "snapshot.json").read_text(encoding="utf-8"))["generated"]) + dt.timedelta(minutes=1)
+    url, srv = serve(d)
+    g = page(b, dev, url, "mode=now&motion=1" + q, errs, wait=300, at=at)
+    out, cur, back = [], None, 0
+    for i in range(int(limit * 1000 / ms)):
+        g.clock.run_for(ms)
+        x = g.evaluate(ROLL_JS)
+        if cur is None:
+            if i % 8 == 0:
+                g.wait_for_timeout(8)      # 그림이 올 틈
+            if x["roll"] and x["roll"]["phase"] != "melt":
+                cur = {"id": x["roll"]["id"], "h": x["roll"]["h"], "f": [x], "home": g.evaluate("(i) => Plaza.stats().stands.find((q) => q.id === i).at", x["roll"]["id"])}
+            continue
+        cur["f"].append(x)
+        if mid and not back and mid(g, cur["f"]):
+            back = i
+        me = next((p for p in x["people"] if p["id"] == cur["id"]), None)
+        if (back and i - back > 3000 / ms) or (not back and not x["roll"] and me and not me["walking"] and x["t"] - max([f["t"] for f in cur["f"] if f["roll"]] or [0]) > 900):
+            out.append(cur)
+            cur = None
+            if len(out) >= n or back:
+                break
+    if not quiet:
+        out = [q for q in out if any(f["roll"] and f["roll"]["phase"] == "go" for f in q["f"])]
+    g.context.close()
+    srv.shutdown()
+    return out
+
+
+def roll_read(q, M, items) -> dict:
+    """한 번 굴린 것에서 재는 값. 거리 = 장면 px, 바닥 거리 = m(앞뒤 1px = 좌우 2px)"""
+    me = lambda f: next(p for p in f["people"] if p["id"] == q["id"])
+    go = [f for f in q["f"] if f["roll"] and f["roll"]["phase"] == "go"]
+    K = {-1: 63.704, 0: 57.573, 1: 63.704}[math.floor(me(go[0])["at"][0] / 1376)]
+    c, h = M["chars"][me(go[0])["char"]], q["h"]
+    P = [me(f)["at"] for f in go]
+    fl = lambda a, z: math.hypot(z[0] - a[0], (z[1] - a[1]) * 2) / K
+    o = {"누구": me(go[0])["char"], "키의 배": math.dist(P[0], P[-1]) / h, "초": (go[-1]["t"] - go[0]["t"]) / 1000, "기울기": (P[-1][1] - P[0][1]) / max(1, abs(P[-1][0] - P[0][0])), "쪽": 1 if P[-1][0] > P[0][0] else -1, "K": K}
+    o["곧음"] = max(abs((p[0] - P[0][0]) * (P[-1][1] - P[0][1]) - (p[1] - P[0][1]) * (P[-1][0] - P[0][0])) / math.dist(P[0], P[-1]) for p in P)
+    # 걸음: 칸이 바뀐 자리(그 사이의 가운데)끼리 바닥으로 몇 m 인가
+    s, turns, poses = [0], [], [me(f)["pose"] for f in go]
+    for a, z in zip(P, P[1:]):
+        s.append(s[-1] + fl(a, z))
+    for i in range(1, len(go)):
+        if poses[i] != poses[i - 1]:
+            turns.append(((s[i] + s[i - 1]) / 2, poses[i]))
+    gaps = [z[0] - a[0] for a, z in zip(turns, turns[1:])]
+    o["걸음 수"], o["미끄러짐 px"] = len(turns), max((abs(v - STEP) for v in gaps), default=9) * K
+    o["차례"] = all((int(z[1][-1]) - int(a[1][-1])) % 4 == 1 for a, z in zip(turns, turns[1:])) and all(p.startswith("roll_") for p in poses)
+    # 공: 구른 각도(바닥 거리 ÷ 반지름)와 칸, 커짐, 밑면, 손과의 거리
+    R = [(f["ball"]["box"][2] - f["ball"]["box"][0]) / 2 for f in go if f["ball"]]
+    B = [f["ball"]["at"] for f in go if f["ball"]]
+    o["공 반지름 m"] = (round(R[0] / K, 2), round(R[-1] / K, 2))
+    o["작아짐"] = max((a - z for a, z in zip(R, R[1:])), default=0)
+    o["밑면 px"] = max(abs(f["ball"]["box"][3] - f["ball"]["at"][1] - r * (1 - math.sqrt(3) / 2)) for f, r in zip([f for f in go if f["ball"]], R))
+    side = o["쪽"]
+    gap = []
+    for f, r in zip([f for f in go if f["ball"]], R):
+        a, bx = me(f), f["ball"]["box"]
+        hand = (a["at"][0] + side * c["h"][0] * K, a["at"][1] + c["h"][1] * K)
+        gap.append(math.dist(hand, ((bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2)) - r)
+    o["손과 공 px"] = (round(min(gap), 1), round(max(gap), 1))
+    # 공 그림의 칸(소수까지: 다음 칸이 겹쳐 보이는 만큼) × 칸 각도가 구른 각도를 따라가나
+    wide = max(1, max(abs(float(f["ball"]["cell"].split("px")[0])) for f in go if f["ball"]) / 3)
+    ang = [(round(-float(f["ball"]["cell"].split("px")[0]) / wide) + f["ball"]["w"]) * ROLL_TURN for f in go if f["ball"]]
+    roll, drawn, off = 0, 0, [0]
+    for i in range(1, len(B)):
+        roll += math.hypot(B[i][0] - B[i - 1][0], (B[i][1] - B[i - 1][1]) * 2) / R[i]
+        drawn += (ang[i] - ang[i - 1]) % (4 * ROLL_TURN)
+        off.append(math.degrees(drawn - roll))
+    o["구른 각도"], o["각도 어긋남"] = round(math.degrees(roll)), max(abs(v) for v in off)
+    # 겹침: 얼굴끼리, 공과 얼굴, 바닥(발 0.4 m, 공 반지름 + 0.2 m), 물건 그림, 이야기꾼
+    face = lambda p, hh: (p[0] - hh * .31, p[1] - hh, p[0] + hh * .31, p[1] - hh * .36)
+    tall = TALL["center" if K < 60 else "east"]
+    hit = {"얼굴끼리": 0, "공과 얼굴": 0, "바닥": 0, "물건": 0, "이야기꾼": 0}
+    for f in q["f"]:
+        if not f["roll"] or f["roll"]["phase"] in ("come", "melt"):
+            continue
+        a, bl = me(f)["at"], f["ball"]
+        for p in f["people"]:
+            if p["id"] == q["id"] or p["walking"] or abs(p["at"][0] - a[0]) > 400:
+                continue
+            fb = face(p["at"], tall)
+            hit["얼굴끼리"] += over(face(a, h), fb)
+            hit["바닥"] += fl(a, p["at"]) < .4
+            if bl:
+                hit["공과 얼굴"] += over(bl["box"], fb)
+                hit["바닥"] += fl(bl["at"], p["at"]) < (bl["box"][2] - bl["box"][0]) / 2 / K + .2
+        if bl:
+            hit["물건"] += any(over(bl["box"], (it["box"][0], it["box"][1], it["box"][0] + it["box"][2], it["box"][1] + it["box"][3]), 5) for it in items)
+        if f["narr"]:
+            hit["이야기꾼"] += over(face(a, h), face(f["narr"], tall)) or fl(a, f["narr"]) < .4 or bool(bl and fl(bl["at"], f["narr"]) < .5)
+    o["겹침"] = hit
+    # 이어짐: 처음부터 끝까지 한 화면에 움직인 거리(보통 걸음 빠르기 × 시간을 넘으면 순간 이동)
+    A = [(f["t"], me(f)["at"]) for f in q["f"]]
+    o["가장 큰 튐"] = max(math.dist(x[1], y[1]) - WALK * 1.25 * (y[0] - x[0]) / 1000 for x, y in zip(A, A[1:]))
+    o["빠르기"] = max(math.dist(x, y) / max(1, (g["t"] - f["t"])) * 1000 for x, y, f, g in zip(P, P[1:], go, go[1:]))
+    ph = [f["roll"]["phase"] for f in q["f"] if f["roll"]]
+    o["단계"] = [p for i, p in enumerate(ph) if i == 0 or ph[i - 1] != p]
+    look = [f for f in q["f"] if f["roll"] and f["roll"]["phase"] == "look"]
+    o["물러남"] = math.dist(P[-1], me(look[0])["at"]) if look else 0
+    o["본 시간"] = (look[-1]["t"] - look[0]["t"]) / 1000 if look else 0
+    o["돌아온 자리"] = min(math.dist(f[1], q["home"]) for f in A[-60:])
+    o["끝에 남은 것"] = bool(q["f"][-1]["balls"] or q["f"][-1]["track"])
+    return o
+
+
+def roll_checks(b, work, errs):
+    M = iso_map()
+    url, srv = serve(site(work, "roll-items"))
+    g = page(b, PC, url, "mode=now&motion=0", errs)
+    items = g.evaluate("Plaza.stats().iso.items")
+    stands = g.evaluate("Plaza.stats().iso.people.length")
+    g.context.close()
+    srv.shutdown()
+
+    def many(name, subs, n, look=None, zone="board", total=14, q="&weather=snow-day"):
+        d = narrate(cut(work, name, crowd(total - 4, zone, total, 0), ROLL_FAST + list(subs)))
+        got = rolls(b, d, errs, n, q=q)
+        return [roll_read(x, M, items) for x in got]
+    A = many("roll-a", (), 5) + many("roll-b", (), 3, zone="market", total=8, q="&weather=snow-night&district=west")
+    show = lambda k: [v[k] if not isinstance(v[k], float) else round(v[k], 2) for v in A]
+    ok = len(A) >= 6 and all(1.45 <= v["키의 배"] <= 3.05 and 4.8 <= v["초"] <= 7.4 and v["곧음"] < 1 and .2 < v["기울기"] < .9 and v["빠르기"] < WALK * .7 for v in A)
+    C.check("R1", "눈덩이를 밀며 오른쪽·왼쪽 아래로 곧게, 키의 1.5~3배를 5~7초에, 보통 걸음보다 느리게", ok and stands, f"{len(A)}번 {show('누구')} · 키의 {show('키의 배')}배 · {show('초')}초 · 쪽 {show('쪽')} · 가장 빠를 때 {show('빠르기')}px/초(보통 {WALK})")
+    C.check("R1", "공은 커지기만 하고(다 크면 처음의 1.25배 넘게) 밑면이 늘 바닥(1px 안)", all(v["작아짐"] < .05 and v["공 반지름 m"][0] <= .37 and v["공 반지름 m"][1] >= v["공 반지름 m"][0] * 1.25 and v["밑면 px"] < 1 for v in A), f"반지름 {show('공 반지름 m')} · 밑면 {show('밑면 px')}")
+    C.check("R1", "끝나면 한 걸음 물러나 1초 넘게 서서 보고, 공과 자국은 사라진다", all(v["단계"][-3:] == ["back", "look", "melt"] and v["물러남"] > 12 and v["본 시간"] > 1 and not v["끝에 남은 것"] for v in A), f"물러남 {show('물러남')}px · 본 시간 {show('본 시간')}초 · 단계 {A[0]['단계'] if A else None}")
+    slip = lambda V: bool(V) and all(v["미끄러짐 px"] < 2.5 and v["차례"] and v["걸음 수"] >= 6 for v in V)
+    ball = lambda V: bool(V) and all(v["각도 어긋남"] < 6 and v["구른 각도"] > 180 for v in V)
+    C.check("R2", "걸음 칸이 0.18 m 마다 차례로 넘어가고(2.5px 안) 공 칸은 구른 각도만큼 돈다", slip(A) and ball(A), f"어긋남 {show('미끄러짐 px')}px · 걸음 {show('걸음 수')} · 공이 구른 각도 {show('구른 각도')}도에서 어긋남 {show('각도 어긋남')}도")
+    hand = lambda V: bool(V) and all(-4.5 <= v["손과 공 px"][0] and v["손과 공 px"][1] <= 4 for v in V)
+    C.check("R3", "공의 표면이 손 자리에서 4px 안(바깥 +, 안쪽 −)", hand(A), str(show("손과 공 px")))
+    clear = lambda V: bool(V) and not any(sum(v["겹침"].values()) for v in V)
+    C.check("R4", "겹침 0: 얼굴끼리, 공과 얼굴, 바닥에서 부딪힘, 물건 그림, 이야기꾼", clear(A), str({k: sum(v["겹침"][k] for v in A) for k in (A[0]["겹침"] if A else ())}))
+    C.check("R5", "나서서 제자리에 돌아올 때까지 순간 이동 0(걷는 빠르기 안)", bool(A) and all(v["가장 큰 튐"] < 1 and v["돌아온 자리"] < 1 for v in A), f"가장 큰 튐 {show('가장 큰 튐')}px · 제자리와의 거리 {show('돌아온 자리')}")
+
+    X = many("roll-x1", [("Math.floor(s * R.m / ROLL_STEP + 1e-6) + 1", "Math.floor(R.t / 340) + 1")], 2)
+    C.check("R2", "자 검사: 걸음 칸을 시간으로 넘기는 사본은 「미끄러짐」", bool(X) and not slip(X), str([round(v["미끄러짐 px"], 1) for v in X]))
+    X = many("roll-x2", [("R.turn += Math.hypot", "R.turn += .3 * Math.hypot")], 2)
+    C.check("R2", "자 검사: 공이 덜 도는 사본은 걸린다", bool(X) and not ball(X), str([(v["구른 각도"], round(v["각도 어긋남"])) for v in X]))
+    X = many("roll-x3", [("ROLL_TOUCH = 1,", "ROLL_TOUCH = 1.6,")], 2)
+    C.check("R3", "자 검사: 공이 손에서 떨어진 사본은 걸린다", bool(X) and not hand(X), str([v["손과 공 px"] for v in X]))
+    X = many("roll-x4", [("them = isoRollThem(f), body", "them = [], body"), ("|| !isoRoom(f, end)", ""), ("  function isoRollHit(p, q, r, t, K, h, g = 3) {\n", "  function isoRollHit(p, q, r, t, K, h, g = 3) {\n    return false;\n")], 4)
+    C.check("R4", "자 검사: 사람을 안 보는 사본은 「겹침」", bool(X) and not clear(X), str([v["겹침"] for v in X]))
+    X = many("roll-x5", [("ROLL_MS.melt, 0); f.path = routeTo(f, f.home);", "ROLL_MS.melt, 0); f.pos = f.home.slice();")], 2)
+    C.check("R5", "자 검사: 제자리로 옮겨 놓는 사본은 「순간 이동」", bool(X) and max(v["가장 큰 튐"] for v in X) > 15, str([round(v["가장 큰 튐"], 1) for v in X]))
+
+    # 도중에 말풍선: 자료를 바꾸고 화면이 하는 대로 다시 읽게 한다
+    def talk(name, subs):
+        d = cut(work, name, crowd(14, "board", 14, 0), ROLL_FAST + list(subs))
+        mark = {}
+
+        def mid(g, F):
+            f = F[-1]
+            if not f["roll"] or f["roll"]["phase"] != "go" or len([x for x in F if x["roll"] and x["roll"]["phase"] == "go"]) < 40:
+                return False
+            p = d / "public" / "snapshot.json"
+            s = json.loads(p.read_text(encoding="utf-8"))
+            who = next(r for r in s["plaza"]["residents"] if r["id"] == F[0]["roll"]["id"])
+            who["bubble"] = {"icon": "actions/post", "event_id": "ev_new"}
+            who["last_action"] = {"kind": "post", "at": s["generated"], "event_id": "ev_new"}
+            p.write_text(json.dumps(s, ensure_ascii=False), encoding="utf-8")
+            g.evaluate("() => { Plaza.load(); }")
+            for _ in range(40):
+                g.wait_for_timeout(25)
+                if g.evaluate("(i) => !!document.querySelector(`#pzFigures .pz-agent[data-id='${i}'] .pz-bubble`)", who["id"]):
+                    break
+            mark["i"] = len(F)
+            return True
+        q = rolls(b, d, errs, 1, mid=mid)
+        if not q or "i" not in mark:
+            return None
+        F, me = q[0]["f"][mark["i"]:], lambda f: next(p for p in f["people"] if p["id"] == q[0]["id"])
+        t0 = F[0]["t"]
+        stop = next((f["t"] - t0 for f in F if not me(f)["pose"].startswith("roll")), None)
+        gone = next((f["t"] - t0 for f in F if not f["ball"] or f["ball"]["op"] < .02), None)
+        still = math.dist(me(F[0])["at"], me(next((f for f in F if f["t"] - t0 > 800), F[-1]))["at"])
+        return {"말풍선": me(F[0])["bubble"], "멈춤 ms": stop, "공 사라짐 ms": gone, "0.8초 사이 움직임": round(still, 1), "동작": sorted({me(f)["pose"][:-2] for f in F})}
+    T = talk("roll-talk", ())
+    fine = lambda T: bool(T) and T["말풍선"] and T["멈춤 ms"] is not None and T["멈춤 ms"] <= 200 and T["공 사라짐 ms"] is not None and T["공 사라짐 ms"] <= 700 and T["0.8초 사이 움직임"] < 3
+    C.check("R6", "굴리는 도중 말풍선이 뜨면 0.2초 안에 멈추고 공은 0.7초 안에 사라진다. 그 자리에서 그 일의 동작을 한다", fine(T) and "write" in T["동작"], str(T))
+    X = talk("roll-deaf", [("if (!S.motion || !isoIdler(f) || f.gest || (f.act && ts < f.act.until) ||", "if (!S.motion ||")])
+    C.check("R6", "자 검사: 말풍선을 안 보는 사본은 계속 굴린다", bool(X) and not fine(X), str(X))
+
+    def off(g, F):
+        if not F[-1]["roll"] or F[-1]["roll"]["phase"] != "go":
+            return False
+        g.evaluate("() => Plaza.setMotion(false)")
+        return True
+    q = rolls(b, cut(work, "roll-off", crowd(14, "board", 14, 0), ROLL_FAST), errs, 1, mid=off)
+    after = q[0]["f"][-20:] if q else []
+    C.check("R6", "굴리는 도중 연출을 끄면 공과 자국이 없고 모두 선 모습", bool(after) and not any(f["balls"] or f["track"] or f["roll"] for f in after) and {p["pose"] for p in after[-1]["people"]} <= {"stand", "sit_0"}, str({p["pose"] for p in after[-1]["people"]} if after else q))
+
+    # 안 굴리는 때와 못 받은 때
+    def seen(name, dev, qq, rm=None, block=None, secs=40, subs=ROLL_FAST):
+        at = dt.datetime.fromisoformat(json.loads((DATA / "snapshot.json").read_text(encoding="utf-8"))["generated"]) + dt.timedelta(minutes=1)
+        url, srv = serve(cut(work, name, crowd(14, "board", 14, 0), subs))
+        c = b.new_context(locale="ko-KR", timezone_id="Asia/Seoul", **({"reduced_motion": rm} if rm else {}), **dev)
+        g, asked = c.new_page(), set()
+        g.on("pageerror", lambda e: errs.append(str(e)[:200]))
+        g.on("request", lambda r: asked.add(r.url.split("/")[-1].split("?")[0]) if "_a_roll" in r.url or "snow_ball" in r.url else None)
+        if block:
+            g.route(block, lambda r: r.fulfill(status=404, body=""))
+        g.clock.install(time=at)
+        g.goto(f"{url}/?mode=now&{qq}")
+        g.wait_for_function("() => window.Plaza && document.querySelector('#pzFigures .pz-agent')")
+        n, own = 0, set()
+        for _ in range(int(secs * 5)):
+            g.clock.run_for(200)
+            g.wait_for_timeout(12)
+            x = g.evaluate("() => { const s = Plaza.stats().iso; return [document.querySelectorAll('.pz-roll').length + (s.roll ? 1 : 0), s.people.filter((p) => p.own).map((p) => p.own)]; }")
+            n += x[0]
+            own |= set(x[1])
+        g.context.close()
+        srv.shutdown()
+        return n, sorted(asked), sorted(own)
+    dry = {n: seen("roll-dry", PC, q, rm) for n, q, rm in (("맑음", "motion=1&weather=clear-day", None), ("비", "motion=1&weather=rain-day", None), ("눈·연출 끔", "motion=0&weather=snow-day", None), ("눈·움직임 줄이기", "weather=snow-day", "reduce"))}
+    C.check("R7", "맑은 날·비·연출 끔·움직임 줄이기: 굴리기 0, 굴리기 그림을 청한 적 0", all(not v[0] and not v[1] for v in dry.values()) and dry["맑음"][2] and not dry["눈·연출 끔"][2], str({k: (v[0], v[1], len(v[2])) for k, v in dry.items()}))
+    miss = {n: seen("roll-miss", PC, "motion=1&weather=snow-day", None, pat, 45) for n, pat in (("공", "**/snow_ball.webp*"), ("미는 그림", "**/*_a_roll.webp*"))}
+    C.check("R7", "공이나 미는 그림을 못 받으면 굴리지 않고 다른 개성 동작은 그대로", all(not v[0] and len(set(v[2]) - {"roll"}) >= 3 for v in miss.values()), str({k: (v[0], v[2][:4]) for k, v in miss.items()}))
 
 
 # 어떤 일에 어떤 동작이어야 하나. 화면 코드의 표를 읽지 않고 따로 적는다
@@ -1518,7 +1761,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work")
     ap.add_argument("--capture")
-    ap.add_argument("--only", help="map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,doing,blink,home,flat,load,open 가운데 쉼표로")
+    ap.add_argument("--only", help="map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,roll,doing,blink,home,flat,load,open 가운데 쉼표로")
     ap.add_argument("--flat-before", default="85c2943", help="?view=flat 이 같아야 할 앞 판 커밋")
     a = ap.parse_args()
     from playwright.sync_api import sync_playwright
@@ -1528,7 +1771,7 @@ def main():
     cap = Path(a.capture) if a.capture else None
     if cap:
         cap.mkdir(parents=True, exist_ok=True)
-    want = set((a.only or "map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,doing,blink,home,flat,load,open").split(","))
+    want = set((a.only or "map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,roll,doing,blink,home,flat,load,open").split(","))
     errs: list = []
     url, srv = serve(site(work, "main"))
     with sync_playwright() as p:
@@ -1560,6 +1803,8 @@ def main():
             hang_checks(b, work, errs)
         if "act" in want:
             act_checks(b, work, errs)
+        if "roll" in want:
+            roll_checks(b, work, errs)
         if "doing" in want:
             doing_checks(b, work, errs)
         if "blink" in want:
