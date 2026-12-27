@@ -1588,8 +1588,7 @@
   }
 
   // ── 빵 가게 간식 (12-27, motion-and-map.md 6.8): 이웃끼리 골드 건네기를 간식으로 보여 준다. 새로 파는 물건이 아니고, 골드는 받는 이웃에게 그대로 간다 ──
-  // 세는 곳 = 하루 기록의 gold_given 행(화면이 이미 읽는 오늘과 어제). 스냅샷 gold_moves 는 최근 10줄뿐이라 행사 날에는 건네기가 밀려난다.
-  // 까닭 글은 원장에 없다: gold_moves → 없으면 창을 열 때 그 이웃의 공개 장부(give_id 로 맞춘다) → 그래도 없으면 못 읽었다고 적는다
+  // 세는 곳 = 하루 기록의 gold_given 행. 까닭 글은 gold_moves → 이웃의 공개 장부(give_id) 차례로 찾는다
   const SNACKS = [{ pic: "cookies", name: "쿠키", gold: "1골드" }, { pic: "bungeoppang", name: "붕어빵", gold: "2골드", gap: 0.28 }, { pic: "cake", name: "조각 케이크", gold: "3골드 이상" }];
   const SNACK_MS = 864e5;   // gap = 그림 위쪽의 빈 몫
   const snackOf = (n) => SNACKS[Math.min(3, Math.max(1, n)) - 1];
@@ -1612,7 +1611,7 @@
     if (!S.index || S.index.error) return ["index"];
     return [...new Set([kstDate(t - SNACK_MS + 1), kstDate(t)])].filter((d) => S.index.dates.some((x) => x.date === d) && !S.days[d] && !SN.past[d]);
   }
-  /** 첫 화면이 다 뜬 뒤인가. 연출 끔이면 화면 고리가 안 돌아 ISO_LATE 가 안 열리니 따로 잰다 */
+  /** 첫 화면이 다 뜬 뒤인가(연출 끔이면 ISO_LATE 가 안 열려 따로 잰다) */
   function snackCalm() {
     if (ISO_LATE.open) return true;
     const bg = document.querySelector(`#pzStage .pz-dist[data-d="${DISTRICTS[Math.max(0, ISO_ON.cur)].id}"] .pz-bg`), now = performance.now();
@@ -1653,20 +1652,17 @@
       SN.figs.set(id, f.snack);
     }
   }
-  // 손 자리(발에서 cm, 오른쪽 +, 위 +, 뒤집기 전 그림): 선 모습 · 걷기 앞 넷 · 뒤 넷 · 앉기(엉덩이에서) · 졸기. 셋째 값 1 = 손이 안 보이는 칸이라 손가락을 덧그리지 않는다
-  // 몸 뼈대가 같아 거의 다 SN_HAND 하나로 맞고, 물건을 다르게 든 캐릭터만 SN_OWN 에 따로 적는다. 여기 없는 칸(동작·눈덩이)은 두 손을 쓰는 때라 간식을 잠깐 감춘다
-  const SN_POSE = ["stand", "walkf_0", "walkf_1", "walkf_2", "walkf_3", "walkb_0", "walkb_1", "walkb_2", "walkb_3", "sit", "doze"];
+  // 손 자리(발에서 cm, 뒤집기 전 그림): 선 모습·걷기 앞 넷·뒤 넷·앉기(엉덩이에서)·졸기. 셋째 값 1 = 손가락을 안 덧그림. 6.8
+  // 여기 없는 칸(동작·눈덩이)은 두 손을 쓰는 때라 간식을 감춘다
+  const SN_POSE = "stand walkf_0 walkf_1 walkf_2 walkf_3 walkb_0 walkb_1 walkb_2 walkb_3 sit doze".split(" ");
   const SN_HAND = [[-27, 32], [-28, 32], [-27, 32], [-9, 36], [-25, 32], [27, 31], [29, 32], [34, 33], [30, 32], [-6, 14], [-26, 31]];
-  const SN_LAP = { 9: [-2, 22] }, snFour = (v, i) => ({ [i]: v, [i + 1]: v, [i + 2]: v, [i + 3]: v });
+  const snRow = (f, b, sit, doze) => [f, f, f, f, f, b, b, b, b, sit, doze], SN_LAP = [-2, 22];
   const SN_OWN = {
-    painter: { ...SN_LAP, ...snFour([-21, 40, 1], 0), 4: [-21, 40, 1], 5: [32, 40, 1], 6: [34, 40, 1], 7: [36, 40, 1], 8: [34, 40, 1] },   // 팔레트에 얹는다
-    scribe: { ...SN_LAP, 3: [-25, 32] },
-    scholar: { ...snFour([-10, 37], 0), 4: [-10, 36], ...snFour([30, 40, 1], 5), 10: [-12, 40] },
-    philosopher: [[31, 34], [30, 38], [31, 35], [30, 34], [32, 34], [-29, 36], [-21, 36], [-24, 36], [-23, 36], [28, 16], [28, 36]],   // 책을 든 손의 반대쪽
-    musician: { ...SN_LAP, ...snFour([-5, 42], 0), 4: [-5, 42], ...snFour([26, 40, 1], 5), 10: [-4, 42] },
-    juggler: { ...SN_LAP, ...snFour([-34, 43, 1], 0), 4: [-34, 43, 1], ...snFour([38, 44, 1], 5) },
+    painter: snRow([-21, 40, 1], [34, 40, 1], SN_LAP), scribe: { 3: [-25, 32], 9: SN_LAP }, scholar: snRow([-10, 37], [30, 40, 1], 0, [-12, 40]),
+    philosopher: [[31, 34], [30, 38], [31, 35], [30, 34], [32, 34], [-29, 36], [-21, 36], [-24, 36], [-23, 36], [28, 16], [28, 36]],
+    musician: snRow([-5, 42], [26, 40, 1], SN_LAP, [-4, 42]), juggler: snRow([-34, 43, 1], [38, 44, 1], SN_LAP),
   };
-  for (const c of ["cat", "chef", "doctor", "barista", "firefighter", "messenger", "magician", "engineer", "tailor", "bunny", "gardener", "astronomer", "penguin", "fisher"]) SN_OWN[c] = SN_LAP;
+  for (const c of "cat chef doctor barista firefighter messenger magician engineer tailor bunny gardener astronomer penguin fisher".split(" ")) SN_OWN[c] = { 9: SN_LAP };
   function snackHand(c, pose) { const i = SN_POSE.indexOf(/^(sit|doze)_/.test(pose) ? pose.slice(0, -2) : pose); return i < 0 ? null : (SN_OWN[c] || {})[i] || SN_HAND[i]; }
   /** 이웃과 함께 움직인다. moveFigure 가 부른다 */
   function snackMove(f) {
@@ -1674,8 +1670,7 @@
     if (o.el.hidden !== f.el.hidden) o.el.hidden = f.el.hidden;
     o.el.style.left = f.el.style.left; o.el.style.top = f.el.style.top; o.el.style.setProperty("--z", f.el.style.getPropertyValue("--z"));
   }
-  /** 지금 그려진 칸의 손에 쥐여 준다. poseFigure 가 몸을 그릴 때마다 부른다: 몸의 튐·기울기·좌우가 그대로 간식에 간다.
-      손가락은 몸 그림의 그 자리만 한 겹 더 그려(같은 장) 간식 앞에 놓는다. 손을 크게 쓰는 칸이면 옅어지며 감추고, 끝나면 다시 든다 */
+  /** 지금 그려진 칸의 손에 쥐여 준다(몸을 그릴 때마다). 손가락은 몸 그림의 그 자리를 한 겹 더 그린 것 */
   function snackHold(f) {
     const o = f.snack, was = f.spr && f.spr.dataset.pose, flat = was === "flat", pose = flat ? "stand" : was, at = pose && o.z ? snackHand(f.isoChar, pose) : null;
     if (o.away === !!at) { o.away = !at; o.el.classList.toggle("away", !at); }
@@ -1689,13 +1684,13 @@
     o.at = [fx * mid, low];
     if (at[2] || flat) finger.style.display = "none";
     else { finger.style.cssText = f.spr.style.cssText; finger.style.clipPath = `circle(${px(r)} at ${px(x - parseFloat(f.spr.style.left))} ${px(y + r * 0.65 - parseFloat(f.spr.style.top))})`; }
-    if (plus) {   // 몸의 바깥쪽이면 모서리에, 안쪽이면 턱 아래에. 이웃이 아주 작은 「전체」 보기에서는 얼굴을 덮으니 뺀다
+    if (plus) {   // 몸 안쪽이면 턱 아래에. 「전체」 보기에서는 얼굴을 덮으니 뺀다
       const [bw, bh] = o.bm; o.plus = [fx * mid + o.z * 0.42 + bw * 0.3, fx * mid > 0 && !up ? low - o.z + bh * 0.2 : chin + 0.1 * K + bh / 2]; plus.hidden = bh > 0.42 * K; for (const [k, v] of [["--bx", fx * o.plus[0]], ["--by", o.plus[1]]]) o.hand.style.setProperty(k, px(v)); o.hand.style.setProperty("--fx", fx);
     }
   }
-  // 모두 m. 손이 간식의 아래쪽 안 모서리를 잡는다: 손에서 간식 아래 끝까지 · 바깥으로 내미는 만큼 · 간식 위 끝의 한도(선 모습의 볼 아래, 앉으면 엉덩이에서) · 크기(작은 화면에서는 18 화면 px 까지 키우되 둘째 값까지만)
+  // m: 손에서 간식 아래 끝까지 · 바깥으로 내밈 · 위 끝의 한도(선 모습, 앉음) · 크기(작은 화면은 18 화면 px 까지, 둘째 값 안에서)
   const SN_LOW = 0.06, SN_OUT = 0.1, SN_TOP = [0.72, 0.5], SN_SIZE = [0.5, 0.58];
-  /** 화면 배율에 맞춘 크기. 멈춘 이웃의 간식 네모(「+N」까지)를 준다: 물건 이름표가 비킨다 */
+  /** 배율에 맞춘 크기. 멈춘 이웃의 간식 네모를 준다: 물건 이름표가 비킨다 */
   function snackSize(q, u, tu) {
     const o = q.f.snack, K = isoK(q.x), plus = o.hand.children[2];
     o.z = +Math.min(SN_SIZE[1] * K, Math.max(SN_SIZE[0] * K, 18 * u)).toFixed(1);
@@ -1709,8 +1704,7 @@
     if (plus && !plus.hidden) { b.right = Math.max(b.right, q.x + o.plus[0] + o.bm[0] / 2); b.top = Math.min(b.top, q.y + o.plus[1] - o.bm[1] / 2); }
     return o.box = b;
   }
-  /** 빈 까닭의 뜻. 까닭은 안 적어도 되는 칸이고, 서버가 지우는 때는 건넨 이웃이 글까지 지우고 떠날 때뿐이다(글을 남기고 떠나면 까닭도 남는다).
-      그대로 있거나 글을 남기고 떠났으면 안 적은 것(none), 지우고 떠난 기록이 있으면 지운 것(gone), 어느 쪽인지 모르면 모른다고 한다(unsure) */
+  /** 빈 까닭: 서버가 지우는 때는 건넨 이웃이 글까지 지우고 떠날 때뿐이다. 안 적음(none)·지움(gone)·모름(unsure) */
   function snackBlank(x) {
     const a = who(x.from), bye = Object.values({ ...SN.past, ...S.days }).flatMap((d) => d.events || []).find((e) => e.type === "agent_left" && e.actor === x.from), mode = bye && bye.data && bye.data.mode;
     return { state: (a && a.status === "active") || mode === "keep_posts" ? "none" : mode === "erase_posts" ? "gone" : "unsure" };
@@ -2007,7 +2001,7 @@
         if (v.el.dataset.tag !== v.side) v.el.dataset.tag = v.side;
         if (v.side !== "off") done.push(at[v.side]);
       }
-      // 간식(건네기): 이웃의 손에. 몸과 같은 깊이라 글자는 늘 그 위다. 다음 줄의 물건 이름표와 팻말만 간식과 「+N」을 비킨다
+      // 간식: 이웃의 손에. 다음 줄의 물건 이름표와 팻말이 비킨다
       for (const q of figs) if (q.f.snack) { const b = snackSize(q, u, tu); if (b) done.push(b); }
       // 4) 물건·장소 이름표, 팻말: 전부 → 이름만 → 한 줄 위 → 숨김. 폰 시작 배율에서는 물건이 작아 이름만
       const still = faces.map((q) => box(q.x, q.h * 0.72, q.y - q.h - 4, q.y + 8)).concat(nface ? [nface] : [], sfaces, coming.flatMap((o) => o.b)), all = figs.map((q) => q.face).concat(snow);
