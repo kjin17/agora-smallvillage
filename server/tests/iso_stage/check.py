@@ -1002,11 +1002,11 @@ def act_checks(b, work, errs):
     kinds = {c: {a for q, a in W["log"] if q == c} for c, _ in W["people"]}
     few = lambda W: sum(v for k, v in W["conc"].items() if k <= 1)
     good = lambda W, r: .7 <= r <= 1.3 and max(W["conc"]) <= 2 and few(W) > .67
-    C.check("A2", "게시판 열넷 6분: 한 이웃이 1분에 0.7~1.3번, 모두 두 가지 다, 같은 때 많아야 둘·대부분 한 명 이하", good(W, rate) and all(len(v) >= 2 for v in kinds.values()),
-            f"화면 시계 {W['mins']:.1f}분 · 한 이웃 1분에 {rate:.2f}번 · 같은 때 {({k: f'{v:.0%}' for k, v in sorted(W['conc'].items())})} · 한 가지만 {[c for c, v in kinds.items() if len(v) < 2]}")
+    C.check("A2", "게시판 열넷 6분: 한 이웃이 1분에 0.7~1.3번, 모두 가진 동작을 차례로(셋 이상), 같은 때 많아야 둘·대부분 한 명 이하", good(W, rate) and all(len(v) >= (3 if c in EXTRA else 2) for c, v in kinds.items()),
+            f"화면 시계 {W['mins']:.1f}분 · 한 이웃 1분에 {rate:.2f}번 · 같은 때 {({k: f'{v:.0%}' for k, v in sorted(W['conc'].items())})} · 적은 이웃 {[c for c, v in kinds.items() if len(v) < 3]}")
     snow = lambda W: sum(1 for _, a in W["log"] if a == "snowball")
     wet = [watch(b, site(work, "own-wx", crowd(14, "board", 14, 0)), errs, m, q=f"&weather={w}") for w, m in (("snow-day", 3), ("snow-night", 1.5), ("rain-day", 1), ("cloudy-night", 1))]
-    C.check("A6", "눈뭉치는 눈 오는 낮·밤에만 굴리고 작은 공에서 큰 공으로 한 번만 간다. 빈도는 그대로", snow(wet[0]) >= 3 and snow(wet[1]) and not snow(wet[2]) and not snow(wet[3]) and not snow(W) and not any(x["back"] for x in wet) and .6 <= len(wet[0]["log"]) / wet[0]["mins"] / 14 <= 1.4 and max(wet[0]["conc"]) <= 2,
+    C.check("A6", "눈뭉치는 눈 오는 낮·밤에만 굴리고 작은 공에서 큰 공으로 한 번만 간다. 세 번에 한 번쯤이고 동작 빈도는 그대로", .2 <= snow(wet[0]) / max(1, len(wet[0]["log"])) <= .5 and snow(wet[1]) and not snow(wet[2]) and not snow(wet[3]) and not snow(W) and not any(x["back"] for x in wet) and .6 <= len(wet[0]["log"]) / wet[0]["mins"] / 14 <= 1.4 and max(wet[0]["conc"]) <= 2,
             f"눈 낮 {snow(wet[0])}번/{len(wet[0]['log'])} · 눈 밤 {snow(wet[1])}번 · 비 {snow(wet[2])} · 구름 밤 {snow(wet[3])} · 맑음 6분 {snow(W)} · 거꾸로 {[x['back'] for x in wet]}")
     X = watch(b, cut(work, "own-snow", crowd(14, "board", 14, 0), [('OWN_SNOW = new Set(["snowball"])', "OWN_SNOW = new Set()")]), errs, 2)
     C.check("A6", "자 검사: 날씨를 안 가리는 사본은 맑은 날에도 굴린다", snow(X) > 0, f"{snow(X)}번")

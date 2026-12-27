@@ -1253,11 +1253,12 @@
       OW.next = ts + OWN_RETRY;
     }
     if (OW.plan || ts < OW.next - OWN_AHEAD || busy >= OWN_MAX) return;
-    // 쉰 지 오래된 3분의 1 가운데 하나. 두 동작을 번갈아, 옆 이웃 얼굴을 가리면 다른 쪽을 보고, 그래도 가리면 다른 동작
+    // 쉰 지 오래된 3분의 1 가운데 하나. 가진 동작을 차례로(시작은 이웃마다 다르게), 옆 이웃 얼굴을 가리면 다른 쪽을 보고, 그래도 가리면 다른 동작
     const free = pool.filter((f) => isoFree(f, ts)).sort((a, b) => (a.ownAt || 0) - (b.ownAt || 0) || phaseOf(a.id) - phaseOf(b.id));
     for (const list = free.slice(0, Math.max(1, Math.ceil(pool.length / 3))); list.length;) {
-      const f = list.splice(Math.floor(Math.random() * list.length), 1)[0], own = isoOwn(f.isoChar).filter((a) => !ISO_SHEET.bad.has(isoUrl(f.isoChar, `a_${a}`))), k = (f.ownN || 0) + (seedOf(f.id) % 2);
-      const turn = own.map((_, i) => own[(k + i) % own.length]);
+      const f = list.splice(Math.floor(Math.random() * list.length), 1)[0], own = isoOwn(f.isoChar).filter((a) => !ISO_SHEET.bad.has(isoUrl(f.isoChar, `a_${a}`))), k = (f.ownN || 0) + seedOf(f.id), snow = own.filter((n) => OWN_SNOW.has(n)), rest = own.filter((n) => !OWN_SNOW.has(n));
+      const turn = rest.map((_, i) => rest[(k + i) % rest.length]);
+      turn.splice(k % 3 ? turn.length : 0, 0, ...snow);   // 눈 오는 날은 세 번에 한 번 눈뭉치
       const got = turn.flatMap((act) => [[act, !!f.flip], [act, !f.flip]]).find(([act, flip]) => isoOwnFits(f, act, flip));
       if (!got) { OW.skip++; continue; }
       isoWant(f.isoChar, `a_${got[0]}`);
