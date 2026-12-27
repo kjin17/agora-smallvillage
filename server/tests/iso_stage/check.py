@@ -63,6 +63,7 @@
 from __future__ import annotations
 
 import argparse
+import random
 import datetime as dt
 import importlib.util
 import io
@@ -2289,6 +2290,54 @@ def snack_checks(b, work, errs, parts=None):
         spend(g, 1.5)
         C.check("W3", "이름을 누르면 간식 창이 닫히고 그 이웃 창이 뜬다", g.evaluate("() => document.getElementById('pzSnack').hidden && document.getElementById('pzWho').dataset.who") == rid(1))
         g.done()
+
+        def closing(dev, subs=()):      # 닫기·창 안의 글·창 바깥을 진짜로 누른 뒤 열려 있는 창
+            g, out = snack_page(b, gifts(work, "snack-cut" if subs else "snack", 8, "fountain", rows, subs), errs, dev=dev), []
+            for how in ("닫기", "글", "바깥"):
+                g.evaluate("(i) => document.querySelector(`.pz-snack[data-snack='${i}']`).focus()", rid(0))
+                g.keyboard.press("Enter")
+                spend(g, .8)
+                pt = g.evaluate("(h) => { const m = document.getElementById('pzSnack'), r = (h === '닫기' ? m.querySelector('.pz-x') : h === '글' ? m.querySelector('.pz-snwhy') : m).getBoundingClientRect(); return h === '바깥' ? [r.left + 8, r.top + 12] : [r.left + r.width / 2, r.top + r.height / 2]; }", how)
+                g.wait_for_timeout(450)
+                (g.touchscreen.tap if dev is PHONE else g.mouse.click)(*pt)
+                spend(g, .8)
+                out.append(g.evaluate("() => ['pzSnack', 'pzWho'].filter((i) => { const m = document.getElementById(i); return m && !m.hidden; })"))
+                g.keyboard.press("Escape")
+                spend(g, .5)
+            g.done()
+            return out
+        shut = [[], ["pzSnack"], []]
+        got = {k: closing(d) for k, d in (("PC", PC), ("폰", PHONE))}
+        C.check("W3", "「닫기」와 창 바깥을 누르면 닫히기만 하고, 창 안의 글을 눌러도 그대로다. 이웃 창은 안 열린다(PC·폰)", all(v == shut for v in got.values()), str(got))
+        got = closing(PC, [('e.target.closest(".pz-sheet [data-agent]")', 'e.target.closest("[data-agent]")')])
+        C.check("W3", "자 검사: 창 자신을 이웃 단추로 읽는 사본은 걸린다", got != shut, str(got))
+
+        def aim(dev, sd, cut=False):    # 간식 든 이웃의 머리·몸 한가운데와 간식을 사람처럼 조금 빗나가게 누르고 열린 창을 센다
+            g, rnd, n = snack_page(b, gifts(work, "snack", 8, "fountain", [[(i + 1) % 8, i, 1 + i % 3, 1, "고마워요"] for i in range(8)]), errs, dev=dev), random.Random(7), {}
+            if cut:
+                g.add_style_tag(content=".pz-snhand::after { left: calc(var(--sx) - var(--sw) / 2 - 5px * var(--pz-u, 1)) !important; top: calc(var(--sy) - var(--sw) - 4px * var(--pz-u, 1)) !important; width: calc(var(--sw) + 10px * var(--pz-u, 1)) !important; height: calc(var(--sw) + 10px * var(--pz-u, 1)) !important; }")
+            g.evaluate("() => { const r = document.getElementById('pzWrap').getBoundingClientRect(); scrollBy(0, r.top - 20); }")
+            for _ in range(3):
+                for i in range(8):
+                    for part, up in (("머리", .68), ("몸", .45), ("간식", None)):
+                        pt = g.evaluate("""([i, up]) => { const e = document.querySelector(`.pz-snack[data-snack='${i}']:not([hidden]):not(.away)`), f = document.querySelector(`#pzFigures .pz-agent[data-id='${i}']`) || (e && e.previousElementSibling); if (!e || !f) return null;
+                          const z = Plaza.zoom.state(), h = parseFloat(getComputedStyle(f).getPropertyValue('--h')) * z.fit * z.z, r = f.getBoundingClientRect(), w = document.getElementById('pzWrap').getBoundingClientRect(), q = e.querySelector('img').getBoundingClientRect();
+                          if (r.left < w.left + 12 || r.left > w.right - 12 || r.top > w.bottom - 4 || r.top - h < w.top) return null; return up === null ? [q.left + q.width / 2, q.top + q.height / 2] : [r.left, r.top - h * up]; }""", [rid(i), up])
+                        if not pt:
+                            continue
+                        g.wait_for_timeout(420)
+                        (g.touchscreen.tap if dev is PHONE else g.mouse.click)(pt[0] + rnd.gauss(0, sd), pt[1] + rnd.gauss(0, sd))
+                        spend(g, .6)
+                        n.setdefault(part, []).append(g.evaluate("() => ['pzSnack', 'pzWho'].find((i) => { const m = document.getElementById(i); return m && !m.hidden; }) || ''"))
+                        g.keyboard.press("Escape")
+                        spend(g, .4)
+            g.done()
+            return {k: (v.count("pzSnack"), len(v)) for k, v in n.items()}
+        fair = lambda n: all(k in n and n[k][1] >= 9 for k in ("머리", "몸", "간식")) and n["머리"][0] <= n["머리"][1] * .15 and n["몸"][0] <= n["몸"][1] * .25 and n["간식"][0] >= n["간식"][1] * .7
+        got = {k: aim(d, sd) for k, d, sd in (("PC", PC, 2), ("폰", PHONE, 4))}
+        C.check("W3", "간식 든 이웃의 머리와 몸을 누르면 이웃 창, 간식을 누르면 간식 창(간식 창이 뜬 수, 누른 수)", all(fair(v) for v in got.values()), str(got))
+        got = aim(PHONE, 4, True)
+        C.check("W3", "자 검사: 누르는 넓이가 몸 안쪽까지 넉넉한 사본은 걸린다", not fair(got), str(got))
         no = {"**/public/agents/*.json*": lambda r: r.fulfill(status=503, body="{}")}
         g = snack_page(b, gifts(work, "snack-many", 8, "fountain", rows, awards=14), errs, fail=no)
         r = press(g, 0, "mouse")
@@ -2328,7 +2377,7 @@ def snack_checks(b, work, errs, parts=None):
         COUNT = "() => { const s = Plaza.stats(), T = (q) => [...document.querySelectorAll(q)].map((e) => e.textContent.trim()); return {districts: s.districts, stands: s.stands.length, bubbles: s.bubblesOnStage, texts: s.bubbleTexts, agents: document.querySelectorAll('#pzFigures .pz-agent').length, zones: T('#pzThings .pz-zone'), dots: document.querySelectorAll('#pzMap .pz-mm i').length, map: T('#pzMap button')}; }"
         rows = [[7, i, 1 + i % 3, 2 + i, "까닭"] for i in range(6)]
         res = []
-        for name, subs in (("snack", ()), ("snack-none", [("if (snackCalm()) {", "if (false) {")]), ("snack-cut", [('node("div", "pz-snack")', 'node("div", "pz-agent pz-snack")')])):
+        for name, subs in (("snack", ()), ("snack-none", [("if (snackCalm()) {", "if (false) {")]), ("snack-cut", [('node("div", "pz-snack away")', 'node("div", "pz-agent pz-snack")')])):
             g = snack_page(b, gifts(work, name, 8, "fountain", rows, subs, talk=3), errs)
             res.append((g.evaluate(SNACK_JS)["all"], g.evaluate(COUNT)))
             g.done()
