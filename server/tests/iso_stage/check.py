@@ -1027,7 +1027,7 @@ def act_checks(b, work, errs):
     g.context.close()
     srv.shutdown()
 
-    W = watch(b, site(work, "own", crowd(14, "board", 14, 0)), errs, 6)
+    W = watch(b, cut(work, "own", crowd(14, "board", 14, 0), PACK), errs, 6)
     rate = len(W["log"]) / W["mins"] / 14
     kinds = {c: {a for q, a in W["log"] if q == c} for c, _ in W["people"]}
     few = lambda W: sum(v for k, v in W["conc"].items() if k <= 1)
@@ -1035,20 +1035,20 @@ def act_checks(b, work, errs):
     C.check("A2", "게시판 열넷 6분: 한 이웃이 1분에 0.7~1.3번, 모두 가진 동작을 차례로(셋 이상), 같은 때 많아야 둘·대부분 한 명 이하", good(W, rate) and all(len(v) >= (3 if c in EXTRA else 2) for c, v in kinds.items()),
             f"화면 시계 {W['mins']:.1f}분 · 한 이웃 1분에 {rate:.2f}번 · 같은 때 {({k: f'{v:.0%}' for k, v in sorted(W['conc'].items())})} · 적은 이웃 {[c for c, v in kinds.items() if len(v) < 3]}")
     snow = lambda W: sum(1 for _, a in W["log"] if a == "roll")
-    wet = [watch(b, site(work, "own-wx", crowd(14, "board", 14, 0)), errs, m, q=f"&weather={w}") for w, m in (("snow-day", 4), ("snow-night", 3), ("rain-day", 1), ("cloudy-night", 1))]
+    wet = [watch(b, cut(work, "own-wx", crowd(14, "board", 14, 0), PACK), errs, m, q=f"&weather={w}") for w, m in (("snow-day", 4), ("snow-night", 3), ("rain-day", 1), ("cloudy-night", 1))]
     C.check("A6", "눈덩이는 눈 오는 낮·밤에만 굴린다. 다른 개성 동작까지 합친 빈도는 그대로이고 같은 때 많아야 둘", snow(wet[0]) and snow(wet[1]) and not snow(wet[2]) and not snow(wet[3]) and not snow(W) and .6 <= len(wet[0]["log"]) / wet[0]["mins"] / 14 <= 1.4 and max(wet[0]["conc"]) <= 2,
             f"눈 낮 {snow(wet[0])}번/{len(wet[0]['log'])}(한 이웃 1분에 {len(wet[0]['log']) / wet[0]['mins'] / 14:.2f}번) · 눈 밤 {snow(wet[1])}번/{len(wet[1]['log'])} · 비 {snow(wet[2])} · 구름 밤 {snow(wet[3])} · 맑음 6분 {snow(W)} · 같은 때 {({k: f'{v:.0%}' for k, v in sorted(wet[0]['conc'].items())})}")
-    X = watch(b, cut(work, "own-snow", crowd(14, "board", 14, 0), [('ISO_ON.mood.startsWith("snow") ? all', "true ? all")] + ROLL_FAST), errs, 2)
+    X = watch(b, cut(work, "own-snow", crowd(14, "board", 14, 0), PACK + [('ISO_ON.mood.startsWith("snow") ? all', "true ? all")] + ROLL_FAST), errs, 2)
     C.check("A6", "자 검사: 날씨를 안 가리는 사본은 맑은 날에도 굴린다", snow(X) > 0, f"{snow(X)}번")
     C.check("A3", "한 일이 없는 열넷에게서 공통 동작은 한 번도 안 나온다", not W["common"], str(W["common"]))
-    T = watch(b, site(work, "own-talk", crowd(14, "board", 14, 6)), errs, 2)
+    T = watch(b, cut(work, "own-talk", crowd(14, "board", 14, 6), PACK), errs, 2)
     C.check("A3", "말풍선 여섯: 그 일의 동작을 하고, 말풍선이 뜬 동안 개성 동작 0, 말풍선 없는 이웃의 공통 동작 0", T["common"] and not T["talkOwn"] and not T["common0"] and T["log"], f"공통 {T['common']} · 개성 {len(T['log'])}번")
     for name, subs, ok in (("뜸한 사본", [("OWN_EVERY = 60000", "OWN_EVERY = 240000")], lambda W, r: r < .7),
                            ("몰리는 사본", [("OWN_EVERY = 60000, OWN_MAX = 2", "OWN_EVERY = 14000, OWN_MAX = 9")], lambda W, r: max(W["conc"]) > 2 or few(W) <= .67)):
-        X = watch(b, cut(work, "own-x", crowd(14, "board", 14, 0), subs), errs, 2)
+        X = watch(b, cut(work, "own-x", crowd(14, "board", 14, 0), PACK + list(subs)), errs, 2)
         r = len(X["log"]) / X["mins"] / 14
         C.check("A2", f"자 검사: {name}은 걸린다", not good(X, r) and ok(X, r), f"{r:.2f}번 · 같은 때 최대 {max(X['conc'])}")
-    X = watch(b, cut(work, "own-c", crowd(14, "board", 14, 0), [("Object.keys(C.a.f).filter((n) => !ISO_COMMON.has(n))", "Object.keys(C.a.f).filter((n) => n !== \"sit\")")]), errs, 1.5)
+    X = watch(b, cut(work, "own-c", crowd(14, "board", 14, 0), PACK + [("Object.keys(C.a.f).filter((n) => !ISO_COMMON.has(n))", "Object.keys(C.a.f).filter((n) => n !== \"sit\")")]), errs, 1.5)
     C.check("A3", "자 검사: 공통 동작까지 고르는 사본은 「한 일 없이 나옴」", bool(X["common0"]), str(X["common"]))
 
     # 뛰는 칸: 20ms 마다 발끝(그림 아래 끝 + 몸의 움직임)을 재서 칸이 바뀌는 순간의 튐을 본다
@@ -1208,7 +1208,7 @@ def roll_checks(b, work, errs):
     srv.shutdown()
 
     def many(name, subs, n, look=None, zone="board", total=14, q="&weather=snow-day"):
-        d = narrate(cut(work, name, crowd(total - 4, zone, total, 0), ROLL_FAST + list(subs)))
+        d = narrate(cut(work, name, crowd(total - 4, zone, total, 0), PACK + ROLL_FAST + list(subs)))
         got = rolls(b, d, errs, n, q=q)
         return [roll_read(x, M, items) for x in got]
     A = many("roll-a", (), 5) + many("roll-b", (), 3, zone="market", total=8, q="&weather=snow-night&district=west")
@@ -1239,7 +1239,7 @@ def roll_checks(b, work, errs):
 
     # 도중에 말풍선: 자료를 바꾸고 화면이 하는 대로 다시 읽게 한다
     def talk(name, subs):
-        d = cut(work, name, crowd(14, "board", 14, 0), ROLL_FAST + list(subs))
+        d = cut(work, name, crowd(14, "board", 14, 0), PACK + ROLL_FAST + list(subs))
         mark = {}
 
         def mid(g, F):
@@ -1279,14 +1279,14 @@ def roll_checks(b, work, errs):
             return False
         g.evaluate("() => Plaza.setMotion(false)")
         return True
-    q = rolls(b, cut(work, "roll-off", crowd(14, "board", 14, 0), ROLL_FAST), errs, 1, mid=off)
+    q = rolls(b, cut(work, "roll-off", crowd(14, "board", 14, 0), PACK + ROLL_FAST), errs, 1, mid=off)
     after = q[0]["f"][-20:] if q else []
     C.check("R6", "굴리는 도중 연출을 끄면 공과 자국이 없고 모두 선 모습", bool(after) and not any(f["balls"] or f["track"] or f["roll"] for f in after) and {p["pose"] for p in after[-1]["people"]} <= {"stand", "sit_0"}, str({p["pose"] for p in after[-1]["people"]} if after else q))
 
     # 안 굴리는 때와 못 받은 때
     def seen(name, dev, qq, rm=None, block=None, secs=40, subs=ROLL_FAST):
         at = dt.datetime.fromisoformat(json.loads((DATA / "snapshot.json").read_text(encoding="utf-8"))["generated"]) + dt.timedelta(minutes=1)
-        url, srv = serve(cut(work, name, crowd(14, "board", 14, 0), subs))
+        url, srv = serve(cut(work, name, crowd(14, "board", 14, 0), PACK + list(subs)))
         c = b.new_context(locale="ko-KR", timezone_id="Asia/Seoul", **({"reduced_motion": rm} if rm else {}), **dev)
         g, asked = c.new_page(), set()
         g.on("pageerror", lambda e: errs.append(str(e)[:200]))
@@ -1321,7 +1321,7 @@ WANT_ROW = {"request_claimed": {"cheer"}, "request_unclaimed": {"thanks"}, "requ
 
 def replay_day(work, name, people, rows, subs=()) -> Path:
     """이웃 people 명과 원장 행 rows([시각, 누구(번호), 종류, 구역, 말풍선, data]) 로 된 하루"""
-    d = cut(work, name, crowd(0, "board", people, 0), subs)
+    d = cut(work, name, crowd(0, "board", people, 0), PACK + list(subs))
     P = json.loads((d / "public" / "snapshot.json").read_text(encoding="utf-8"))["plaza"]
     ev = [{"id": f"ev_r{i:03d}", "type": t, "at": f"2026-09-26T{at}+09:00", "actor": P["residents"][k]["id"], "subject": P["residents"][k]["id"], "data": data, "nickname": P["residents"][k]["nickname"], "zone": zone, "bubble": bub}
           for i, (at, k, t, zone, bub, data) in enumerate(sorted(rows, key=lambda q: q[0]))]
