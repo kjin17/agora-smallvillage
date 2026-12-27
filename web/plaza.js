@@ -1164,9 +1164,11 @@
   }
   // 다시 보기: 말풍선이 뜬 이웃은 가던 길에 서서 그 일의 동작을 한 번 하고 마저 걷는다(12-27, motion-and-map.md 6.3).
   // WAIT = 트인 데를 찾아 더 걷는 시간, MAX = 한 번에 서는 한도, GAP = 그 뒤 걷는 시간, LOAD = 그림을 기다리는 시간
-  const HALT_WAIT = 1000, HALT_MAX = 4200, HALT_GAP = 800, HALT_LOAD = 1200;
+  const HALT_WAIT = 1800, HALT_MAX = 4200, HALT_GAP = 800, HALT_LOAD = 1200;
   function isoHalt(f, ts) {
     const a = f.act, on = f.halt && f.halt.on;
+    // 멈춰 선 이웃(soon = 2초 안에 설 이웃의 자리까지)의 얼굴과 겹치나
+    const hides = (soon) => { const face = isoFace(f, ...f.pos); return [...S.agents.values()].some((g) => { const p = !g.walking ? g.pos : soon && g.target && g.pos && Math.hypot(g.target[0] - g.pos[0], g.target[1] - g.pos[1]) < WALK_V * 2 ? g.target : null; return g !== f && g.shown && !g.crowd && p && overlap(face, isoFace(g, ...p), 2); }); };
     const go = () => { if (on) { f.halt.on = false; f.halt.end = ts; } return false; };
     if (!ISO || S.mode !== "replay" || !a || !a.said || a.past || f.path[0].warp || !isoHasAct(f.isoChar, a.name)) return go();
     if (ts < a.t0) return on || go();
@@ -1175,13 +1177,13 @@
       if (ts - a.from > HALT_WAIT) { a.past = true; return go(); }
       if (on ? ts - f.halt.at > HALT_MAX : f.halt && ts - f.halt.end < HALT_GAP) return go();
       if (!on) {
-        const face = isoFace(f, ...f.pos), D = DISTRICTS[distOf(f.pos[0])], near = (p) => Math.hypot(p[0] - f.pos[0], p[1] - f.pos[1]) < 40;
-        if (D.iso.doors.some((o) => o && near(isoAt(D.i, o[0]))) || [...S.agents.values()].some((g) => g !== f && g.shown && !g.crowd && !g.walking && g.pos && overlap(face, isoFace(g, ...g.pos), 2))) return false;   // 같이 걷는 이웃은 지나가니 안 본다
+        const D = DISTRICTS[distOf(f.pos[0])];
+        if (D.iso.doors.some((o) => o && Math.hypot(isoAt(D.i, o[0])[0] - f.pos[0], isoAt(D.i, o[0])[1] - f.pos[1]) < 40) || hides(true)) return false;
         f.halt = { on: true, at: ts, end: 0 };
       }
       a.stop = ts + ISO_ACT_MS + HALT_LOAD; a.t0 = ts; a.until = ts + ISO_ACT_MS;
     }
-    if (ts < a.until && ts < a.stop) return true;
+    if (ts < a.until && ts < a.stop && !hides(false)) return true;
     a.past = true;
     return go();
   }
