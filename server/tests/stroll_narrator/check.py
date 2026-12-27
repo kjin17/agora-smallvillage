@@ -2382,8 +2382,8 @@ def packed_checks(C, browser, work: Path) -> None:
         srv.shutdown()
         return {**judge_watch(w), "loiter": loiter(w), "err": P.errs, "on": on}
     q = {(d, n): among(d, n) for n in (14, 30, 36) for d in ("west", "center", "east")}
-    C.check(G, "N25 나눠 선 열넷·서른·서른여섯 명 × 세 동네(3분씩): 이야기꾼이 60초 넘게 한자리에 안 갇히고, 순간 이동·숨음·이웃 겹침 0, 시장은 일곱까지",
-            all(j["loiter"] <= 60 and not (j["touch"] or j["jumps"] or j["err"] or j["hidden"]) and j["on"]["west"] <= 7 and abs(j["on"]["center"] - j["on"]["east"]) <= 1 for j in q.values()),
+    C.check(G, "N25 나눠 선 열넷·서른·서른여섯 명 × 세 동네(3분씩): 이야기꾼이 60초 넘게 한자리에 안 갇히고, 순간 이동·숨음·이웃 겹침 0, 시장 일곱·중앙 열여섯·샘과 정원 열셋 안",
+            all(j["loiter"] <= 60 and not (j["touch"] or j["jumps"] or j["err"] or j["hidden"]) and all(j["on"][d] <= n for d, n in (("west", 7), ("center", 16), ("east", 13))) and sum(j["on"].values()) == k[1] for k, j in q.items()),
             {f"{k[0]} {k[1]}명": (j["loiter"], j["walked"], j["touch"][:1], j["jumps"], j["hidden"], j["on"]) for k, j in q.items()})
 
     def nook(name, sub):
