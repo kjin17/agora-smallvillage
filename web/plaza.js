@@ -1384,15 +1384,17 @@
       const nar = NR.el && !NR.el.hidden && NR.st && NR.st.d === d.id ? NR.st.p : null, faces = figs.filter((q) => !q.go);
       const nface = nar ? { left: nar[0] - 28, right: nar[0] + 28, top: nar[1] - heightAt(0, nar[0]), bottom: nar[1] - 26 } : null;
       let ntag = nar && !(NR.st.slip && NR.st.walking) ? { left: nar[0] - 44 * tu, right: nar[0] + 44 * tu, top: nar[1] + 4, bottom: nar[1] + 4 + 20 * tu } : null;
+      let lift = null;
       if (mine && NR.el && !NR.el.hidden && NR.st && !(NR.st.slip && NR.st.walking)) {   // 이야기꾼 이름표가 확대 단추 밑에 걸리면 머리 위로, 거기도 단추나 남의 얼굴이나 제 말풍선이면 그동안 숨긴다
         const [nx, ny] = NR.st.p || NR.st.b, low = { left: nx - 44 * tu, right: nx + 44 * tu, top: ny + 4, bottom: ny + 4 + 20 * tu };   // 연출 끔이면 선 자리는 b
-        let side = "";
+        const put = (side) => { if ((NR.el.dataset.tag || "") !== side) NR.el.dataset.tag = side; };
         if (hitAny(low, UI, S.phone ? 2 : 10 * u)) {   // PC 는 다음에 고를 때(0.16초)까지 걸어갈 만큼 넉넉히
           const top = ny - ISO.chars.bard.tall * isoK(nx) - 4, up = { ...low, top: top - 20 * tu, bottom: top };
-          side = up.top > V.top && !NR.el.querySelector(".pz-nbubble.on") && !hitAny(up, UI, 2) && !hitAny(up, figs.map((q) => q.face)) ? "above" : "off";
-          ntag = side === "above" ? up : null;
-        }
-        if ((NR.el.dataset.tag || "") !== side) NR.el.dataset.tag = side;
+          const free = up.top > V.top && !NR.el.querySelector(".pz-nbubble.on") && !hitAny(up, UI, 2) && !hitAny(up, figs.map((q) => q.face));
+          if (S.phone) { ntag = free ? up : null; put(free ? "above" : "off"); }
+          // PC 는 이웃 이름표를 먼저 정한다: 이야기꾼 이름표를 따라 이웃 이름표가 옮겨 가면 꽉 찬 광장에서 이야기꾼의 길이 막힌다(시험 N17)
+          else lift = () => { const ok = free && !hitAny(up, figs.map((q) => q.tag).filter(Boolean), 1); if (ok) done.push(ntag = up); put(ok ? "above" : "off"); };
+        } else put("");
       }
       // 문 팻말은 늘 보인다. PC 는 무대 끝에 걸리지 않게 안으로 당긴다
       for (const e of document.querySelectorAll(`#pzThings .pz-door[data-d="${d.id}"]`)) {
@@ -1445,6 +1447,7 @@
         if (!side) { setTag(q, "off"); continue; }
         setTag(q, side); q.tag = tagAt(q, side); going.push(q.tag);
       }
+      if (lift) lift();
       // 3) 말풍선
       const talk = figs.filter((q) => q.f.bubble && q.f.bub), turn = S.phone && mine && talk.length > 1 ? talk.filter((q) => q.face.left >= V.left && q.face.right <= V.right && q.face.top >= V.top) : null;
       // 걸어오는 이웃이 설 자리도 미리 비켜 둔다(도착할 때 말풍선이 튀지 않게)
