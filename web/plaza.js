@@ -1692,7 +1692,7 @@
     if (plus) { const [bw, bh] = o.bm; o.plus = [fx * mid + o.z * 0.42 + bw * 0.3, fx * mid > 0 ? low - o.z + bh * 0.2 : chin + 0.1 * K + bh / 2]; for (const [k, v] of [["--bx", fx * o.plus[0]], ["--by", o.plus[1]]]) o.hand.style.setProperty(k, px(v)); o.hand.style.setProperty("--fx", fx); }
   }
   // 모두 m. 손이 간식의 아래쪽 안 모서리를 잡는다: 손에서 간식 아래 끝까지 · 바깥으로 내미는 만큼 · 간식 위 끝의 한도(선 모습의 볼 아래, 앉으면 엉덩이에서) · 크기(작은 화면에서는 18 화면 px 까지 키우되 둘째 값까지만)
-  const SN_LOW = 0.06, SN_OUT = 0.1, SN_TOP = [0.72, 0.58], SN_SIZE = [0.5, 0.58];
+  const SN_LOW = 0.06, SN_OUT = 0.1, SN_TOP = [0.72, 0.5], SN_SIZE = [0.5, 0.58];
   /** 화면 배율에 맞춘 크기. 멈춘 이웃의 간식 네모(「+N」까지)를 준다: 물건 이름표가 비킨다 */
   function snackSize(q, u, tu) {
     const o = q.f.snack, K = isoK(q.x), plus = o.hand.children[2];
