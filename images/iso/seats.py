@@ -185,7 +185,8 @@ def search(d):
 
 def roam(d, G, grid, rounds=2600):
     """지낼 자리 [x, y, 무게]. 서로 몸·이름표가 안 겹치게 가장 많이 놓는다: 한 군데를 비우고 다시 채우기를 되풀이해 나아지면 남긴다(씨앗이 정해져 있어 늘 같은 답).
-    무게: 3 폰 시작 화면 안, 2 그 밖, 1 중앙의 안쪽(방금 온 이웃 몫), 0 폰 시작 화면에서 단추 밑(다른 자리가 없을 때만)"""
+    무게: 3 폰 시작 화면 안, 2 그 밖, 1 중앙의 안쪽(방금 온 이웃 몫), 0 폰 시작 화면에서 확대 단추 밑(다른 자리가 없을 때만),
+    4 다시 보기에서만 「따라가기」 단추 밑(「지금」에서는 3, 다시 보기에서는 0)"""
     h, (tw, th), k, st = TALL[d], ROAM_TAG[d], G["k"], G["start"]
     span, top = st["span"] * k, (st["top"] - G["view"][1]) * k
     cx, u = (st["u"] - G["view"][0]) * k, span / 368
@@ -230,8 +231,10 @@ def roam(d, G, grid, rounds=2600):
     def weight(i):
         x, y = pts[i]
         p = geo.um(G, x, y)
-        if low[i]:
+        if hit(bs[i][0], under[0]):
             return 0
+        if low[i]:
+            return 4
         if d == "center" and math.hypot(*p) < 5.2:
             return 1
         return 3 if l + 30 <= x <= r - 30 and y - h >= top and y <= b + 6 else 2
@@ -244,7 +247,7 @@ def main():
         G, B, grid, r, miss = search(d)
         r["roam"] = roam(d, G, grid)
         out[d] = r
-        print(d, "설 수 있는 칸", len(grid), {z: len(v) for z, v in r["slots"].items()}, "이야기꾼", len(r["narr"]), "못 채운", miss, "지낼 자리", len(r["roam"]), "무게", [sum(p[2] == w for p in r["roam"]) for w in (3, 2, 1, 0)])
+        print(d, "설 수 있는 칸", len(grid), {z: len(v) for z, v in r["slots"].items()}, "이야기꾼", len(r["narr"]), "못 채운", miss, "지낼 자리", len(r["roam"]), "무게", [sum(p[2] == w for p in r["roam"]) for w in (4, 3, 2, 1, 0)])
         if "--view" in sys.argv:
             i = sys.argv.index("--view")
             bg, od = sys.argv[i + 1], sys.argv[i + 2]
