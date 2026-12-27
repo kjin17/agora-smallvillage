@@ -765,6 +765,10 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso .pz-narr.slip .pz-ntag { visibility: hidden; }
 .pz-iso :is(.pz-spr, .pz-old) { position: absolute; display: block; background-repeat: no-repeat; }
 .pz-iso .pz-shade { position: absolute; left: -29px; top: -15px; width: 64px; height: 30px; background: radial-gradient(closest-side, rgba(84, 54, 28, .42), rgba(84, 54, 28, .22) 50%, rgba(84, 54, 28, 0)); }
+/* 눈덩이(plaza.js isoRollDraw) */
+.pz-iso :is(.pz-roll, .pz-rtrack, .pz-rball) { position: absolute; left: 0; top: 0; pointer-events: none; background-repeat: no-repeat; }
+.pz-iso .pz-rtrack { width: 1px; height: 1px; overflow: visible; z-index: 1; stroke-width: 5; stroke-linejoin: round; }
+.pz-iso .pz-stage[data-mood=snow-night] :is(.pz-rball, .pz-rtrack) { filter: brightness(.8); }
 .pz-iso .pz-agent.dim :is(.pz-spr, .pz-old) { opacity: .62; }
 .pz-iso .pz-agent.rest :is(.pz-spr, .pz-old) { opacity: .85; }
 .pz-iso .pz-agent:focus-visible { outline: none; }
