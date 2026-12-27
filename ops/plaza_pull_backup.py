@@ -270,7 +270,17 @@ def run() -> dict:
             "at": dt.datetime.now(KST).isoformat(timespec="seconds")}
 
 
+KNOWN_ARGS = {"--no-alert", "--plan-rotate"}
+
+
 def main(argv) -> int:
+    unknown = [a for a in argv if a not in KNOWN_ARGS]
+    if unknown:                             # --help·오타로 실제 당겨오기·회전이 돌지 않게 여기서 끝낸다
+        print(__doc__)
+        if set(unknown) <= {"-h", "--help"}:
+            return 0
+        print("모르는 인자: " + " ".join(unknown), file=sys.stderr)
+        return 2
     if "--plan-rotate" in argv:            # 지울 목록만 출력(VM 접속·삭제·상태 파일 쓰기 없음)
         gens = local_gens()
         drop = rotate_plan()
