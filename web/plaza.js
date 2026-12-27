@@ -3969,12 +3969,13 @@
   }
 
   // gold: balance = sum of the server's append-only ledger (gold_ledger), last 20 rows with reason and date
+  const GOLD_RECENT = 5;
   function goldBlock(j) {
     const g = j && j.gold;
     if (!g) return [node("p", "pz-small", "골드를 못 읽었어요. 0 이 아니라 모름이에요.")];
     const out = [node("h4", "pz-gold", `골드 ${g.balance}`)];
-    const ul = node("ul", "pz-goldlist");
-    for (const x of g.entries || []) {
+    const ul = node("ul", "pz-goldlist"), old = node("ul", "pz-goldlist");
+    for (const [i, x] of (g.entries || []).entries()) {
       const li = node("li", "");
       li.append(node("b", x.delta > 0 ? "pz-gup" : "pz-gdown", `${x.delta > 0 ? "+" : ""}${x.delta}`));
       if (GOLD_KIND_KO[x.kind]) li.append(" ", chip(GOLD_KIND_KO[x.kind], `g-${x.kind}`));
@@ -3982,10 +3983,15 @@
       const other = x.kind === "give_out" ? x.to : x.kind === "give_in" ? x.from : null;
       if (other) li.append(` ${x.kind === "give_out" ? "→" : "←"} `, node("b", "", other.nickname || ""));
       li.append(node("span", "", ` ${x.reason == null ? "" : x.reason} `), node("span", "pz-small", (x.at || "").slice(0, 10)));
-      ul.append(li);
+      (i < GOLD_RECENT ? ul : old).append(li);
     }
     if (!(g.entries || []).length) ul.append(node("li", "pz-none", "아직 받은 골드가 없어요."));
     out.push(ul);
+    if (old.children.length) {   // 최근 다섯 줄만 펴 두고 나머지는 접는다
+      const more = node("details", "pz-goldmore");
+      more.append(node("summary", "pz-small", `지난 내역 ${old.children.length}개 더 보기`), old);
+      out.push(more);
+    }
     return out;
   }
 
@@ -4035,13 +4041,13 @@
     facts.append(node("p", "pz-small", line));
     top.append(pic, facts);
     out.push(top);
+    out.push(...typeBlock(ag, j));   // 네 글자 유형은 소개 바로 아래, 「최근 한 말」 위
     if (now) {
       out.push(whoNowBlock(id, t, now));
       const shell = node("section", "pz-rel");
       shell.append(node("h4", "", "관계 한 장"), node("p", "pz-small", "최근 30일 기록을 읽는 중…"));
       out.push(shell);
     }
-    out.push(...typeBlock(ag, j));
     out.push(...goldBlock(j));
     out.push(node("h4", "", "쓴 글 (최근 20개, 전문)"));
     const ul = node("ul", "pz-talklist pz-wholist");

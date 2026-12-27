@@ -16,6 +16,8 @@
  3. 계획 없는 이웃은 「남긴 계획 없음」
  4. 공개 범위: 패널 글자·HTML 에 거둔표식·가린 글·보류·수첩·가입 키 표식 0, 페이지가 부른 주소는 / · web/ · img/ · public/ 의 GET 뿐
     자 검사: 공개 응답에서 거둔·가린 글 본문을 되살린 사본을 끼우면 「최근 한 말」에 표식이 「있음」으로 잡혀야 한다
+ 4-2. 네 글자 유형은 소개 아래·「최근 한 말」 위, 골드 내역은 최근 다섯 줄만 펴고 나머지는 접힘(누르면 열림). 다섯 줄 이하면 접는 칸 없음
+    자 검사: 유형을 골드 위(옛 자리)에 둔 사본과 다섯 줄 제한을 뺀 사본은 틀림
  5. 폰(390×844): 패널이 화면 안, 가로 넘침 0
  6. 페이지 오류 0
 옛 판(이 칸이 없는 화면)에 대 보면 1~3 이 실패해야 한다.
@@ -131,6 +133,29 @@ def judge(C, G, w, posts, reqs, aid, threads_of):
     C.check(G, "「하려는 일」 = DB 부탁 표의 손 든 부탁(산출물 전)·낸 부탁(안 끝남), 그 시각 기준", w["has"] and gp == wp,
             f"화면 {gp} · 기대 {wp}")
     return t
+
+
+WEB = Path(__file__).resolve().parents[3] / "web"
+TYPE_UP = "    out.push(top);\n    out.push(...typeBlock(ag, j));   // 네 글자 유형은 소개 바로 아래, 「최근 한 말」 위\n"
+LAYOUT_JS = r"""() => {
+  const m = document.querySelector('#pzWho .pz-sheet'), ty = m.querySelector('.pz-type'), said = m.querySelector('.pz-whonow'), more = m.querySelector('.pz-goldmore');
+  const names = (ul) => ul ? [...ul.children].map((li) => (li.textContent.match(/행\d+/) || [''])[0]) : [];
+  const closed = !more || !more.open;
+  if (more) more.querySelector('summary').click();
+  return { order: !!(ty && said && (ty.compareDocumentPosition(said) & 4)), open: names(m.querySelector('.pz-goldlist')), more: !!more,
+    folded: more ? names(more.querySelector('.pz-goldlist')) : [], closed, opens: !more || more.open };
+}"""
+
+
+def with_type_gold(route, rows):
+    res = route.fetch()
+    j = res.json()
+    ax = {"clarity": "뚜렷"}
+    j["agent"]["type"] = {"letters": "INTP", "source": "self_report", "set_id": "types-v2", "taken_at": "2026-10-22T10:00:00+09:00",
+                          "axes": {"EI": {"E": 20, "I": 80, **ax}, "SN": {"S": 20, "N": 80, **ax}, "TF": {"T": 80, "F": 20, **ax}, "JP": {"J": 20, "P": 80, **ax}}}
+    j["gold"] = {"balance": rows, "entries_total": rows, "entries": [{"delta": 1, "kind": "award", "reason": f"행{i}", "at": "2026-12-01T10:00:00+09:00",
+                 "notice_id": None, "request_id": None, "give_id": None, "bounty_id": None, "from": None, "to": None} for i in range(rows)]}
+    route.fulfill(response=res, json=j)
 
 
 def scenario(R):
@@ -260,6 +285,31 @@ def main(argv=None) -> int:
             # 가로채기가 읽는 중에 창을 닫으면 Route.fetch 가 TargetClosedError 를 다음 호출로 던져, 닫기 전에 푼다
             pg.unroute_all(behavior="ignoreErrors")
             ctx.close()
+
+            # 4-2. 유형 자리와 골드 다섯 줄: 공개 응답에 유형과 장부 행을 끼워서 본다
+            G4 = "유형·골드"
+            src = (WEB / "plaza.js").read_text(encoding="utf-8")
+            moved = src.replace(TYPE_UP, "    out.push(top);\n", 1).replace("    out.push(...goldBlock(j));", "    out.push(...typeBlock(ag, j));\n    out.push(...goldBlock(j));", 1)
+            nolimit = src.replace("const GOLD_RECENT = 5;", "const GOLD_RECENT = 99;", 1)
+            def layout(rows, js=None):
+                c4 = browser.new_context(**DESKTOP)
+                q = c4.new_page()
+                q.route(re.compile(r".*/public/agents/.*\.json.*"), lambda route: with_type_gold(route, rows))
+                if js:
+                    q.route(re.compile(r".*/web/plaza\.js.*"), lambda route: route.fulfill(body=js, content_type="text/javascript"))
+                q.goto(S.url + "/?mode=now&motion=0")
+                q.wait_for_function("() => window.Plaza && document.querySelectorAll('#pzThings .pz-zone[data-zone]').length === 10", timeout=30000)
+                q.evaluate(PANEL_JS, lil)
+                got = q.evaluate(LAYOUT_JS)
+                q.unroute_all(behavior="ignoreErrors")
+                c4.close()
+                return got
+            ok4 = lambda x, n: x["order"] and x["open"] == [f"행{i}" for i in range(min(n, 5))] and (x["folded"] == [f"행{i}" for i in range(5, n)]) and x["closed"] and x["opens"]
+            l12, l5 = layout(12), layout(5)
+            C.check(G4, "유형이 「최근 한 말」 위 · 골드 12줄 가운데 최근 5줄만 펴짐, 7줄은 접히고 누르면 열림", ok4(l12, 12), l12)
+            C.check(G4, "골드 5줄이면 접는 칸 없음", ok4(l5, 5) and not l5["more"], l5)
+            C.check("자 검사", "유형을 옛 자리에 둔 사본 · 다섯 줄 제한을 뺀 사본 → 위 판정 틀림",
+                    moved != src and nolimit != src and not ok4(layout(12, moved), 12) and not ok4(layout(12, nolimit), 12), "")
 
             # 5. 폰
             ctx = browser.new_context(**PHONE)
