@@ -4,12 +4,14 @@
 
 들어오는 것
   배경 폴더     <west|center|east>_<day|night|dusk|gray|snow|snow-night>.webp|png (layout/ 의 frame 전체). 없는 변형은 화면이 day 로 대신한다
-  조각 폴더     여럿이면 차례로 더한다. MANIFEST.json 과 stand_<캐릭터>.png, walkf_<캐릭터>_0~3, walkb_<캐릭터>_0~3, act_<동작>_<캐릭터>_0~1, bard_<동작>[_n]
+  조각 폴더     여럿이면 차례로 더한다. MANIFEST.json 과 stand_<캐릭터>.png, walkf_<캐릭터>_0~3, walkb_<캐릭터>_0~3, act_<동작>_<캐릭터>_0~1, bard_<동작>[_n],
+                roll_<캐릭터>_0~3(눈덩이를 미는 걸음, 조각마다 hand = 손이 공에 닿는 점), ball_0~3(굴러가는 눈덩이)
 나가는 것 (images/gemini/iso/, 서버가 img/iso/ 로 낸다)
   bg/<동네>_<변형>.webp, bg/<동네>_<변형>_s.webp(폰 시작용)      배경. 물건까지 다 그려져 있다
   occ/<동네>_<변형>.webp                                        가림 조각: 배경에서 물건 마스크대로 오려 색이 늘 배경과 같다
   small/…                                                       명단·계기판 작은 그림(옛 그림을 160px 로)
   chars/<캐릭터>_s.webp(선 모습) _w.webp(걷기 여덟 칸) _a_<동작>.webp(동작 하나에 두 칸, 그 동작을 할 때 그 장만 받는다)
+  chars/<캐릭터>_a_roll.webp, chars/snow_ball.webp                눈덩이를 미는 네 칸, 눈덩이 네 칸(굴릴 때만 받는다)
   chars/bard_a.webp                                             이야기꾼은 동작을 쉬지 않고 바꿔 한 장으로
   web/plaza.js 의 <iso-map> 줄                                  자리표·조각 자리·캐릭터 칸. 손으로 고치지 않는다
 --final: 가입 목록(chars/pool.json) 캐릭터 가운데 선 모습이 없거나 동작 열 가지 두 칸이 모자라면 실패(종료 코드 1). 공개 전에 이걸로 잰다
@@ -35,6 +37,8 @@ CP = 124                       # 캐릭터 1 m 를 몇 px 로 담나: 1920 폭 P
 UNIT = .00293 / 1.239          # 조각 1 px (scale 을 곱한 뒤) = 몇 m
 SMALL = 1800                   # 폰 시작용 배경 폭
 BG_MAX = 250_000
+BALL_R = .45                   # 눈덩이를 반지름 몇 m 크기로 담나(가장 클 때)
+DROP = {"snowball"}            # 제자리에서 굴리던 옛 눈뭉치 두 칸: 굴리며 나아가기(roll)가 대신한다
 
 
 def webp(im, path, q, limit=None):
@@ -154,7 +158,7 @@ def characters(cuts):
         acts = []
         for k in sorted(M):
             m = re.fullmatch(rf"act_([a-z]+)_{c}_(\d)", k) or (re.fullmatch(r"bard_([a-z_]+?)(?:_(\d))?", k) if c == "bard" else None)
-            if m:
+            if m and m.group(1) not in DROP:
                 acts.append((f"{m.group(1)}_{m.group(2) or 0}", k))
         if acts and c == "bard":
             e["a"], sizes[f"{c}_a"], _ = sheet(M, acts, OUT / "chars" / f"{c}_a.webp", 84)
@@ -165,8 +169,33 @@ def characters(cuts):
                 e["a"]["f"][act] = [sh["w"], sh["h"]]
                 e["a"]["p"].update(sh["p"])
                 sizes[f"{c}_a"] = sizes.get(f"{c}_a", 0) + n
+            roll = [f"roll_{c}_{i}" for i in range(4)]
+            if all(k in M for k in roll):
+                sh, sizes[f"{c}_a_roll"], _ = sheet(M, [(f"roll_{i}", k) for i, k in enumerate(roll)], OUT / "chars" / f"{c}_a_roll.webp", 84)
+                e["a"]["f"]["roll"] = [sh["w"], sh["h"]]
+                e["a"]["p"].update(sh["p"])
+                e["h"] = [round((M[k]["hand"][j] - M[k]["anchor"][j]) * M[k]["scale"] * UNIT, 3) for k in roll for j in (0, 1)]   # 손: 발 자리에서 몇 m(화면 기준 오른쪽, 아래)
         out[c] = e
+    ball = [M.get(f"ball_{i}") for i in range(4)]
+    if all(ball):
+        sizes["snow_ball"] = snow_ball(ball)
+    else:
+        for e in out.values():        # 공이 없으면 굴리지 않는다
+            if e.pop("h", None):
+                del e["a"]["f"]["roll"]
+                e["a"]["p"] = {k: v for k, v in e["a"]["p"].items() if not k.startswith("roll_")}
     return out, sizes, [c for c in want if c not in out]
+
+
+def snow_ball(cells):
+    """눈덩이 네 칸을 같은 크기로 한 줄에. 칸은 지름에 꼭 맞는 정사각형, 사이는 2px"""
+    d = round(2 * BALL_R * CP)
+    sh = Image.new("RGBA", (4 * d + 6, d))
+    for i, m in enumerate(cells):
+        im = clean(Image.open(m["path"]).convert("RGBA"))
+        ys, xs = np.nonzero(np.asarray(im.getchannel("A")) > 128)
+        sh.paste(im.crop((int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)).resize((d, d), Image.LANCZOS), (i * (d + 2), 0))
+    return webp(sh, OUT / "chars" / "snow_ball.webp", 86)
 
 
 def main():
@@ -205,6 +234,7 @@ def main():
     sizes["작은 그림 전부"] = small()
     for f in (OUT / "chars").glob("*_a*.webp"):   # 앞서 묶은 동작 장이 남지 않게
         f.unlink()
+    (OUT / "chars" / "snow_ball.webp").unlink(missing_ok=True)
     chars, sz, miss = characters(a.cut)
     sizes.update(sz)
     doc["chars"] = {c: pack(e) for c, e in chars.items()}
@@ -231,7 +261,7 @@ def main():
 
 def pack(e) -> dict:
     """화면이 받는 글자를 줄인다: 칸은 한 줄로 2px 씩 띄워 붙어 있으니 [폭, 높이, 발 x, 발 y] 만 이어 적고, 칸 x 와 장 크기는 화면(web/plaza.js 의 isoUnpack)이 셈한다.
-    s = 선 모습, w = 걷기 여덟 칸(앞 넷, 뒤 넷), a = 동작마다 그 칸들. 이야기꾼은 동작이 한 장이라 b"""
+    s = 선 모습, w = 걷기 여덟 칸(앞 넷, 뒤 넷), a = 동작마다 그 칸들, h = 눈덩이를 미는 네 칸의 손 자리(발 자리에서 몇 m). 이야기꾼은 동작이 한 장이라 b"""
     row = lambda *cells: [v for q in cells for v in q[2:]]
     out = {"tall": e["tall"], "s": row(e["s"]["p"]["stand"])}
     if "w" in e:
@@ -243,6 +273,8 @@ def pack(e) -> dict:
         for k, q in e["a"]["p"].items():
             acts.setdefault(k.rsplit("_", 1)[0], []).append(q)
         out["a" if "f" in e["a"] else "b"] = {n: row(*q) for n, q in acts.items()}
+    if "h" in e:
+        out["h"] = e["h"]
     return out
 
 
@@ -253,7 +285,7 @@ def act_gaps(e) -> list:
     """그 캐릭터에 없는 것: 공통 여덟, 개성 둘, 두 칸"""
     have = e.get("a", {}).get("p", {})
     names = {k.rsplit("_", 1)[0] for k in have}
-    return [n for n in COMMON if n not in names] + (["개성 둘"] if len(names - set(COMMON)) < 2 else []) + [f"{n} 두 칸" for n in names if f"{n}_0" not in have or f"{n}_1" not in have]
+    return [n for n in COMMON if n not in names] + (["개성 둘"] if len(names - set(COMMON)) < 2 else []) + [f"{n} 두 칸" for n in names - {"roll"} if f"{n}_0" not in have or f"{n}_1" not in have]
 
 
 def small():

@@ -740,6 +740,18 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso .pz-narr.slip .pz-ntag { visibility: hidden; }
 .pz-iso :is(.pz-spr, .pz-old) { position: absolute; display: block; background-repeat: no-repeat; }
 .pz-iso .pz-shade { position: absolute; left: -29px; top: -15px; width: 64px; height: 30px; background: radial-gradient(closest-side, rgba(84, 54, 28, .42), rgba(84, 54, 28, .22) 50%, rgba(84, 54, 28, 0)); }
+/* 굴러가는 눈덩이(12-27): 자리(left·top)는 공이 바닥에 닿는 점, 크기와 칸은 plaza.js isoRollDraw. 자국은 물건 조각과 이웃 아래 */
+.pz-iso .pz-roll { position: absolute; width: 0; height: 0; z-index: var(--z); pointer-events: none; }
+.pz-iso .pz-rball { position: absolute; left: 0; top: 0; display: block; background-repeat: no-repeat; }
+.pz-iso .pz-rshade { position: absolute; left: -34px; top: -17px; width: 74px; height: 34px; background: radial-gradient(closest-side, rgba(70, 84, 120, .4), rgba(70, 84, 120, .2) 55%, rgba(70, 84, 120, 0)); }
+.pz-iso .pz-rtrack { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; z-index: 1; pointer-events: none; }
+.pz-iso .pz-rtrack stop { stop-opacity: 1; }
+.pz-iso .pz-rtrack stop:first-of-type { stop-opacity: 0; }
+.pz-iso .pz-rtrack .e stop { stop-color: rgba(255, 255, 255, .55); }
+.pz-iso .pz-rtrack .g stop { stop-color: rgba(126, 148, 190, .34); }
+.pz-iso .pz-stage[data-mood=snow-night] .pz-rball { filter: brightness(.8) saturate(1.05); }
+.pz-iso .pz-stage[data-mood=snow-night] .pz-rtrack .e stop { stop-color: rgba(196, 210, 246, .26); }
+.pz-iso .pz-stage[data-mood=snow-night] .pz-rtrack .g stop { stop-color: rgba(52, 66, 112, .34); }
 .pz-iso .pz-agent.dim :is(.pz-spr, .pz-old) { opacity: .62; }
 .pz-iso .pz-agent.rest :is(.pz-spr, .pz-old) { opacity: .85; }
 .pz-iso .pz-agent:focus-visible { outline: none; }
