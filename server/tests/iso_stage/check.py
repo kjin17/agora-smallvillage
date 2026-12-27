@@ -2341,7 +2341,7 @@ def snack_checks(b, work, errs, parts=None):
         C.check("W6", "다섯이 광장을 네 번 오가는 40초: 간식은 늘 그 이웃 발치에 붙어 있고, 좌우로 튀는 것은 한 이웃이 10초에 한 번보다 드물고, 숨는 표본은 15% 안", r["n"] > 3000 and r["walk"] > 300 and not r["slip"] and r["turn"] <= 40 and r["off"] < r["n"] * .15, str(r))
         x = ride([("    if (f.snack) snackMove(f);\n", "")], 12)
         C.check("W6", "자 검사: 이웃을 안 따라가는 사본은 걸린다", x["slip"] > 20, str(x))
-        x = ride([("return q.go ? !hitAny(b, faces) :", "return "), ("[...(was === null ? [] : [was]), 0, 1, 2, 3, 4].find(ok)", "[0, 1, 2, 3, 4].find(ok)"), ("calm(q).map((o) => box(o.x, o.h * 0.6, o.y - o.h, o.y))", "figs.filter((o) => o !== q).map((o) => box(o.x, o.h * 0.6, o.y - o.h, o.y))")])
+        x = ride([("return q.go ? !hitAny(b, faces) :", "return "), ("[...(was === null ? [] : [was]), 0, 1, 2, 3, 4]).find(ok)", "[0, 1, 2, 3, 4]).find(ok)"), ("calm(q).map((o) => box(o.x, o.h * 0.6, o.y - o.h, o.y))", "figs.filter((o) => o !== q).map((o) => box(o.x, o.h * 0.6, o.y - o.h, o.y))")])
         C.check("W6", "자 검사: 자리를 안 지키고 지나가는 이웃마다 비키는 사본은 더 튄다", x["turn"] > max(40, r["turn"] * 1.5), f"튐 {x['turn']} (지금 판 {r['turn']})")
 
     # W7 여섯 배경
