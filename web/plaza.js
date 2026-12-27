@@ -5955,6 +5955,11 @@
     const gap = (P, x, y) => Math.min(...P.map(([x0, y0], i) => { const [x1, y1] = P[(i + 1) % P.length], dx = x1 - x0, dy = (y1 - y0) * 2, u = Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * 2 * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(x - x0 - dx * u, (y - y0) * 2 - dy * u); }));
     for (let i = 0; i < m.length; i++) { const p = narrSpot(D, i); if (isoFloor(p)) m[i] = 1.8; }
     for (const p of good) { const [c, r] = narrCell(D, p); for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (c + a >= 0 && c + a < NARR_NX && r + b >= 0 && r + b < NARR_NY) m[(r + b) * NARR_NX + c + a] = 1; }
+    // 문에서 안쪽 길목까지의 길. 중앙은 아래로 30px 까지가 앞쪽 잔디(ISO_VERGE)와 바로 이어진다
+    for (const o of D.iso.doors) if (o) {
+      const [a, b] = o.map((p) => isoAt(D.i, p)), n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 6), wide = D.id === "center" ? 30 : 6;
+      for (let q = 0; q <= n; q++) for (let v = -12; v <= wide; v += 6) { const [c, r] = narrCell(D, [a[0] + (b[0] - a[0]) * q / n, a[1] + (b[1] - a[1]) * q / n + v]); if (c >= 0 && c < NARR_NX) m[r * NARR_NX + c] = 1; }
+    }
     for (let i = 0; i < m.length; i++) if (m[i]) { const [x, y] = narrSpot(D, i); if (solid.some((it) => inside(it.foot, x, y) || gap(it.foot, x, y) < 12)) m[i] = 0; }
     return (NARR_MASK[D.i] = m);
   }
@@ -6003,13 +6008,10 @@
     for (const p of pts) { len += long(q, p); q = p; }
     return { pts, len };
   }
-  /** 동네 d 에서 옆 동네 to 로 가는 문 [문 자리, 안쪽 길목] */
-  const isoNarrDoor = (d, to) => { const i = DISTRICTS.findIndex((x) => x.id === d); return DISTRICTS[i].iso.doors[DISTRICTS.findIndex((x) => x.id === to) > i ? 1 : 0].map((p) => isoAt(i, p)); };
+  /** 동네 d 에서 옆 동네 to 로 가는 문 자리 */
+  const isoNarrDoor = (d, to) => { const i = DISTRICTS.findIndex((x) => x.id === d); return DOORS[i][DISTRICTS.findIndex((x) => x.id === to) > i ? 1 : 0].slice(); };
   /** p 에서 다음 동네 문까지 걷는 점들과 길이 */
-  function isoNarrOut(st, p) {
-    const D = DISTRICTS.find((x) => x.id === st.d), [door, inner] = isoNarrDoor(st.d, st.next), r = isoNarrRoad(D, p, inner);
-    return { pts: [...r.pts, door], len: r.len + Math.hypot(door[0] - inner[0], door[1] - inner[1]) };
-  }
+  const isoNarrOut = (st, p) => isoNarrRoad(DISTRICTS.find((x) => x.id === st.d), p, isoNarrDoor(st.d, st.next));
   /** 시각 t 에 p 에서 나서면 문에 닿고 남는 시간(ms). 0 아래면 지금 나서야 한다 */
   const narrSpare = (st, p, t) => (!st.next || st.until - t > NARR_LOOK_MS ? Infinity : st.until - NARR_EARLY_MS - isoNarrOut(st, p).len / NARR_SPEED * 1000 - t);
   function narrLeave(st, t) {
@@ -6020,8 +6022,8 @@
   function isoNarrOpen(h, d, r, B, slot, now, kept) {
     const D = DISTRICTS.find((x) => x.id === d);
     if (h.from >= slot && !kept) {
-      const [door, inner] = isoNarrDoor(d, h.prev), to = isoNarrStart(d, r, B);
-      return { p: door, via: [inner, ...isoNarrRoad(D, inner, to).pts], road: true };
+      const door = isoNarrDoor(d, h.prev);
+      return { p: door, via: isoNarrRoad(D, door, isoNarrStart(d, r, B)).pts, road: true };
     }
     const p = kept || isoNarrStart(d, r, B), left = (h.until - NARR_EARLY_MS - now) / 1000 * NARR_SPEED;
     if (h.until - now > NARR_LOOK_MS * 0.75) return { p };
@@ -6197,7 +6199,7 @@
         st.beat = beat;
         if (ISO && !st.leaving && narrSpare(st, st.p, now) <= 0) narrLeave(st, now);   // 여기서 문까지 걸어갈 시간만 남았다
         else if (ISO && st.road && st.via && st.via.length) {   // 가는 길에 이웃이 새로 섰으면 거기서 길을 다시 찾는다
-          const D = DISTRICTS.find((x) => x.id === st.d), goal = st.leaving ? isoNarrDoor(st.d, st.next)[1] : st.via[st.via.length - 1], was = NR.field && NR.field.sig, F = isoNarrField(D, goal);
+          const D = DISTRICTS.find((x) => x.id === st.d), goal = st.leaving ? isoNarrDoor(st.d, st.next) : st.via[st.via.length - 1], was = NR.field && NR.field.sig, F = isoNarrField(D, goal);
           if (was && F.sig !== was && Math.hypot(st.p[0] - goal[0], st.p[1] - goal[1]) > 30) { if (st.leaving) narrLeave(st, now); else { st.via = isoNarrRoad(D, st.p, goal).pts; narrLeg(st, now); } }
         }
         const B = narrBoxes();
@@ -6214,7 +6216,7 @@
     const st = NR.st;
     if (st && !st.away && S.motion && now - (NR.drawn || 0) > NARR_GAP_MS) { NR.keep = st; NR.st = null; return home.d; }   // 뒤로 가 있던 탭
     if (!st || st.away || st.d === home.d || st.d !== view || !st.next || !st.key.startsWith(say)) return home.d;
-    const V = zoom.box(), [door] = isoNarrDoor(st.d, st.next), gone = st.leaving && Math.hypot(st.p[0] - door[0], st.p[1] - door[1]) < 3;
+    const V = zoom.box(), door = isoNarrDoor(st.d, st.next), gone = st.leaving && Math.hypot(st.p[0] - door[0], st.p[1] - door[1]) < 3;
     const out = st.p[0] < V.left - 40 || st.p[0] > V.right + 40 || st.p[1] < V.top || st.p[1] - 90 > V.bottom;
     return gone || (now - st.until > NARR_LATE_MS && out) ? home.d : st.d;
   }

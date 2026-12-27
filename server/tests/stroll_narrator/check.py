@@ -51,6 +51,9 @@
   N17 꽉 찬 중앙(입체, --only packed): 게시판 열셋 + 분수 하나가 말풍선 없이 모인 「지금」, PC 1920·1440·1280 에서 여는 때를 셋씩 달리해 3분:
      60초 넘게 한자리(반경 40px, 말하는 때 빼고)에 머문 것 0, 걷는 거리가 같은 자료 앞 판(?view=flat)의 절반 넘음, 이웃 몸·이름표와 겹침 0. 이웃 셋 사이 틈에 세워 두면 1분 안에 빠져나온다.
      자 검사: 이야기꾼만 걷는 테두리 길을 뺀 사본, 갇혀도 안 빠져나오는 사본
+  N18~N23 한 명이 세 동네를 돈다(12-27, 입체만, --only tour): 24시간 표본에서 다섯 화면(동네 셋·폰·다시 보기)이 모두 시간표의 한 동네, 지도의 두루마리 = 실제,
+     문으로 걸어 나가 문으로 걸어 들어옴(순간 이동 0, 머문 시간 = 시간표), 게시판 열셋과 문이 막힌 자료, 연출 끔은 중앙에만, 칸 도중에 열면 문이 아닌 자리, 폰에서 화면을 옮겨도 걸어서 옴. 자 검사 여덟
+     이야기꾼이 보는 동네에 늘 있다고 본 판정은 그 동네에 있는 시각으로 옮겨 잰다(wait_home). 머무는 시간보다 오래 보는 판정(N13·N17)은 한 동네에 붙여 둔 사본(HOLD)으로 걷는 규칙만 잰다
 올리기 잡(ops/plaza_narration_push.py): 접속 실패·시간 초과는 다음 회차에 다시·종료 코드 1, 내용 거절은 한 번만·종료 코드 1, 기록과 출력에 주소·키 경로 0
 그 밖: 악사(musician)는 가입 목록에서 빠짐(예약), 그 캐릭터로 가입은 400, 시험 자료 리플레이에 악사 이웃 0
 """
@@ -1510,9 +1513,43 @@ def open_page(browser, url, mode, vw, vh, hm="13:45", **kw):
     return P
 
 
-def go_district(P, d: str):
+# 이야기꾼의 시간표(문서 motion-and-map.md 6.4). plaza.js 의 표를 읽지 않고 따로 적는다: 매시 0분부터 10분 한 바퀴
+TOUR = (("center", 180), ("west", 120), ("center", 180), ("east", 120))
+TOUR_JS = 'const NARR_TOUR = [["center", 180], ["west", 120], ["center", 180], ["east", 120]]'
+
+
+def tour_at(t: float) -> tuple:
+    """시각 t(초) → (동네, 들어온 지 몇 초, 나갈 때까지 몇 초)"""
+    r = t % sum(q[1] for q in TOUR)
+    for d, n in TOUR:
+        if r < n:
+            return d, r, n - r
+        r -= n
+
+
+def HOLD(d: str) -> list:
+    """한 동네에 붙여 둔 사본(입체): 머무는 시간보다 오래 보는 판정에서 걷는 규칙만 잰다"""
+    return [(TOUR_JS, f'const NARR_TOUR = [["{d}", 600]]')] if STAGE == "iso" else []
+
+
+def wait_home(P, d: str, need=62):
+    """이야기꾼이 동네 d 에 need 초 더 있을 때로 시계를 옮긴다(입체). 옮겼으면 이웃이 제자리에 설 때까지 8초를 더 흘린다"""
+    if STAGE != "iso":
+        return
+    t = P.ev("Date.now()") / 1000
+    if tour_at(t)[0] == d and tour_at(t)[2] >= need:
+        return
+    s = next(i for i in range(1, 1200) if tour_at(t + i)[0] == d and tour_at(t + i)[2] >= need + 8.5)
+    P.pg.clock.fast_forward(s * 1000)
+    P.pg.wait_for_timeout(50)
+    P.pg.clock.run_for(8000)
+    until(P.pg, UP, tries=80)
+
+
+def go_district(P, d: str, need=62):
     P.ev(f"document.querySelector('#pzMap [data-to={d}]').click()")
     P.pg.clock.run_for(1500)
+    wait_home(P, d, need)
 
 
 def spots_seq(w: list) -> list:
@@ -1537,6 +1574,7 @@ def narrator_screen(C, browser, work: Path, cap: Path | None) -> None:
         runs = []
         for i in range(2):
             P = open_page(browser, url, "now", 1440, 900, **({"reqs": reqs} if i == 0 else {}))
+            wait_home(P, "center", 170.5)
             w = watch(P, 170)
             runs.append(w)
             errs += P.errs
@@ -1568,7 +1606,7 @@ def narrator_screen(C, browser, work: Path, cap: Path | None) -> None:
         west = []
         for _ in range(2):
             P = open_page(browser, url, "now", 1440, 900)
-            go_district(P, "west")
+            go_district(P, "west", 90)
             west.append(spots_seq(watch(P, 90)))
             errs += P.errs
             P.close()
@@ -1593,6 +1631,7 @@ def narrator_screen(C, browser, work: Path, cap: Path | None) -> None:
                     if d != "center":
                         go_district(P, d)
                     if (str(vw), mode, d) not in got:
+                        wait_home(P, d)
                         got[(str(vw), mode, d)] = judge_watch(watch(P, 60))
                 errs += P.errs
                 P.close()
@@ -1632,12 +1671,13 @@ def narrator_screen(C, browser, work: Path, cap: Path | None) -> None:
             P.ev(f"Plaza.seek('{RP_DATE}T{hm}:00+09:00')")
             P.run(400)
             seen, n = set(), None
+            on = lambda n: bool(n and (n.get("shown") or n.get("away")))   # 다른 동네에 가 있어도 마디는 띠로 이어진다
             for _ in range(5):
                 n = P.ev(NARR_JS)
-                if n and n.get("shown"):
+                if on(n):
                     seen.add(n["line"])
                 P.pg.clock.run_for(19000)
-            res[hm] = (bool(n and n.get("shown")), sorted(seen), (n or {}).get("eligible"))
+            res[hm] = (on(n), sorted(seen), (n or {}).get("eligible"))
         errs += P.errs
         P.close()
         want = {"02:00": 0, "03:10": 1, "09:30": 2, "13:45": 4, "22:00": 5}
@@ -1924,19 +1964,23 @@ def long_walks(w: list) -> list:
 def pass_checks(C, browser, work: Path) -> None:
     """N13 산책으로 걷는 이웃과 말풍선: 「지금」 산책은 2분 칸이 바뀔 때 한꺼번에 나서므로 네 칸(8분) 넘게 잰다"""
     G, narr, R = "이야기꾼 (걷는 이웃)", {"2026-09-26": narr_file("2026-09-26", LINES_NOW, "evening")}, {}
-    for name, sub in (("지금 판", ()), ("사본", NO_PASS)):
-        url, srv = serve(make_site(work, f"pass_{len(sub)}", narr=narr, js_sub=sub, snap_fn=quiet_snapshot))
-        try:
-            R[name], errs = {}, []
-            for d in ("center", "east"):
-                P = open_page(browser, url, "now", 1440, 900)
+    for name, sub in (("지금 판", []), ("사본", NO_PASS)):
+        R[name], errs = {}, []
+        for d in ("center", "east"):
+            url, srv = serve(make_site(work, f"pass_{len(sub)}", narr=narr, js_sub=[*sub, *HOLD(d)], snap_fn=quiet_snapshot))
+            try:
+                P = Page(browser, url + "/?mode=now&motion=1", NOW_WALL)
+                until(P.pg, "!!Plaza.stats().narrator", tries=80)
                 if d != "center":
-                    go_district(P, d)
+                    P.ev(f"document.querySelector('#pzMap [data-to={d}]').click()")
+                    P.pg.clock.run_for(1500)
+                until(P.pg, UP, tries=80)
+                P.pg.clock.run_for(8000)
                 R[name][d] = passed_by(watch(P, 500))
                 errs += P.errs
                 P.close()
-        finally:
-            srv.shutdown()
+            finally:
+                srv.shutdown()
         if name == "지금 판":
             C.check(G, "N13 페이지 오류 0", not errs, errs[:2])
     tot = {k: {q: round(sum(v[d][q] for d in v), 1) for q in ("talk", "hit", "other")} for k, v in R.items()}
@@ -2267,7 +2311,7 @@ def packed_checks(C, browser, work: Path) -> None:
 
     def run(name, sub, sizes, lates, secs=180, flat=False):
         global STAGE
-        url, srv = serve(make_site(work, name, narr=narr, js_sub=SLOW_DRAW + sub, snap_fn=packed_snapshot))
+        url, srv = serve(make_site(work, name, narr=narr, js_sub=SLOW_DRAW + HOLD("center") + sub, snap_fn=packed_snapshot))
         out, keep = {}, STAGE
         STAGE = "flat" if flat else keep
         try:
@@ -2312,6 +2356,234 @@ def packed_checks(C, browser, work: Path) -> None:
     n, x = nook("nook", []), nook("m_nook", NO_SLIP)
     C.check(G, "N17 걷다가 이웃 셋 사이에 갇히면 1분 안에 이웃 뒤로 빠져나온다(1440·1280)", all(j["loiter"] <= 60 for j in n.values()), show(n))
     C.check("이야기꾼 (자 검사)", "갇혀도 안 빠져나오는 사본: 위 판정 틀림", all(j["loiter"] > 60 for j in x.values()), show(x))
+
+
+DOOR = {("center", "west"): (43.2, 534.0), ("center", "east"): (1332.8, 534.0), ("west", "center"): (-146.5, 520.9), ("east", "center"): (1662.5, 382.1)}   # images/iso/layout 의 문 자리(세계 좌표)
+TOUR_SEE = """() => { const n = Plaza.stats().narrator, e = document.getElementById('pzNarr'), V = Plaza.zoom.box(), up = !!e && !e.hidden, tag = up && e.querySelector('.pz-ntag').getBoundingClientRect();
+  return {t: Date.now() / 1000, view: Plaza.stats().district, up, op: up ? +(e.style.opacity || 1) : 0, pos: up ? [parseFloat(e.style.left), parseFloat(e.style.top)] : null, in: up ? parseFloat(e.style.left) > V.left && parseFloat(e.style.left) < V.right : null,
+    talk: !!document.querySelector('#pzNarr:not([hidden]) .pz-nbubble.on'), mark: [...document.querySelectorAll('#pzMap [data-to]')].filter((b) => b.querySelector('.pz-mnarr')).map((b) => b.dataset.to),
+    say: [...document.querySelectorAll('#pzMap [data-to]')].filter((b) => /이야기꾼 있음/.test(b.getAttribute('aria-label'))).map((b) => b.dataset.to), strip: !document.getElementById('pzNarrStrip').hidden, line: document.querySelector('#pzNarrStrip .pz-nst').textContent,
+    faces: up ? Plaza.stats().iso.people.filter((q) => !q.walking && Math.abs(q.at[0] - parseFloat(e.style.left)) < 46 && q.at[1] < parseFloat(e.style.top) - 1 && q.at[1] - 32 > parseFloat(e.style.top) - 84 && Math.floor(q.at[0] / 1376) === Math.floor(parseFloat(e.style.left) / 1376)).length : 0}; }"""
+
+
+def tour_open(browser, url, d, wall, vw=1440, vh=900, q="/?mode=now&motion=1", motion=True, settle=1500):
+    P = Page(browser, url + q, wall, vw=vw, vh=vh, phone=vw <= 700, motion=motion)
+    until(P.pg, "!!(Plaza.stats().narrator && document.querySelector('#pzMap [data-to]'))", tries=100)
+    if d != "center":
+        P.ev(f"document.querySelector('#pzMap [data-to={d}]').click()")
+    P.pg.clock.run_for(settle)
+    return P
+
+
+def tour_ride(P, secs, step=250) -> list:
+    out = []
+    for _ in range(int(secs * 1000 / step)):
+        P.pg.clock.run_for(step)
+        out.append(P.ev(TOUR_SEE))
+    return out
+
+
+def tour_far(a, b) -> float:
+    return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
+
+
+def ride_judge(w: list, plan=TOUR) -> dict:
+    """한 동네를 이어 본 표본 → 순간 이동, 문이 아닌 데서 나타나거나 사라진 것, 머문 시간과 시간표의 차이, 한자리에 머문 가장 긴 시간, 남의 얼굴을 덮은 시간"""
+    view, jump, odd, stay, runs, face = w[0]["view"], [], [], [], [], 0.0
+    for i, x in enumerate(w):
+        p = w[i - 1] if i else None
+        if x["up"] and not (p and p["up"]):
+            runs.append([i, i])
+            if p and min(tour_far(x["pos"], DOOR[k]) for k in DOOR if k[0] == view) > 45:
+                odd.append(("나타남", round(x["t"] % 600, 1), [round(v) for v in x["pos"]]))
+        if x["up"]:
+            runs[-1][1] = i
+            if p and p["up"] and tour_far(x["pos"], p["pos"]) > 50 * (x["t"] - p["t"]) + 12:
+                jump.append((round(x["t"] % 600, 1), round(tour_far(x["pos"], p["pos"]))))
+            face += (x["t"] - p["t"]) if p and x["faces"] else 0
+        if p and p["up"] and not x["up"] and (min(tour_far(p["pos"], DOOR[k]) for k in DOOR if k[0] == view) > 8 or p["op"] > .4):
+            odd.append(("사라짐", round(x["t"] % 600, 1), [round(v) for v in p["pos"]]))
+    want = 0
+    for a, b in runs:
+        if a and b < len(w) - 1:      # 양 끝이 다 보인 머묾만
+            stay.append(round(w[b + 1]["t"] - w[a]["t"], 1))
+            want = max(want, abs(stay[-1] - {"center": 180, "west": 120, "east": 120}[view]))
+    L, P = 0.0, [x for x in w if x["up"]]
+    for i in range(0, len(P), 4):
+        c = 0.0
+        for q, r in zip(P[i:], P[i + 1:]):
+            if tour_far(r["pos"], P[i]["pos"]) > 40 or r["t"] - q["t"] > 1:
+                break
+            c += 0 if r["talk"] else r["t"] - q["t"]
+        L = max(L, c)
+    return {"jump": jump, "odd": odd, "stay": stay, "off": round(want, 1), "loiter": round(L, 1), "face": round(face, 1), "seen": round(sum(bool(x["in"]) for x in P) / max(1, len(P)), 2), "wrong": sum((x["up"]) != (tour_at(x["t"])[0] == view) and min(tour_at(x["t"])[1:]) > 3 for x in w), "n": len(w)}
+
+
+def ride_bad(j: dict) -> list:
+    return [k for k, v in {"순간 이동": j["jump"], "문이 아닌 데서": j["odd"], "머문 시간": j["off"] > 3 or not j["stay"], "한자리": j["loiter"] > 60, "시간표와 다름": j["wrong"]}.items() if v]
+
+
+def tour_checks(C, browser, work: Path) -> None:
+    """N18~N23 (입체만)"""
+    G, GM = "이야기꾼 (한 명이 세 동네)", "이야기꾼 (한 명이 세 동네 자 검사)"
+    narr = {"2026-09-26": narr_file("2026-09-26", LINES_NOW, "evening"), RP_DATE: narr_file(RP_DATE, LINES_RP)}
+    errs = []
+
+    def on(name, fn, sub=(), snap=None):
+        url, srv = serve(make_site(work, name, narr=narr, js_sub=[*SLOW_DRAW, *sub], snap_fn=snap))
+        try:
+            return fn(url)
+        finally:
+            srv.shutdown()
+
+    # N18 다섯 화면을 57분 23초씩 건너뛰며 하루: 저마다 시간표의 동네에만 있고, 지도 표시도 그 동네 하나
+    VIEWS = {"중앙": ("center", {}), "시장": ("west", {}), "샘·정원": ("east", {}), "폰 중앙": ("center", {"vw": 390, "vh": 844}), "다시 보기": ("center", {"q": f"/?view=plaza&motion=1&date={RP_DATE}&autopause=0&speed=1"})}
+
+    def day(url, hops=25, views=VIEWS):
+        out = {}
+        for name, (d, kw) in views.items():
+            P = tour_open(browser, url, d, NOW_WALL.replace(hour=0, minute=1), **kw)
+            if name == "다시 보기":
+                P.ev(f"Plaza.seek('{RP_DATE}T22:00:00+09:00')")
+            for _ in range(hops):
+                P.pg.clock.fast_forward(3443_000)
+                P.pg.wait_for_timeout(30)
+                P.pg.clock.run_for(1200)
+                out.setdefault(name, []).append(P.ev(TOUR_SEE))
+            errs.extend(P.errs)
+            P.close()
+        return out
+
+    def day_bad(D):
+        bad = {}
+        for name, w in D.items():
+            for x in w:
+                d, since, left = tour_at(x["t"])
+                if since < 1.5 or left < 3:
+                    continue      # 문을 넘는 순간은 N19 가 이어진 장면으로 본다
+                if x["up"] != (x["view"] == d):
+                    bad.setdefault("동네", []).append((name, round(x["t"] % 600), x["up"]))
+                if x["mark"] != [d] or x["say"] != [d]:
+                    bad.setdefault("지도", []).append((name, round(x["t"] % 600), x["mark"], x["say"]))
+                if not x["strip"] or not x["line"]:
+                    bad.setdefault("띠", []).append((name, round(x["t"] % 600)))
+        return bad
+    D = on("tour", day)
+    b, seen = day_bad(D), {q: sum(tour_at(x["t"])[0] == q for w in D.values() for x in w) for q in ("center", "west", "east")}
+    C.check(G, "N18 24시간 표본(57분 23초 간격 × 다섯 화면): 동네 셋·폰·다시 보기 어디서 열어도 시간표의 한 동네에만 있고, 지도의 두루마리(글자 이름표도)는 그 동네 하나, 띠는 어디서나", not b and all(seen.values()) and all(len(w) == 25 for w in D.values()), b or f"표본 {sum(map(len, D.values()))}개 {seen}")
+
+    def table(url):
+        P = tour_open(browser, url, "center", NOW_WALL)
+        q = P.ev("(() => { const t0 = Math.floor(Date.now() / 1000) * 1000, o = []; for (let i = 0; i < 86400; i++) { const h = Plaza.narrHome(t0 + i * 1000); o.push([h.d, (t0 + i * 1000 - h.from) / 1000, (h.until - t0) / 1000 - i]); } return [t0 / 1000, o]; })()")
+        P.close()
+        return [i for i, h in enumerate(q[1]) if h != list(tour_at(q[0] + i))]
+    x = on("tour", table)
+    C.check(G, "N18 하루 86,400초의 시간표가 문서의 표와 같다(매시 0분 중앙 3분 → 시장 2분 → 중앙 3분 → 샘·정원 2분)", not x, x[:3])
+
+    # N19·N20 한 바퀴를 이어 본다: 보통 자료, 게시판 열셋, 문 앞에 이웃이 늘어선 자료
+    def ride(d, vw=1440, secs=640, at="16:49:55", hook=None):
+        def fn(url):
+            hh, mm, ss = map(int, at.split(":"))
+            P = tour_open(browser, url, d, NOW_WALL.replace(hour=hh, minute=mm, second=ss), vw=vw, vh=900 if vw > 700 else 844)
+            if hook:
+                P.pg.clock.run_for(4000)
+                P.ev(hook)
+            w = tour_ride(P, secs)
+            errs.extend(P.errs)
+            P.close()
+            return ride_judge(w)
+        return fn
+    R = {}
+    for kind, snap in (("보통", None), ("게시판 열셋", packed_snapshot)):
+        for vw in (1440, 390):
+            for d in ("center", "west", "east"):
+                R[kind, vw, d] = on("tour_" + ("p" if snap else "b"), ride(d, vw), snap=snap)
+    bad = {k: ride_bad(j) + (["얼굴 덮음"] if j["face"] > 2 else []) for k, j in R.items()}
+    C.check(G, "N19 한 바퀴(10분)를 0.25초마다 이어 봄(보통·게시판 열셋 × PC·폰 × 세 동네): 순간 이동 0, 문에서만 나타나고 문에서만 사라짐, 머문 시간이 시간표 ±3초, 60초 넘게 한자리 0", not any(bad.values()), {k: (v, R[k]) for k, v in bad.items() if v} or {f"{k[0]} {k[1]} {k[2]}": j["stay"] for k, j in R.items()})
+    C.check(G, "N19 폰: 이야기꾼이 그 동네에 있는 동안 화면 안에 보이는 때가 셋 중 둘을 넘는다", all(j["seen"] > .66 for k, j in R.items() if k[1] == 390), {f"{k[0]} {k[2]}": j["seen"] for k, j in R.items() if k[1] == 390})
+    WALL = "() => { const at = [[215, 500], [262, 512], [250, 548], [300, 560], [292, 520], [330, 590], [1160, 500], [1118, 512], [1126, 548], [1080, 560], [1088, 520], [1050, 590]]; Plaza.stats().iso.people.forEach((q, i) => at[i] && Plaza.place(q.id, ...at[i])); }"
+    FROZEN = [("const REFRESH_MS = 60_000;", "const REFRESH_MS = 6e6;")]
+
+    def still_packed(snap):      # 방금 행동해 산책하지 않는 열넷
+        packed_snapshot(snap)
+        for r in snap["plaza"]["residents"]:
+            r["last_action"] = {**r["last_action"], "at": snap["generated"]}
+    B = {vw: on("tour_wall", ride("center", vw, secs=500, at="16:50:20", hook=WALL), FROZEN, still_packed) for vw in (1440, 390)}
+    C.check(G, "N20 두 문 앞에 이웃이 여섯씩 늘어서도 제때 걸어 나가고 들어온다(PC·폰, 순간 이동 0, 문에서만)", not any(ride_bad(j) for j in B.values()), B)
+
+    # N21 연출 끔·움직임 줄이기: 시장·샘 시각에 열어도 중앙에만
+    def still(url):
+        out = []
+        for mm in (51, 54, 59):
+            for q, m in (("/?mode=now&motion=0", True), ("/?mode=now", False)):
+                P = tour_open(browser, url, "center", NOW_WALL.replace(minute=mm), q=q, motion=m, settle=4000)
+                a = P.ev(TOUR_SEE)
+                P.ev("document.querySelector('#pzMap [data-to=west]').click()")
+                P.pg.clock.run_for(1500)
+                b = P.ev(TOUR_SEE)
+                P.ev("document.querySelector('#pzMap [data-to=center]').click()")
+                P.pg.clock.run_for(1500)
+                c = P.ev(TOUR_SEE)
+                errs.extend(P.errs)
+                P.close()
+                out.append((a["up"], b["up"], c["up"], a["mark"] == b["mark"] == c["mark"] == ["center"], b["strip"], a["pos"] == c["pos"] and a["pos"] is not None))
+        return out
+    x = on("tour", still)
+    C.check(G, "N21 연출 끔·움직임 줄이기: 어느 시각에 열어도 중앙에만 서 있고(시장을 보면 무대에 없고 띠만), 돌아오면 같은 자리, 지도 표시도 중앙", all(q == (True, False, True, True, True, True) for q in x), x)
+
+    # N22 칸 도중에 열면 문이 아닌 자리, 나가기 직전이면 문까지 남은 시간만큼 떨어진 길 위
+    def middle(url):
+        out = {}
+        for d, at in (("west", "16:53:50"), ("east", "16:58:55"), ("center", "16:56:10"), ("west", "16:54:48"), ("center", "16:52:47")):
+            hh, mm, ss = map(int, at.split(":"))
+            P = tour_open(browser, url, d, NOW_WALL.replace(hour=hh, minute=mm, second=ss))
+            a = P.ev(TOUR_SEE)
+            left = tour_at(a["t"])[2]
+            w = tour_ride(P, left + 6) if left < 20 else []
+            near = min(tour_far(a["pos"], DOOR[k]) for k in DOOR if k[0] == d) if a["pos"] else 0
+            late = [round(q["t"] - a["t"] - left, 1) for q, r in zip(w, w[1:]) if q["up"] and not r["up"]]
+            out[d, at] = (a["up"], round(near), round(left, 1), late, ride_judge(w)["odd"] + ride_judge(w)["jump"] if w else [])
+            errs.extend(P.errs)
+            P.close()
+        return out
+    x = on("tour", middle)
+    ok = all(v[0] and (v[1] > 110 if v[2] > 20 else (v[1] <= 50 * v[2] + 40 and len(v[3]) == 1 and v[3][0] < 1.5 and not v[4])) for v in x.values())
+    C.check(G, "N22 칸 도중에 열면 문이 아니라 있을 만한 자리에 있고, 나가기 12초쯤 전에 열면 제때 문에 닿는 길 위에서 걸어 나간다", ok, x)
+
+    # N23 폰: 화면을 옮기면 다시 서지 않고 걸어서 화면 안으로
+    def pan(url):
+        P = tour_open(browser, url, "center", NOW_WALL.replace(minute=50, second=10), vw=390, vh=844, settle=6000)
+        out = []
+        for cx in (1010, 380):
+            z = P.ev("Plaza.zoom.state()")
+            P.ev("([z, x, y]) => Plaza.zoom.set(z, x, y)", [z["z"], cx, z["cy"]])
+            out.append(tour_ride(P, 45))
+        errs.extend(P.errs)
+        P.close()
+        jump = [round(tour_far(a["pos"], b["pos"])) for w in out for a, b in zip(w, w[1:]) if a["up"] and b["up"] and tour_far(a["pos"], b["pos"]) > 50 * (b["t"] - a["t"]) + 12]
+        return {"jump": jump, "seen": [round(sum(bool(x["in"]) for x in w[100:]) / len(w[100:]), 2) for w in out]}
+    x = on("tour", pan)
+    C.check(G, "N23 폰에서 화면을 옆으로 옮기면 순간 이동 없이 걸어서 보이는 데로 온다(25초 뒤부터 셋 중 둘 넘게 화면 안)", not x["jump"] and min(x["seen"]) > .66, x)
+    C.check(G, "이야기꾼 한 명: 페이지 오류 0", not errs, errs[:2])
+
+    # ── 자 검사 ──
+    few = {k: VIEWS[k] for k in ("중앙", "시장")}
+    m = day_bad(on("tour_m1", lambda u: day(u, 8, few), [("const k = Math.floor(now / NARR_SLOT_MS), d = ISO ? narrWhere(home, view, now, [S.mode, about].join()) : view;", "const k = Math.floor(now / NARR_SLOT_MS), d = view;")]))
+    C.check(GM, "보는 동네마다 세우는 사본(앞 판) → N18 「동네」 틀림", "동네" in m, m.get("동네", [])[:3])
+    m = day_bad(on("tour_m2", lambda u: day(u, 8, few), [("let r = t % NARR_ROUND_MS, i = 0;", "let r = (t - S.prev * 0 + (window.__at0 = window.__at0 || Date.now() % 600000)) % NARR_ROUND_MS, i = 0;")]))
+    C.check(GM, "창을 연 때부터 세는 사본 → N18 틀림", "동네" in m or "지도" in m, {k: v[:2] for k, v in m.items()})
+    m = day_bad(on("tour_m3", lambda u: day(u, 8, few), [("if (ISO && NR.where) by[DISTRICTS.findIndex((d) => d.id === NR.where)]", "if (ISO && NR.where) by[cur]")]))
+    C.check(GM, "지도 표시를 보는 동네에 다는 사본 → N18 「지도」 틀림", "지도" in m, m.get("지도", [])[:3])
+    j = on("tour_m4", ride("west", secs=330), [("if (h.from >= slot && !kept) {", "if (false) {")])
+    C.check(GM, "문으로 안 들어오고 자리에 바로 서는 사본 → N19 「문이 아닌 데서」 틀림", any(q[0] == "나타남" for q in j["odd"]), j["odd"])
+    j = on("tour_m5", ride("center", secs=240), [("if (ISO && !st.leaving && narrSpare(st, st.p, now) <= 0) narrLeave(st, now);", "if (false) narrLeave(st, now);"), ("< NARR_REST_MS) { narrLeave(st, go); continue; }", "< NARR_REST_MS) { continue; }"), ("st.d !== view || !st.next", "st.d !== view || true || !st.next")])
+    C.check(GM, "문까지 안 걷고 시각이 되면 사라지는 사본 → N19 「문이 아닌 데서」 틀림", any(q[0] == "사라짐" for q in j["odd"]), j["odd"])
+    j = on("tour_m6", ride("center", secs=240), [("const NARR_LOOK_MS = 60000,", "const NARR_LOOK_MS = 4000,")])
+    C.check(GM, "늦게 나서는 사본 → N19 「머문 시간」이나 「시간표와 다름」 틀림", bool({"머문 시간", "시간표와 다름"} & set(ride_bad(j))), j)
+    x = on("tour_m7", still, [("if (!S.motion || NARR_TOUR.length < 2)", "if (NARR_TOUR.length < 2)")])
+    C.check(GM, "연출 끔에서도 시간표를 도는 사본 → N21 틀림", not all(q == (True, False, True, True, True, True) for q in x), x)
+    x = on("tour_m8", pan, [("    if (S.phone && !open.seen) {", "    if (S.phone && !open.seen) { const c0 = isoNarrCells(d, a, false, B); if (c0.seen && NR.st) { NR.st.p = c0[0].slice(); return { i: null, p: c0[0].slice() }; }")])
+    C.check(GM, "폰에서 보이는 자리에 다시 세우는 사본(앞 판) → N23 「순간 이동」 틀림", bool(x["jump"]), x)
 
 
 THIN_STRIP = [(".pz-narrstrip { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0;",
@@ -2428,6 +2700,8 @@ def iso_checks(C, br, work: Path, cap: Path | None, a) -> None:
         pass_checks(T, br, work)
     if a.only in (None, "narrator", "packed"):
         packed_checks(T, br, work)
+    if a.only in (None, "narrator", "tour"):
+        tour_checks(T, br, work)
 
 
 def main(argv=None) -> int:
@@ -2435,7 +2709,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--work")
     ap.add_argument("--capture")
-    ap.add_argument("--only", choices=("stroll", "day", "crowd", "narrator", "strip", "notice", "poses", "packed", "server", "push"))
+    ap.add_argument("--only", choices=("stroll", "day", "crowd", "narrator", "strip", "notice", "poses", "packed", "tour", "server", "push"))
     ap.add_argument("--stage", choices=("iso", "flat", "both"), default="both", help="입체 무대, 앞 판 무대(?view=flat), 둘 다(기본)")
     ap.add_argument("--real", help="실제 공개 자료 폴더(snapshot.json·replay/)로 하루 훑기를 한 번 더")
     a = ap.parse_args(argv)
@@ -2466,7 +2740,7 @@ def main(argv=None) -> int:
         server_checks(C)
     if a.only in (None, "push"):
         push_checks(C, work)
-    if a.only in (None, "stroll", "day", "crowd", "narrator", "strip", "notice", "poses", "packed"):
+    if a.only in (None, "stroll", "day", "crowd", "narrator", "strip", "notice", "poses", "packed", "tour"):
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
             br = p.chromium.launch(args=DET_FLAGS)
