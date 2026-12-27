@@ -1060,7 +1060,7 @@
     const im = new Image(), body = url.includes("/chars/");
     const again = (k) => { clearTimeout(late); im.onload = im.onerror = null; if (k <= ISO_TRY_MS.length) setTimeout(() => isoFetch(url, k).then(done), ISO_TRY_MS[k - 1]); else done(0); };
     const late = body ? setTimeout(() => { again(n + 3); im.src = ""; }, ISO_HANG_MS) : 0;
-    im.onload = () => { clearTimeout(late); if (body) ISO_HELD.set(url, im); (im.decode ? im.decode().catch(() => {}) : Promise.resolve()).then(() => done(n + 1)); };
+    im.onload = () => { clearTimeout(late); im.onload = im.onerror = null; if (body) ISO_HELD.set(url, im); (im.decode ? im.decode().catch(() => {}) : Promise.resolve()).then(() => done(n + 1)); };
     im.onerror = () => again(n + 1);
     im.src = url;
   });
