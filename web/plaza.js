@@ -1346,6 +1346,7 @@
     if (!C.h) return null;
     const hand = C.h, them = isoRollThem(f), body = ([x, y]) => box(x, h * 0.6, y - h, y);
     const things = ISO_ITEMS.filter((it) => it.d === D.i).map((it) => ({ left: it.left, right: it.left + it.w, top: it.top, bottom: it.top + it.h })), doors = D.iso.doors.filter(Boolean).map((o) => isoAt(D.i, o[0]));
+    const gifts = [...SN.figs.values()].filter((o) => o.box && o.f !== f && !o.f.el.hidden && distOf(o.f.pos[0]) === D.i).map((o) => o.box);   // 남의 발치 간식을 밟거나 공으로 덮지 않게
     const bare = (b, cut, out) => (out || (b.left > V.left + 6 && b.right < V.right - 6 && b.top > V.top + 4 && b.bottom < V.bottom + (S.phone ? 26 : -6))) && !hitAny(b, LB.ui || [], 4) && !things.some((t, i) => !(cut && cut[i]) && overlap(b, t, -4));
     const dirs = [1, -1].flatMap((side) => [0.5, 0.4, 0.62, 0.3, 0.76].map((k) => { const n = Math.hypot(1, k), v = [1 / n, k / n]; return { side, v, u: [side * v[0], v[1]], m: Math.hypot(v[0], v[1] * 2) / K, reach: isoRollReach(hand, v, R1) * K }; }));
     if (f.R() < 0.5) dirs.reverse();
@@ -1354,7 +1355,7 @@
       let best = null;
       for (const o of dirs) {
         const fits = (s) => { const out = wide && s > h * 0.9, p = [a[0] + o.u[0] * s, a[1] + o.u[1] * s], q = [p[0] + o.u[0] * o.reach, p[1] + o.u[1] * o.reach];
-          return isoRollFloor(D, p) && isoFloor(q) && bare(body(p), cut, out) && bare(isoBallBox(q, R1 * K), 0, out) && !doors.some((t) => Math.hypot(t[0] - q[0], (t[1] - q[1]) * 1.5) < 70) && !them.some((t) => isoRollHit(p, q, R1, t, K, hh)); };
+          return isoRollFloor(D, p) && isoFloor(q) && bare(body(p), cut, out) && bare(isoBallBox(q, R1 * K), 0, out) && !hitAny(isoBallBox(q, R1 * K), gifts, 2) && !hitAny(box(p[0], h * 0.5, p[1] - 10, p[1] + 3), gifts, 2) && !doors.some((t) => Math.hypot(t[0] - q[0], (t[1] - q[1]) * 1.5) < 70) && !them.some((t) => isoRollHit(p, q, R1, t, K, hh)); };
         let s = h * ROLL_MIN;
         if (!fits(0) || !fits(s / 2) || !fits(s)) continue;
         for (s = 0; s < h * ROLL_MAX && fits(s + 8);) s += 8;
@@ -1675,7 +1676,7 @@
     o.el.style.left = f.el.style.left; o.el.style.top = f.el.style.top; o.el.style.setProperty("--z", f.el.style.getPropertyValue("--z"));
   }
   /** 자리: 발치 오른쪽 → 왼쪽 → 제 다리 앞(얼굴 아래, 조금 작게). 멈춘 이웃의 몸과 얼굴, 모든 글자, 단추를 비키고, 다 막힌 동안만 숨는다. 고른 옆자리는 막힐 때까지 지킨다.
-      지나가는 이웃은 앞뒤 깊이로 스쳐 가게 두고(비키면 간식이 좌우로 튄다), 걷는 이웃의 간식은 멈춘 이웃의 얼굴만 비킨다 */
+      지나가는 이웃은 앞뒤 깊이로 스쳐 가게 두고(비키면 간식이 좌우로 튄다), 걷는 이웃의 간식은 멈춘 이웃의 얼굴만 비킨다. 눈덩이를 굴리는 동안은 공 반대쪽 옆에만(막히면 숨는다) */
   function snackPlace(q, u, tu, within, words, UI, bodies, faces) {
     const o = q.f.snack, h = q.h, w = Math.max(h * 0.36, 14 * u), lap = Math.min(w, h * 0.33), side = h * 0.29 + w / 2, plus = o.more ? o.el.lastChild : null;
     if (plus && (!o.bm || o.phone !== S.phone)) { o.phone = S.phone; o.bm = o.el.hidden ? null : [plus.offsetWidth, plus.offsetHeight]; }
@@ -1685,7 +1686,7 @@
     const z = isoDepth(q.x, q.y), front = ISO_ITEMS.filter((it) => it.z > z && it.cell && it.d === distOf(q.x));
     const seen = within(q.face), now = performance.now(), was = S.motion && !o.off && (o.spot < 2 || now - o.at < 8000) ? o.spot : null;   // 다리 앞은 임시 자리: 8초 뒤부터는 옆이 비면 옆으로 돌아간다
     const ok = (i) => { const b = put(list[i]); return q.go ? !hitAny(b, faces) : (!seen || within(b)) && !hitAny(b, words, 1) && !hitAny(b, UI, 2) && !hitAny(b, bodies) && !front.some((it) => snackHides(it, q.x + list[i][0] * list[i][1], q.y + 3, list[i][2])); };
-    const i = [...(was === null ? [] : [was]), 0, 1, 2, 3, 4].find(ok), off = i === undefined;
+    const i = (q.f.roll && q.f.roll.phase !== "come" ? [q.f.roll.side > 0 ? 1 : 0] : [...(was === null ? [] : [was]), 0, 1, 2, 3, 4]).find(ok), off = i === undefined;
     if (o.off !== off || o.spot !== i || o.w !== w) {
       if (o.spot !== i) o.at = now;
       o.off = off; o.spot = off ? null : i; o.w = w;
@@ -1693,7 +1694,8 @@
     }
     o.el.classList.toggle("mo", !!S.motion);
     snackMove(q.f);
-    return off || q.go ? null : put(list[i]);
+    o.box = off || q.go ? null : put(list[i]);
+    return o.box;
   }
   /** 까닭: 글자(ok) · 떠나며 지움(gone) · 못 읽음(fail) · 아직 모름(null) */
   function snackWhy(x) {
@@ -1985,7 +1987,7 @@
         if (v.side !== "off") done.push(at[v.side]);
       }
       // 간식(건네기): 이웃과 상인의 글자를 다 정한 뒤 빈 발치에. 다음 줄의 물건 이름표와 팻말이 간식을 비킨다
-      const words = done.concat(going, sfaces, shops.map((v) => box(v.x, v.h * 0.6, v.y - v.h, v.y)));
+      const words = done.concat(going, sfaces, snow, shops.map((v) => box(v.x, v.h * 0.6, v.y - v.h, v.y)));
       const calm = (q) => faces.filter((o) => o !== q), stand = nface && !NR.st.walking ? [box(nar[0], 56, nface.top, nar[1])] : [];
       for (const q of figs) if (q.f.snack) { const b = snackPlace(q, u, tu, within, words, UI, calm(q).map((o) => box(o.x, o.h * 0.6, o.y - o.h, o.y)).concat(stand), calm(q).map((o) => o.face)); if (b) { done.push(b); words.push(b); } }
       // 4) 물건·장소 이름표, 팻말: 전부 → 이름만 → 한 줄 위 → 숨김. 폰 시작 배율에서는 물건이 작아 이름만

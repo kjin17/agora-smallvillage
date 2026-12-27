@@ -1,6 +1,6 @@
 """입체 무대 (2026-12-26, docs/design/motion-and-map.md 6절). 헤드리스 Chromium 으로 정적 사본을 띄워 잰다.
 
-  python3 -m server.tests.iso_stage.check [--work <폴더>] [--capture <폴더>] [--only map|occ|crowd|touch|sky|det|walk|stall|motion|look|narr|cut|hang|act|roll|doing|blink|home|flat|load|open|shop|snack] [--flat-before <커밋>]
+  python3 -m server.tests.iso_stage.check [--work <폴더>] [--capture <폴더>] [--only map|occ|crowd|touch|sky|det|walk|stall|motion|look|narr|cut|hang|act|roll|doing|blink|home|flat|load|open|shop|snack|mix] [--flat-before <커밋>]
 
 기대값은 화면 코드가 아니라 렌더 배치(images/iso/layout)와 물건 마스크(images/iso/mask)에서 파이썬으로 따로 셈한다.
  M1 물건 자리·조각 네모 = 배치에서 셈한 값(1 px 안), 구역·장소가 빠짐없이 있음
@@ -55,6 +55,7 @@
  V8 노점 글: 이름표와 노점 창이 가게 넷(빵 가게만 열었어요, 셋은 준비 중)과 이웃의 부탁을 나눠 적는다(부탁 0·4개, 지금·다시 보기). 골드 장부와 소식 줄에 「노점」이 없다. ?view=flat 의 노점은 앞 판 글자 그대로. 자 검사: 옛 글자를 되살린 사본 셋
  W1 간식(골드 건네기): 1·2·3·5골드의 그림, 「+N」, 없으면 없음, gold_moves 에서 밀려난 날에도 보임. W2 24시간의 끝과 다시 보기 앞뒤, 전날 기록. W3 누르기(PC·폰·키보드)와 까닭(HTML 글자·지운 것·못 읽음·같은 초 둘). W4 이웃 수에 안 듦
  W5 이웃이 모두 받은 다섯 자리 × 화면 다섯에서 겹침 0·가려짐 0. W6 걷는 동안 붙어 있고 안 튐. W7 여섯 배경. W8 첫 화면 뒤에 받음·404. W9 빵 가게 창과 노점 창. W10 장부·이웃 창의 그림, ?view=flat 그대로. 묶음마다 자 검사
+ X1 간식·눈덩이·이야기꾼이 한 화면에: 공이 간식을 안 덮고, 간식이 이야기꾼 이름표를 안 덮고, 이야기꾼이 안 갇힌다. 자 검사: 서로를 안 보는 사본
  P1 구역 열·장소 여섯 모두 그림과 이름표 어느 쪽을 눌러도 창이 열린다(PC), 폰은 확대해서 그림을 두드려
 """
 from __future__ import annotations
@@ -2572,11 +2573,54 @@ def look_checks(b, work, errs, masks):
     C.check("K4", "자 검사: 팻말을 안 내리는 사본은 「가림」", o >= 5, f"표본 {n} · 팻말이 위 {o}")
 
 
+MIX_JS = """() => { const R = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }, st = Plaza.stats().iso, n = document.getElementById('pzNarr'), up = n && !n.hidden, wr = document.getElementById('pzWrap').getBoundingClientRect(), V = Plaza.zoom.box(), k = wr.width / (V.right - V.left);
+  const at = (x, y) => [wr.left + (x - V.left) * k, wr.top + (y - V.top) * k], ball = document.querySelector('.pz-ball:not([hidden])') || document.querySelector('[class*=pz-roll]:not([hidden])');
+  return {t: Date.now() / 1000, roll: st.roll, k, ball: st.roll && st.roll.at ? at(...st.roll.at) : null, who: st.roll ? (st.people.find((p) => p.id === st.roll.id) || {}).at : null,
+    snacks: [...document.querySelectorAll('.pz-snack:not([hidden])')].map((e) => ({id: e.dataset.snack, box: R(e.querySelector('img')), foot: at(parseFloat(e.style.left), parseFloat(e.style.top))})),
+    narr: up ? {at: at(parseFloat(n.style.left), parseFloat(n.style.top)), pos: [parseFloat(n.style.left), parseFloat(n.style.top)], tag: getComputedStyle(n.querySelector('.pz-ntag')).visibility === 'hidden' ? null : R(n.querySelector('.pz-ntag')), talk: !!n.querySelector('.pz-nbubble.on')} : null}; }"""
+
+
+def mix_checks(b, work, errs):
+    """X1 한 화면에 간식·눈덩이·이야기꾼이 함께: 공이 간식을 안 덮고, 굴리는 이웃의 간식은 공 반대쪽이거나 숨고, 간식이 이야기꾼 이름표를 안 덮고, 이야기꾼은 60초 넘게 한자리에 없다"""
+    hold = [('const NARR_TOUR = [["center", 180], ["west", 120], ["center", 180], ["east", 120]]', 'const NARR_TOUR = [["center", 600]]')]
+
+    def run(name, subs=(), dev=PC, secs=300):
+        d = narrate(gifts(work, name, 11, "board", [[i, (i + 1) % 11, 1 + i % 3, 1 + i * .5, "고마워요"] for i in range(11)], ROLL_FAST + hold + list(subs)))
+        g = snack_page(b, d, errs, "mode=now&motion=1&weather=snow-day&district=center", dev)
+        g.add_style_tag(content=".pz-snack.mo :is(img, b) { transition: none !important; }")   # 옆으로 비키는 0.25초는 진짜 시간이라 가짜 시계에서는 길게 잡힌다
+        w = []
+        for i in range(secs * 10):
+            g.clock.run_for(100)
+            w.append(g.evaluate(MIX_JS))
+        g.context.close()
+        out, still, run_n, last = {"굴린 수": 0, "간식": max(len(x["snacks"]) for x in w), "공이 간식을 덮음": 0, "간식이 이야기꾼 이름표를 덮음": 0, "한자리": 0.0}, None, 0, None
+        for x in w:
+            ph = x["roll"] and x["roll"]["phase"]
+            out["굴린 수"] += ph == "go" and last != "go"
+            last = ph
+            if x["ball"] and ph in ("grab", "go", "back", "look"):
+                r = .3 * 57.6 * x["k"]
+                q = [x["ball"][0] - r, x["ball"][1] - 1.7 * r, x["ball"][0] + r, x["ball"][1]]
+                out["공이 간식을 덮음"] += any(over(q, s["box"], 2) for s in x["snacks"])
+            if x["narr"] and x["narr"]["tag"]:
+                out["간식이 이야기꾼 이름표를 덮음"] += any(over(x["narr"]["tag"], s["box"], 3) for s in x["snacks"])
+            if x["narr"]:
+                if still is None or math.dist(still[1], x["narr"]["pos"]) > 40 or x["narr"]["talk"]:
+                    still = (x["t"], x["narr"]["pos"])
+                out["한자리"] = max(out["한자리"], round(x["t"] - still[0], 1))
+        return out
+    good = lambda v: v["굴린 수"] >= 2 and v["간식"] >= 6 and v["공이 간식을 덮음"] <= 4 * v["굴린 수"] and v["간식이 이야기꾼 이름표를 덮음"] <= 15 and 0 < v["한자리"] <= 60
+    a = run("mix")
+    C.check("X1", "간식 열하나·눈덩이·이야기꾼이 함께(PC, 5분): 공이 간식을 한 번에 0.4초 넘게 안 덮고(손을 대는 순간 간식이 옆으로 비킨다), 간식이 이야기꾼 이름표를 안 덮고, 이야기꾼이 안 갇힌다", good(a), str(a))
+    x = run("mix-x", [('q.f.roll && q.f.roll.phase !== "come" ? [q.f.roll.side > 0 ? 1 : 0] : ', ""), ("&& !hitAny(isoBallBox(q, R1 * K), gifts, 2) && !hitAny(box(p[0], h * 0.5, p[1] - 10, p[1] + 3), gifts, 2)", ""), ("going, sfaces, snow, shops", "going, sfaces, shops")])
+    C.check("X1", "자 검사: 눈덩이와 간식이 서로를 안 보는 사본은 「덮음」", x["공이 간식을 덮음"] > 4 * x["굴린 수"], str(x))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work")
     ap.add_argument("--capture")
-    ap.add_argument("--only", help="map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,roll,doing,blink,home,flat,load,open,shop,snack 가운데 쉼표로")
+    ap.add_argument("--only", help="map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,roll,doing,blink,home,flat,load,open,shop,snack,mix 가운데 쉼표로")
     ap.add_argument("--flat-before", default="85c2943", help="?view=flat 이 같아야 할 앞 판 커밋")
     a = ap.parse_args()
     from playwright.sync_api import sync_playwright
@@ -2586,7 +2630,7 @@ def main():
     cap = Path(a.capture) if a.capture else None
     if cap:
         cap.mkdir(parents=True, exist_ok=True)
-    want = set((a.only or "map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,roll,doing,blink,home,flat,load,open,shop,snack").split(","))
+    want = set((a.only or "map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,roll,doing,blink,home,flat,load,open,shop,snack,mix").split(","))
     errs: list = []
     url, srv = serve(site(work, "main"))
     with sync_playwright() as p:
@@ -2634,6 +2678,8 @@ def main():
             shop_checks(b, work, errs)
         if "snack" in want:
             snack_checks(b, work, errs)
+        if "mix" in want:
+            mix_checks(b, work, errs)
         if "flat" in want:
             flat_checks(b, work, url, errs, a.flat_before, shots)
         b.close()
