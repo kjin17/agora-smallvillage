@@ -737,6 +737,25 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso.pz-phone .pz-thing[data-iso=bench]::after { content: ""; position: absolute; inset: calc(var(--pz-u, 1) * -18px); }
 /* 이웃: .pz-agent 는 발끝 점이고 몸·이름표·말풍선이 따로 층을 가진다(글자는 늘 물건과 몸 위) */
 .pz-iso .pz-agent, .pz-iso .pz-narr { width: 0; height: 0; transform: none; }
+/* 노점 상인(광장이 세운 붙박이, 이웃 아님): 이름표는 이야기꾼과 같은 크림 바탕·갈색 테두리에 모난 모서리 */
+.pz-vendor { position: absolute; width: 0; height: 0; cursor: pointer; pointer-events: auto; }
+.pz-vendor .pz-vbody { position: absolute; left: 0; top: 0; width: 0; height: 0; display: block; transform-origin: 0 0; z-index: var(--z); }
+.pz-vtag { position: absolute; left: 0; top: 0; z-index: 909; padding: 1px 7px; border-radius: 5px; font-size: 12px; font-weight: 700; line-height: 1.25; white-space: nowrap; color: #6b4a1e; background: #fbf1d8; border: 1.5px solid #8a6a3a;
+  transform-origin: 50% 0; transform: translate(-50%, 4px) scale(var(--pz-tu, 1)); }
+.pz-vendor[data-tag=above] .pz-vtag { transform-origin: 50% 100%; transform: translate(-50%, calc(-100% - var(--h) - 4px)) scale(var(--pz-tu, 1)); }
+.pz-vendor[data-tag=off] .pz-vtag { visibility: hidden; }
+.pz-vendor:focus { outline: none; }
+.pz-vendor:focus-visible .pz-vtag { outline: 2px solid var(--pz-blue); outline-offset: 2px; }
+/* 노점 창 맨 위의 가게 넷 */
+.pz-shoplist { list-style: none; margin: 6px 0 14px; padding: 0; }
+.pz-shoplist li { display: flex; align-items: baseline; gap: 8px; padding: 6px 4px; border-top: 1px dashed var(--pz-line); font-size: 13.5px; }
+.pz-shoplist li:first-child { border-top: 0; }
+.pz-shoplist b { flex: 0 0 82px; }
+.pz-shoplist span:not(.pz-chip) { flex: 1 1 auto; min-width: 0; }
+.pz-shophead { font-size: 14px; margin: 0 0 2px; padding-top: 12px; border-top: 2px solid var(--pz-line); }
+.pz-shophead + .pz-small { margin-top: 0; }
+.pz-shopsheet { max-width: 340px; }
+.pz-shopsheet p { margin: 0 0 4px; }
 .pz-iso .pz-agent .pz-body, .pz-iso .pz-narr .pz-nbody { position: absolute; left: 0; top: 0; width: 0; height: 0; display: block; transform-origin: 0 0; z-index: var(--z); }
 .pz-iso .pz-agent.flip .pz-body, .pz-iso .pz-narr.flip .pz-nbody { transform: scaleX(-1); }
 .pz-iso .pz-narr.walking .pz-nbody { animation: none; }
@@ -831,6 +850,8 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 @media (max-width: 700px) {
   .pz-iso .pz-corner { display: none; }
   .pz-iso .pz-tag, .pz-iso .pz-ntag { font-size: 11px; padding: 1px 6px; max-width: 104px; }
+  .pz-vtag { font-size: 11px; padding: 0 5px; }
+  .pz-shopsheet { max-width: none; }
   .pz-iso .pz-agent.onbench .pz-tag:not(.op) { max-width: 104px; }
   .pz-iso .pz-bubble { font-size: 12px; line-height: 1.35; padding: 4px 7px; max-width: 150px; }
   .pz-iso .pz-zone { font-size: 11px; padding: 1px 7px 1px 6px; }

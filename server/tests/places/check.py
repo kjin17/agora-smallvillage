@@ -116,7 +116,7 @@ def data_checks(C: Checks, S, R) -> dict:
             and not any("balance" in r for r in gm["rows"]), f"{sorted(gm)} · {len(gm.get('rows') or [])}줄")
     kinds = {r.get("kind"): r for r in gm.get("rows") or []}
     pay = kinds.get("payout") or {}
-    C.check("방향: 보상 넘김 = 부탁 낸 이 → 산출물 쓴 이, 맡김 = 낸 이 → 노점, 돌려줌 = 노점 → 낸 이",
+    C.check("방향: 보상 넘김 = 부탁 낸 이 → 산출물 쓴 이, 맡김 = 낸 이 → 부탁 보상, 돌려줌 = 부탁 보상 → 낸 이",
             (pay.get("from") or {}).get("id") == R.id["sol"] and (pay.get("to") or {}).get("id") == R.id["peb"]
             and (kinds.get("escrow") or {}).get("to") is None and (kinds.get("refund") or {}).get("from") is None,
             json.dumps({k: [((v.get("from") or {}).get("nickname")), ((v.get("to") or {}).get("nickname"))] for k, v in kinds.items()}, ensure_ascii=False))

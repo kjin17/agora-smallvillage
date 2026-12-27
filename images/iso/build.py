@@ -1,6 +1,7 @@
 """입체 광장 그림 묶기. 새 배경이나 새 캐릭터 조각이 오면 이것만 다시 돌린다.
 
-  python3 images/iso/build.py --bg <배경 폴더> --cut <캐릭터 조각 폴더> [더할 조각 폴더 …] [--sprout <새싹 조각 폴더>] [--final]
+  python3 images/iso/build.py --bg <배경 폴더> --cut <캐릭터 조각 폴더> [더할 조각 폴더 …] [--sprout <새싹 조각 폴더>] [--vendor <상인 조각 폴더>] [--final]
+  python3 images/iso/build.py --vendor <상인 조각 폴더>      노점 상인과 자리표(seats.json)만 새로 넣는다. 배경과 이웃 그림은 안 건드린다
 
 들어오는 것
   배경 폴더     <west|center|east>_<day|night|dusk|gray|snow|snow-night>.webp|png (layout/ 의 frame 전체). 없는 변형은 화면이 day 로 대신한다
@@ -11,6 +12,7 @@
   small/…                                                       명단·계기판 작은 그림(옛 그림을 160px 로)
   chars/<캐릭터>_s.webp(선 모습) _w.webp(걷기 여덟 칸) _a_<동작>.webp(동작 하나에 두 칸, 그 동작을 할 때 그 장만 받는다)
   chars/bard_a.webp                                             이야기꾼은 동작을 쉬지 않고 바꿔 한 장으로
+  chars/vendor_<상인>_s.webp _a_<동작>.webp                     노점 상인(geo.VENDORS). 동작은 VENDOR_ACTS 만 묶는다
   web/plaza.js 의 <iso-map> 줄                                  자리표·조각 자리·캐릭터 칸. 손으로 고치지 않는다
 --final: 가입 목록(chars/pool.json) 캐릭터 가운데 선 모습이 없거나 동작 열 가지 두 칸이 모자라면 실패(종료 코드 1). 공개 전에 이걸로 잰다
 """
@@ -169,14 +171,62 @@ def characters(cuts):
     return out, sizes, [c for c in want if c not in out]
 
 
+# 상인이 하는 동작. 건네기(give)와 고마워하기(thanks) 조각도 폴더에 있지만 안 묶는다: 실제 거래가 없는데 있었던 것처럼 보인다
+VENDOR_ACTS = ["call", "show", "doze"]
+
+
+def vendors(cut):
+    """노점 상인: 선 모습과 동작(두 칸씩)을 이웃과 같은 배율로 묶고, 자리와 발자국을 적는다"""
+    M = {k: {**v, "path": cut / v["file"]} for k, v in json.loads((cut / "MANIFEST.json").read_text(encoding="utf-8"))["pieces"].items()}
+    for f in (OUT / "chars").glob("vendor_*.webp"):
+        f.unlink()
+    G, out, sizes, r1 = geo.load("west"), [], {}, lambda v: round(v, 1)
+    for v in geo.vendors(G):
+        c = f"vendor_{v['id']}"
+        s, sizes[f"{c}_s"], tall = sheet(M, [("stand", f"stand_{c}")], OUT / "chars" / f"{c}_s.webp", 86)
+        e = {"tall": round(tall, 3), "s": s, "a": {"f": {}, "p": {}}}
+        for act in VENDOR_ACTS:
+            sh, sizes[f"{c}_a_{act}"], _ = sheet(M, [(f"{act}_{i}", f"act_{act}_{c}_{i}") for i in (0, 1)], OUT / "chars" / f"{c}_a_{act}.webp", 84)
+            e["a"]["f"][act] = [sh["w"], sh["h"]]
+            e["a"]["p"].update(sh["p"])
+        out.append({"id": v["id"], "at": [r1(q) for q in geo.px(G, *v["c"])], "foot": [[r1(q) for q in geo.px(G, *p)] for p in v["poly"]], "c": pack(e)})
+    return out, sizes
+
+
+def read_map() -> dict:
+    m = re.search(r"// <iso-map>[^\n]*\n\s*const ISO_MAP = (.*);\n", (REPO / "web" / "plaza.js").read_text(encoding="utf-8"))
+    return json.loads(m.group(1)) if m else {}
+
+
+def write_map(doc) -> int:
+    # 비밀 검사가 이중 대괄호를 위키 링크로 읽지 않게 사이를 띄운다
+    js = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).replace("[[", "[ [").replace("]]", "] ]")
+    P = REPO / "web" / "plaza.js"
+    src, n = re.subn(r"(// <iso-map>[^\n]*\n)[^\n]*\n", lambda m: m.group(1) + "  const ISO_MAP = " + js + ";\n", P.read_text(encoding="utf-8"), count=1)
+    if n != 1:
+        sys.exit("web/plaza.js 에 <iso-map> 줄이 없음")
+    P.write_text(src, encoding="utf-8")
+    return len(js.encode())
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--bg", type=Path, required=True)
-    ap.add_argument("--cut", type=Path, nargs="+", required=True)
+    ap.add_argument("--bg", type=Path)
+    ap.add_argument("--cut", type=Path, nargs="+")
     ap.add_argument("--sprout", type=Path)
+    ap.add_argument("--vendor", type=Path)
     ap.add_argument("--final", action="store_true")
     a = ap.parse_args()
     seats = json.loads((geo.HERE / "layout" / "seats.json").read_text(encoding="utf-8"))
+    was = read_map()
+    if a.vendor and not (a.bg or a.cut):
+        for d, q in was["districts"].items():
+            q.update(seats[d])
+        was["vendors"], sz = vendors(a.vendor)
+        print("상인 KB:", {k: round(v / 1000, 1) for k, v in sz.items()}, "합", round(sum(sz.values()) / 1000, 1), "· 지도", write_map(was), "B")
+        return
+    if not (a.bg and a.cut):
+        ap.error("--bg 와 --cut 을 함께 주거나, --vendor 만 준다")
     r1 = lambda v: round(v, 1)
     doc, sizes = {"cp": CP, "districts": {}}, {}
     for d in ("west", "center", "east"):
@@ -204,21 +254,21 @@ def main():
         sizes.update(sz)
     sizes["작은 그림 전부"] = small()
     for f in (OUT / "chars").glob("*_a*.webp"):   # 앞서 묶은 동작 장이 남지 않게
-        f.unlink()
+        if not f.name.startswith("vendor_"):
+            f.unlink()
     chars, sz, miss = characters(a.cut)
     sizes.update(sz)
     doc["chars"] = {c: pack(e) for c, e in chars.items()}
     doc["card"] = geo.CARD
-    # 비밀 검사가 이중 대괄호를 위키 링크로 읽지 않게 사이를 띄운다
-    js = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).replace("[[", "[ [").replace("]]", "] ]")
-    P = REPO / "web" / "plaza.js"
-    src, n = re.subn(r"(// <iso-map>[^\n]*\n)[^\n]*\n", lambda m: m.group(1) + "  const ISO_MAP = " + js + ";\n", P.read_text(encoding="utf-8"), count=1)
-    if n != 1:
-        sys.exit("web/plaza.js 에 <iso-map> 줄이 없음")
-    P.write_text(src, encoding="utf-8")
+    if a.vendor:
+        doc["vendors"], sz = vendors(a.vendor)
+        sizes.update(sz)
+    elif was.get("vendors"):          # 상인 폴더를 안 주면 앞에 묶은 상인을 그대로 둔다
+        doc["vendors"] = was["vendors"]
+    js = write_map(doc)
     keep = {p.name for p in OUT.rglob("*.webp")}
     print("배경·조각·캐릭터 KB:", {k: round(v / 1000) for k, v in sizes.items()})
-    print("지도", len(js.encode()), "B · 그림", len(keep), "장", round(sum(p.stat().st_size for p in OUT.rglob("*.webp")) / 1e6, 2), "MB")
+    print("지도", js, "B · 그림", len(keep), "장", round(sum(p.stat().st_size for p in OUT.rglob("*.webp")) / 1e6, 2), "MB")
     print("변형:", {d: v["moods"] for d, v in doc["districts"].items()})
     print("걷기 없는 캐릭터:", [c for c, e in chars.items() if "w" not in e] or "없음", "· 동작 있는 캐릭터:", [c for c, e in chars.items() if "a" in e] or "없음")
     print("선 모습이 없는 캐릭터:", miss or "없음")
