@@ -771,7 +771,7 @@
       gestureNear: (t, ms) => Math.abs(t - toggled) < ms || Math.abs(t - dragEnd) < ms,
       state: () => ({ z, cx, cy, fit, x0, d: DISTRICTS[distOf(x0)].id, auto, ...(ISO ? { zMin: zMin(), zMax: zMax(), phone: !!view } : {}) }),
       // 판정 도구 자 검사용: 틀린 확대 상태를 일부러 만든다. 가운데가 다른 동네면 그 동네로 간다
-      set(nz, ncx = cx, ncy = cy) { auto = false; home0 = false; z = nz; x0 = DISTRICTS[distOf(ncx)].x0; cx = ncx; cy = ncy; if (ISO) { refit(); isoShow(distOf(x0)); } apply(); drawMap(); if (ISO && !S.motion && S.P && NR.cur) drawNarr(true); },
+      set(nz, ncx = cx, ncy = cy) { const was = x0; auto = false; home0 = false; z = nz; x0 = DISTRICTS[distOf(ncx)].x0; cx = ncx; cy = ncy; if (ISO) { refit(); isoShow(distOf(x0)); } apply(); drawMap(); if (ISO && was !== x0 && !S.motion && S.P && NR.cur) drawNarr(true); },
     };
   })();
 
