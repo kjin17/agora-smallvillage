@@ -770,6 +770,8 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-snrow .pz-snwhy { overflow-wrap: anywhere; }
 .pz-snwhy:not([data-state=ok]) { color: var(--pz-ink2); }
 .pz-snmore summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+.pz-snmore summary::before { content: "▸"; margin-right: 6px; }
+.pz-snmore[open] summary::before { content: "▾"; }
 .pz-snsheet, .pz-shopsheet:has(.pz-snshop) { max-width: 440px; }
 .pz-snsheet, .pz-shopsheet { max-height: calc(100vh - 32px); overflow-y: auto; }
 /* 노점 창 맨 위의 가게 넷 */
