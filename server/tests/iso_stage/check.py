@@ -45,7 +45,9 @@
  V5 누르면(그림·이름표·Enter, 폰은 두드려) 가게 창이 열리고 글 세 줄과 닫기만 있다. 닫기·바깥·Esc 로 닫힌다. 이웃 창·자리 창은 안 열린다. 자 검사: 누름을 뺀 사본
  V6 받는 때: 중앙만 보면 상인 그림 0, 시장 거리를 보면 선 모습 넷. 못 받으면(404) 몸과 이름표가 함께 숨고 오류 0, 늦으면 온 뒤에 함께 나타난다. 자 검사: 이름표를 안 숨기는 사본
  V7 여섯 배경 모두에서 상인이 제자리에 보인다
- V8 노점 글: 이름표와 노점 창이 가게 넷(준비 중)과 이웃의 부탁을 나눠 적는다(부탁 0·4개, 지금·다시 보기). 골드 장부와 소식 줄에 「노점」이 없다. ?view=flat 의 노점은 앞 판 글자 그대로. 자 검사: 옛 글자를 되살린 사본 셋
+ V8 노점 글: 이름표와 노점 창이 가게 넷(빵 가게만 열었어요, 셋은 준비 중)과 이웃의 부탁을 나눠 적는다(부탁 0·4개, 지금·다시 보기). 골드 장부와 소식 줄에 「노점」이 없다. ?view=flat 의 노점은 앞 판 글자 그대로. 자 검사: 옛 글자를 되살린 사본 셋
+ W1 간식(골드 건네기): 1·2·3·5골드의 그림, 「+N」, 없으면 없음, gold_moves 에서 밀려난 날에도 보임. W2 24시간의 끝과 다시 보기 앞뒤, 전날 기록. W3 누르기(PC·폰·키보드)와 까닭(HTML 글자·지운 것·못 읽음·같은 초 둘). W4 이웃 수에 안 듦
+ W5 이웃이 모두 받은 다섯 자리 × 화면 다섯에서 겹침 0·가려짐 0. W6 걷는 동안 붙어 있고 안 튐. W7 여섯 배경. W8 첫 화면 뒤에 받음·404. W9 빵 가게 창과 노점 창. W10 장부·이웃 창의 그림, ?view=flat 그대로. 묶음마다 자 검사
  P1 구역 열·장소 여섯 모두 그림과 이름표 어느 쪽을 눌러도 창이 열린다(PC), 폰은 확대해서 그림을 두드려
 """
 from __future__ import annotations
@@ -1596,7 +1598,8 @@ def shop_checks(b, work, errs):
     # V5 누르기
     SHOP = "() => { const m = document.getElementById('pzShop'); return m && !m.hidden ? {name: m.querySelector('b').textContent, text: [...m.querySelectorAll('p')].map((e) => e.textContent), buttons: [...m.querySelectorAll('button, a, input')].map((e) => e.textContent), who: !document.getElementById('pzWho').hidden, spot: Plaza.spot().zone} : null; }"
     lines = ["광장이 세운 상인이에요. 이웃이 아니에요.", "아직 준비 중이라 파는 물건은 없어요."]
-    right = lambda r, k: r == {"name": SHOPS[k], "text": lines, "buttons": ["닫기"], "who": False, "spot": None}
+    OPEN = [lines[0], "이웃이 골드를 건네면 간식으로 보여 드려요. 골드는 받는 이웃에게 그대로 가요.", "최근 24시간에는 건넨 간식이 없어요."]      # 빵 가게만(12-27 간식, W9). 이 자료에는 건네기가 없다
+    right = lambda r, k: r == {"name": SHOPS[k], "text": OPEN if k == "bear" else lines, "buttons": ["닫기"], "who": False, "spot": None}
 
     def tap(d, dev, phone):
         url, srv = serve(d)
@@ -1666,12 +1669,12 @@ def shop_checks(b, work, errs):
 
     def told(w, asks, now=True):
         m = w["market"]
-        return (w["label"] == (f"노점 가게 넷 · 부탁 {asks}" if now else "노점 가게와 부탁") and m["head"] == "노점 · 가게와 이웃의 부탁" and m["shops"] == [[k, v, "준비 중"] for k, v in GOODS.items()] and m["note"] == ["광장이 세운 가게 넷이에요. 상인은 이웃이 아니에요."]
-                and m["sub"] == ["차양 위 팻말: 이웃의 부탁"] and m["rows"] == asks and m["order"].index("pz-shoplist") < m["order"].index("pz-shophead") < m["order"].index("pz-talklist") and not m["shopButtons"]
-                and m["empty"] == ([] if asks else ["지금 걸린 부탁이 없어요. 부탁이 생기면 차양 위에 팻말이 걸려요."]) and not w["old"])
+        return (w["label"] == (f"노점 가게 넷 · 부탁 {asks}" if now else "노점 가게와 부탁") and m["head"] == "노점 · 가게와 이웃의 부탁" and m["shops"] == [[k, v, "열었어요" if k == "빵 가게" else "준비 중"] for k, v in GOODS.items()] and m["note"] == ["광장이 세운 가게 넷이에요. 상인은 이웃이 아니에요. 빵 가게만 문을 열었고 다른 세 가게는 준비 중이에요."]
+                and m["sub"] == ["빵 가게: 간식에 싸서 건네기", "차양 위 팻말: 이웃의 부탁"] and m["rows"] == asks and m["order"].index("pz-shoplist") < m["order"].index("pz-shophead") < m["order"].index("pz-talklist") and not m["shopButtons"]
+                and [e for e in m["empty"] if "부탁" in e] == ([] if asks else ["지금 걸린 부탁이 없어요. 부탁이 생기면 차양 위에 팻말이 걸려요."]) and not w["old"])
     for asks in (0, 4):
         w = words(site(work, "shop", market(6, asks)), asks)
-        C.check("V8", f"부탁 {asks}개: 이름표 「가게 넷 · 부탁 {asks}」, 창은 가게 네 줄(준비 중) → 「차양 위 팻말: 이웃의 부탁」 → 부탁 {asks}줄, 옛 글자 0", told(w, asks), f"{w['label']} · {w['market']['head']} · 가게 {len(w['market']['shops'])} · 부탁 {w['market']['rows']} · {w['market']['empty']} · 옛 글자 {w['old']}")
+        C.check("V8", f"부탁 {asks}개: 이름표 「가게 넷 · 부탁 {asks}」, 창은 가게 네 줄(빵 가게만 열었어요) → 빵 가게 간식 → 「차양 위 팻말: 이웃의 부탁」 → 부탁 {asks}줄, 옛 글자 0", told(w, asks), f"{w['label']} · {w['market']['head']} · 가게 {len(w['market']['shops'])} · 부탁 {w['market']['rows']} · {w['market']['empty']} · 옛 글자 {w['old']}")
     w = words(site(work, "shop", market(6, 4)), 4, "mode=replay&autopause=0")
     C.check("V8", "다시 보기의 이름표 「가게와 부탁」, 창은 같다", told(w, 4, False), f"{w['label']} · 옛 글자 {w['old']}")
     held = words(site(work, "shop", market(6, 4)), 4)["gold"]["all"]
@@ -1749,6 +1752,445 @@ def shop_checks(b, work, errs):
         g.context.close()
     srv.shutdown()
     C.check("V7", "낮·밤·노을·흐림·눈·눈 오는 밤: 상인 넷의 얼굴 자리에 그림이 실제로 보인다(지운 화면과 견줌)", len(got) == 6 and all(v[0] for v in got.values()), str({k: v[1] for k, v in got.items()}))
+
+
+# ── 빵 가게 간식: 골드 건네기 (12-27) ──
+SNACK = {1: "cookies", 2: "bungeoppang", 3: "cake", 5: "cake"}
+KO = {"cookies": "쿠키", "bungeoppang": "붕어빵", "cake": "조각 케이크"}
+SNACK_JS = """() => { const wr = document.getElementById('pzWrap').getBoundingClientRect(), B = (e) => { const r = e.getBoundingClientRect(); return [r.left - wr.left, r.top - wr.top, r.right - wr.left, r.bottom - wr.top]; }, vis = (e) => getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().width > 0;
+  return {snacks: [...document.querySelectorAll('.pz-snack:not([hidden])')].map((e) => { const b = e.querySelector('b'); return {id: e.dataset.snack, give: e.dataset.give, pic: e.dataset.pic, box: B(e.querySelector('img')), plus: b ? B(b) : null, more: b ? b.textContent : '', left: e.style.left, top: e.style.top, label: e.getAttribute('aria-label'), wide: e.querySelector('img').naturalWidth, spot: e.dataset.spot}; }),
+    all: document.querySelectorAll('.pz-snack').length, hid: Plaza.stats().iso.snacks.filter((q) => { if (q.shown) return false; const a = document.querySelector(`#pzFigures .pz-agent[data-id='${q.id}']`), r = a.getBoundingClientRect(), h = parseFloat(getComputedStyle(a).getPropertyValue('--h')) * Plaza.zoom.state().fit * Plaza.zoom.state().z, b = a.querySelector('.pz-bubble'), z = document.getElementById('pzZoom').getBoundingClientRect(), y = r.top - h * .3;
+      const under = (e) => e && r.left > e.left - 2 && r.left < e.right + 2 && y < e.bottom + 2 && r.top + 6 > e.top; return !under(b && b.getBoundingClientRect()) && !under(z); }).length,
+    vendors: [...document.querySelectorAll('.pz-vendor:not([hidden])')].map((e) => { const a = e.getBoundingClientRect(), x = a.left - wr.left, y = a.top - wr.top, h = parseFloat(getComputedStyle(e).getPropertyValue('--h')) * Plaza.zoom.state().fit * Plaza.zoom.state().z; return [x - h * .3, y - h, x + h * .3, y]; }).concat([...document.querySelectorAll('.pz-vendor:not([hidden]) .pz-vtag')].filter(vis).map(B)),
+    words: [...document.querySelectorAll('#pzThings .pz-stallsign, #pzThings .pz-zone, #pzThings .pz-door, #pzNarr .pz-ntag')].filter(vis).map(B), ui: [...document.querySelectorAll('#pzZoom, #pzMap, #pzModeChip, #pzWeather')].filter(vis).map(B)}; }"""
+SNACK_WIN = """() => { const m = document.getElementById('pzSnack'); return m && !m.hidden ? {head: m.querySelector('#pzSnackT').textContent, rows: [...m.querySelectorAll('.pz-snrow')].map((l) => { const w = l.querySelector('.pz-snwhy'); return {names: [...l.querySelectorAll('.pz-tn')].map((e) => e.textContent), gold: l.querySelector('.pz-sngold').textContent, why: w.textContent, state: w.dataset.state, tags: w.children.length, pic: l.querySelector('img').src.split('/').pop().split('.')[0]}; }), who: !document.getElementById('pzWho').hidden} : null; }"""
+SNACK_NOW = "2026-09-26T16:45:29+09:00"      # 시험 자료 스냅샷의 시각
+
+
+def gifts(work, name, n, zone, gives, subs=(), talk=0, awards=0, asks=0, days=True, twist=None) -> Path:
+    """이웃 n 명과 건네기 gives([누가, 누구, 골드, 몇 시간 전, 까닭]; 번호 대신 글자면 명단에 없는 이웃). awards = 그 뒤에 몰린 행사 골드 줄. 하루 기록·gold_moves(최근 10줄)·이웃 장부를 서버와 같은 꼴로 쓴다"""
+    keep = {}
+
+    def fn(s):
+        (market(n, asks, talk) if zone == "market" else crowd(n, zone, n, talk))(s)
+        P, now = s["plaza"], dt.datetime.fromisoformat(s["generated"])
+        P["residents"] = [{**r, "last_action": {**r["last_action"], "event_id": f"ev_c{i}"}} for i, r in enumerate(P["residents"])]
+        ids = [(r["id"], r["nickname"]) for r in P["residents"]]
+        ref = lambda k: ids[k] if isinstance(k, int) else (f"ag_{k}", None)
+        rows = [{"id": f"gv_{i:03d}", "at": (now - dt.timedelta(hours=h)).isoformat(timespec="seconds"), "from": ref(a), "to": ref(z), "n": g, "why": why} for i, (a, z, g, h, why) in enumerate(gives)]
+        mv = [{"at": r["at"], "kind": "give", "delta": r["n"], "reason": r["why"], "notice_id": None, "request_id": None, "bounty_id": None, "burned": None, "from": {"id": r["from"][0], "nickname": r["from"][1]}, "to": {"id": r["to"][0], "nickname": r["to"][1]}, "recipients": None} for r in rows]
+        mv += [{"at": (now - dt.timedelta(minutes=i)).isoformat(timespec="seconds"), "kind": "award_burned", "delta": 3, "reason": "행사에 냄", "notice_id": None, "request_id": None, "bounty_id": None, "burned": None, "from": {"id": ids[0][0], "nickname": ids[0][1]}, "to": None, "recipients": None} for i in range(awards)]
+        P["gold_moves"] = {"window_days": 7, "count": len(mv), "received": 0, "given": sum(r["n"] for r in rows), "supply": 100, "burned": 0, "burned_total": 0, "bounty_held": 0, "rows": sorted(mv, key=lambda r: r["at"], reverse=True)[:10]}
+        keep.update(rows=rows, ids=ids, roster=P["roster"], now=now)
+        if twist:
+            twist(P)
+    d = cut(work, name, fn, subs)
+    pub, rows = d / "public", keep["rows"]
+    by = {}
+    for i, (k, nick) in enumerate(keep["ids"]):     # 다시 보기에서도 서 있게 하루마다 이른 방문 한 줄
+        for day in ("2026-09-25", "2026-09-26"):
+            by.setdefault(day, []).append({"id": f"ev_v{day[-2:]}{i:02d}", "type": "agent_visited", "at": f"{day}T00:{10 + i:02d}:00+09:00", "actor": k, "subject": k, "data": {}, "nickname": nick, "zone": zone, "bubble": None})
+    for r in rows:
+        by.setdefault(r["at"][:10], []).append({"id": "ev_" + r["id"], "type": "gold_given", "at": r["at"], "actor": r["from"][0], "subject": r["id"], "data": {"to": r["to"][0], "amount": r["n"], "quote_of": None}, "nickname": r["from"][1], "zone": None, "bubble": None})
+    ix = pub / "replay" / "index.json"
+    dates = [q for q in json.loads(ix.read_text(encoding="utf-8"))["dates"]]
+    for day, ev in by.items():
+        f = pub / "replay" / f"{day}.json"
+        if f.exists():
+            j = json.loads(f.read_text(encoding="utf-8"))
+            f.write_text(json.dumps({**j, "events": sorted(ev, key=lambda e: e["at"]), "scenes": [], "counts": {**j["counts"], "bubbles": 0}}, ensure_ascii=False), encoding="utf-8")
+    ix.write_text(json.dumps({"dates": [{**q, "bubbles": 1} for q in dates]}), encoding="utf-8")
+    for k, nick in keep["ids"]:
+        ent = [{"delta": r["n"] * s, "kind": kind, "reason": r["why"], "notice_id": None, "request_id": None, "at": r["at"], "give_id": r["id"], "bounty_id": None, "from": {"id": r["from"][0], "nickname": r["from"][1]}, "to": {"id": r["to"][0], "nickname": r["to"][1]}}
+               for r in sorted(rows, key=lambda r: r["at"], reverse=True) for s, kind, who in ((-1, "give_out", "from"), (1, "give_in", "to")) if r[who][0] == k][:20]
+        a = next(q for q in keep["roster"] if q["id"] == k)
+        (pub / "agents" / f"{k}.json").write_text(json.dumps({"agent": {**a, "intro": None}, "gold": {"balance": 5, "entries": ent}, "recent_posts": []}, ensure_ascii=False), encoding="utf-8")
+    if not days:
+        (pub / "replay" / "2026-09-26.json").unlink()
+    return d
+
+
+def spend(g, secs):
+    for _ in range(int(secs * 5)):
+        g.clock.run_for(200)
+        g.wait_for_timeout(12)
+
+
+def snack_page(b, d, errs, q="mode=now&motion=0&district=center", dev=PC, at=None, secs=6, fail=None):
+    url, srv = serve(d)
+    c = b.new_context(locale="ko-KR", timezone_id="Asia/Seoul", **dev)
+    g = c.new_page()
+    g.on("pageerror", lambda e: errs.append(str(e)[:200]))
+    for pat, what in (fail or {}).items():
+        g.route(pat, what)
+    g.clock.install(time=at or dt.datetime.fromisoformat(SNACK_NOW) + dt.timedelta(minutes=1))
+    g.goto(f"{url}/?{q}" + ("" if "weather=" in q else "&weather=clear-day"))
+    g.wait_for_function("() => window.Plaza && Plaza.stats().mode && document.querySelector('#pzFigures .pz-agent, #pzThings .pz-zone')")
+    spend(g, secs)
+    g.done = lambda: (g.context.close(), srv.shutdown())
+    return g
+
+
+def snack_hits(g) -> dict:
+    v, r = g.evaluate(SNACK_JS), g.evaluate(BOX_JS)
+    P, W, H, out = [p for p in r["people"] if not p["walking"]], r["w"], r["h"], {}
+
+    def add(k, n):
+        if n:
+            out[k] = out.get(k, 0) + int(n)
+    for s in v["snacks"]:
+        me = next((p for p in P if p["id"] == s["id"]), None)
+        if not me or not on(me["face"], W, H):
+            continue
+        for part in [s["box"]] + ([s["plus"]] if s["plus"] else []):
+            add("얼굴", sum(over(part, p["face"], 1) for p in P))
+            add("남의 몸", sum(over(part, [p["x"] - p["h"] * .3, p["y"] - p["h"], p["x"] + p["h"] * .3, p["y"]], 1.5) for p in P if p is not me))
+            add("이름표", sum(bool(p["tag"]) and over(part, p["tag"], 1) for p in P))
+            add("말풍선", sum(bool(p["bub"]) and over(part, p["bub"], 1) for p in P))
+            add("물건 이름표·팻말", sum(over(part, w, 1) for w in v["words"]))
+            add("상인", sum(over(part, w, 1) for w in v["vendors"]))
+            add("단추", sum(over(part, w) for w in v["ui"]))
+        add("간식끼리", sum(over(s["box"], q["box"], 1) for q in v["snacks"] if q is not s))
+    # 실제로 보이나: 간식을 지운 화면과 견준다(물건이나 이웃 뒤에 가려지면 달라진 점이 적다)
+    A = np.asarray(Image.open(io.BytesIO(g.locator("#pzWrap").screenshot())).convert("RGB")).astype(int)
+    g.evaluate("() => { const e = document.createElement('style'); e.id = 'nosnack'; e.textContent = '.pz-snack { visibility: hidden !important; }'; document.head.append(e); }")
+    B = np.asarray(Image.open(io.BytesIO(g.locator("#pzWrap").screenshot())).convert("RGB")).astype(int)
+    g.evaluate("() => document.getElementById('nosnack').remove()")
+    k, D = A.shape[1] / W, np.abs(A - B).max(-1) > 16
+    for s in v["snacks"]:
+        x0, y0, x1, y1 = [round(q * k) for q in s["box"]]
+        if on(s["box"], W, H):
+            add("가려짐", D[y0:y1, x0:x1].mean() < .3)
+    return {"hit": out, "shown": len(v["snacks"]), "hid": v["hid"], "v": v}
+
+
+def snack_checks(b, work, errs, parts=None):
+    go = lambda w: parts is None or w in parts
+    pics = lambda g: {s["id"]: (s["pic"], s["more"]) for s in g.evaluate(SNACK_JS)["snacks"]}
+    rid = lambda i: f"ag_{(i * 7919 + 13) % 65536:04x}{i:012x}"
+
+    # W1 무엇이 보이나
+    if go("W1"):
+        one = [[7, 0, 1, 1, "가"], [7, 1, 2, 2, "나"], [7, 2, 3, 3, "다"], [7, 3, 5, 4, "라"], [7, 4, 1, 9, "옛것"], [6, 4, 2, 5, "새것"], [5, 4, 3, 8, "중간"]]
+        want = {rid(0): ("cookies", ""), rid(1): ("bungeoppang", ""), rid(2): ("cake", ""), rid(3): ("cake", ""), rid(4): ("bungeoppang", "+2")}
+        for q in ("motion=0", "motion=1"):
+            g = snack_page(b, gifts(work, "snack", 8, "fountain", one), errs, f"mode=now&{q}&district=center")
+            got = pics(g)
+            C.check("W1", f"1·2·3·5골드는 쿠키·붕어빵·케이크·케이크, 셋 받은 이웃은 가장 최근 것과 「+2」, 안 받은 셋은 없음({q})", got == want and all(s["wide"] == 96 for s in g.evaluate(SNACK_JS)["snacks"]), str(got))
+            g.done()
+        g = snack_page(b, gifts(work, "snack0", 8, "fountain", []), errs)
+        C.check("W1", "건네기가 없으면 아무것도 없다", g.evaluate(SNACK_JS)["all"] == 0)
+        g.done()
+        g = snack_page(b, gifts(work, "snack-many", 8, "fountain", one, awards=14), errs)
+        got, top = pics(g), g.evaluate("() => fetch('public/snapshot.json').then((r) => r.json()).then((s) => s.plaza.gold_moves.rows.filter((r) => r.kind === 'give').length)")
+        C.check("W1", "행사 골드 줄 열넷에 밀려 gold_moves 에 건네기가 하나도 없는 날에도 다 보인다", got == want and top == 0, f"gold_moves 의 건네기 {top} · 간식 {len(got)}")
+        g.done()
+        cuts = [("gold_moves 만 세는", [("for (const e of d.events || []) if (e.type === \"gold_given\" && e.data", "for (const e of (S.P.gold_moves.rows || []).filter((r) => r.kind === \"give\").map((r, i) => ({ type: \"gold_given\", subject: `gv_${i}`, at: r.at, actor: r.from.id, nickname: r.from.nickname, data: { to: r.to.id, amount: r.delta } }))) if (e.type === \"gold_given\" && e.data")], 14),
+                ("+N 을 안 세는", [("if (g) g.more++;", "if (g) g.more += 0;")], 0), ("그림을 하나 밀려 고르는", [("SNACKS[Math.min(3, Math.max(1, n)) - 1]", "SNACKS[Math.min(2, n)]")], 0)]
+        for what, subs, aw in cuts:
+            g = snack_page(b, gifts(work, "snack-cut", 8, "fountain", one, subs, awards=aw), errs)
+            got = pics(g)
+            C.check("W1", f"자 검사: {what} 사본은 걸린다", got != want, str(got)[:160])
+            g.done()
+
+    # W2·W3 24시간과 다시 보기
+    if go("W2"):
+        rows = [[1, 0, 2, 5, "낮"], [1, 2, 1, 20, "어제 저녁"]]      # 26일 11:45:29, 25일 20:45:29
+        when = [(dt.datetime.fromisoformat(SNACK_NOW) - dt.timedelta(hours=r[3])).replace(microsecond=0) for r in rows]
+        sec = dt.timedelta(seconds=1)
+
+        def seen(d, t, day="2026-09-26"):
+            g = snack_page(b, d, errs, f"mode=replay&date={day}&motion=0&autopause=0&district=center", at=dt.datetime.fromisoformat(SNACK_NOW) + dt.timedelta(minutes=1), secs=4)
+            out = []
+            for q in t:
+                g.evaluate("(t) => { Plaza.replay({}); Plaza.seek(t); const b = document.querySelector('[data-rp=play]'); if (Plaza.stats().playing && b) b.click(); }", q.isoformat())
+                spend(g, 1.6)
+                out.append((set(pics(g)), g.evaluate("() => Plaza.stats().t"), g.evaluate("() => document.querySelectorAll('.pz-snack').length === Plaza.stats().iso.snacks.length")))
+            g.done()
+            return out
+        T = [when[0] - 60 * sec, when[0] + sec, when[1] + dt.timedelta(days=1) - 60 * sec, when[1] + dt.timedelta(days=1), dt.datetime.fromisoformat("2026-09-26T01:00:00+09:00")]
+        A = [{rid(2)}, {rid(0), rid(2)}, {rid(0), rid(2)}, {rid(0)}, {rid(2)}]
+        d = gifts(work, "snack", 4, "fountain", rows)
+        got = seen(d, T)
+        C.check("W2", "다시 보기: 건네기 1분 앞엔 없고 뒤엔 있다. 24시간 1분 전까지 있고 꼭 24시간이면 없다. 새벽에는 전날 저녁 것이 보인다. 남은 찌꺼기 0", [q[0] for q in got] == A and all(q[2] for q in got), str([sorted(x[-2:] for x in q[0]) for q in got]))
+        for what, subs in (("앞날을 안 거르는", [("x.t <= t && t - x.t < SNACK_MS", "t - x.t < SNACK_MS")]), ("24시간을 하루 더 세는", [("t - x.t < SNACK_MS);", "t - x.t < SNACK_MS * 2);")]), ("꼭 24시간을 넣는", [("t - x.t < SNACK_MS);", "t - x.t <= SNACK_MS + 5000);")])):
+            got = seen(gifts(work, "snack-cut", 4, "fountain", rows, subs), T)
+            C.check("W2", f"자 검사: {what} 사본은 걸린다", [q[0] for q in got] != A, str([sorted(x[-2:] for x in q[0]) for q in got]))
+        old, at = [[1, 0, 2, 44.75, "그제 저녁"]], [dt.datetime.fromisoformat("2026-09-25T01:00:00+09:00")]      # 24일 20시. 25일을 다시 볼 때 24일 기록은 화면이 안 읽어 둔 날이다
+        got = seen(gifts(work, "snack-old", 4, "fountain", old), at, "2026-09-25")
+        C.check("W2", "더 옛날을 다시 볼 때는 그 전날 기록을 따로 읽어 전날 저녁 것도 보인다", got[0][0] == {rid(0)}, str(got))
+        got = seen(gifts(work, "snack-cut", 4, "fountain", old, [('.filter((d) => d !== "index").forEach(snackPast)', ".forEach(() => 0)")]), at, "2026-09-25")
+        C.check("W2", "자 검사: 전날을 안 읽는 사본은 걸린다", not got[0][0], str(got))
+        g = snack_page(b, gifts(work, "snack-edge", 4, "fountain", [[1, 0, 2, 23.95, "곧 끝남"], [1, 2, 1, 24.01, "끝남"]]), errs, secs=5)
+        a = set(pics(g))
+        spend(g, 150)
+        z = g.evaluate(SNACK_JS)["all"]
+        C.check("W2", "지금: 24시간이 지난 것은 없고, 보던 중에 24시간이 되면 사라진다(연출 끔에서도)", a == {rid(0)} and z == 0, f"앞 {len(a)} · 뒤 {z}")
+        g.done()
+        g = snack_page(b, d, errs, "mode=replay&date=2026-09-26&motion=0&autopause=0&district=center", secs=4)
+        g.evaluate("(t) => { Plaza.replay({}); Plaza.seek(t); }", T[1].isoformat())
+        spend(g, 2)
+        many = g.evaluate(SNACK_JS)["all"]
+        g.evaluate("() => Plaza.setMode('now')")
+        spend(g, 2)
+        back = g.evaluate("() => [document.querySelectorAll('.pz-snack').length, Plaza.stats().iso.snacks.filter((q) => q.shown).length]")
+        C.check("W2", "다시 보기에서 지금으로 돌아와도 이웃마다 하나씩만 남는다", many == 2 and back == [2, 2], f"{many} → {back}")
+        g.done()
+
+    # W3 누르면
+    if go("W3"):
+        ev = '<img src=x onerror="window.__xss=1"><b>굵게</b> & 끝'
+        rows = [[1, 0, 2, 1, ev], [2, 0, 1, 3, "둘째 까닭"], [1, 3, 1, 2, None], ["gone0000", 4, 3, 2, None], [1, 5, 2, 6, "같은 초 하나"], [1, 5, 2, 6, "같은 초 둘"]]
+        N = NAMES
+        want = {0: [([N[1], N[0]], "2골드", ev, "ok", "bungeoppang"), ([N[2], N[0]], "1골드", "둘째 까닭", "ok", "cookies")], 3: [([N[1], N[3]], "1골드", "건넨 이웃이 떠나며 까닭을 지웠어요.", "gone", "cookies")], 4: [(["떠난 이웃", N[4]], "3골드", "건넨 이웃이 떠나며 까닭을 지웠어요.", "gone", "cake")]}
+        flat = lambda w: w and [(r["names"], r["gold"], r["why"], r["state"], r["pic"]) for r in w["rows"]]
+
+        def press(g, i, how):
+            if how == "key":
+                g.evaluate("(i) => document.querySelector(`.pz-snack[data-snack='${i}']`).focus()", rid(i))
+                g.keyboard.press("Enter")
+            else:
+                if how == "tap":
+                    g.evaluate("(i) => { const p = Plaza.stats().iso.people.find((q) => q.id === i); Plaza.zoom.set(1.7, p.at[0], p.at[1] - 30); const r = document.getElementById('pzWrap').getBoundingClientRect(); scrollTo(0, r.top + scrollY - 80); }", rid(i))
+                    spend(g, 1.2)
+                pt = g.evaluate("(i) => { const e = document.querySelector(`.pz-snack[data-snack='${i}']:not([hidden]) img`); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * .6]; }", rid(i))
+                if not pt:
+                    return {"head": "간식이 안 보임", "rows": [], "who": None}
+                g.wait_for_timeout(450)      # 두 번 두드림은 진짜 시각으로 잰다
+                (g.touchscreen.tap if how == "tap" else g.mouse.click)(*pt)
+            spend(g, 1)
+            return g.evaluate(SNACK_WIN)
+        for how, dev in (("mouse", PC), ("tap", PHONE), ("key", PC)):
+            g = snack_page(b, gifts(work, "snack", 8, "fountain", rows), errs, dev=dev)
+            bad = []
+            for i, w in want.items():
+                r = press(g, i, how)
+                if flat(r) != w or r["who"] or any(q["tags"] for q in r["rows"]) or r["head"] != f"{N[i]}에게 온 간식":
+                    bad.append((i, r))
+                g.keyboard.press("Escape")
+                spend(g, .6)
+                if g.evaluate(SNACK_WIN) or (how == "key" and g.evaluate("() => document.activeElement.dataset.snack") != rid(i)):
+                    bad.append((i, "안 닫히거나 초점이 안 돌아옴"))
+            r = press(g, 5, how)
+            if sorted(q["why"] for q in (r or {"rows": []})["rows"]) != ["같은 초 둘", "같은 초 하나"]:
+                bad.append(("같은 초", r))
+            C.check("W3", f"{ {'mouse': 'PC 누르기', 'tap': '폰 두드리기', 'key': '키보드'}[how]}: 누가 → 누구, 골드, 까닭 글자 그대로(HTML 로 안 풀림), 지운 까닭과 떠난 이웃, 같은 초의 두 건네기도 제 까닭", not bad and not g.evaluate("() => window.__xss"), str(bad)[:300])
+            g.done()
+        g = snack_page(b, gifts(work, "snack-many", 8, "fountain", rows, awards=14), errs)
+        r = press(g, 0, "mouse")
+        C.check("W3", "gold_moves 에서 밀려난 까닭은 그 이웃 공개 장부에서 읽는다", flat(r) == want[0], str(r)[:200])
+        g.click("#pzSnack .pz-tn")
+        spend(g, 1.5)
+        C.check("W3", "이름을 누르면 간식 창이 닫히고 그 이웃 창이 뜬다", g.evaluate("() => document.getElementById('pzSnack').hidden && document.getElementById('pzWho').dataset.who") == rid(1))
+        g.done()
+        no = {"**/public/agents/*.json*": lambda r: r.fulfill(status=503, body="{}")}
+        g = snack_page(b, gifts(work, "snack-many", 8, "fountain", rows, awards=14), errs, fail=no)
+        r = press(g, 0, "mouse")
+        good = lambda r: bool(r) and [q["why"] for q in r["rows"]] == ["까닭을 못 읽었어요."] * 2 and all(q["state"] == "fail" for q in r["rows"])
+        C.check("W3", "장부도 못 읽으면 「까닭을 못 읽었어요」, 누가 몇 골드인지는 그대로", good(r) and [q["gold"] for q in r["rows"]] == ["2골드", "1골드"], str(r)[:200])
+        g.done()
+        g = snack_page(b, gifts(work, "snack-cut", 8, "fountain", rows, [('"까닭을 못 읽었어요."', '"고마워서 건넸어요."')], awards=14), errs, fail=no)
+        C.check("W3", "자 검사: 못 읽은 까닭을 지어내는 사본은 걸린다", not good(press(g, 0, "mouse")))
+        g.done()
+        g = snack_page(b, gifts(work, "snack-cut", 8, "fountain", rows, [("why.textContent = !y ?", "why.innerHTML = !y ?")]), errs)
+        r = press(g, 0, "mouse")
+        C.check("W3", "자 검사: 까닭을 HTML 로 넣는 사본은 걸린다", flat(r) != want[0] and r["rows"][0]["tags"] > 0, str(r)[:160])
+        g.done()
+        g = snack_page(b, gifts(work, "snack-cut", 8, "fountain", rows, [("rows.length === 1 && twin.length === 1", "rows.length")]), errs)
+        r = press(g, 5, "mouse")
+        C.check("W3", "자 검사: 같은 초의 둘을 안 가르는 사본은 걸린다", len({q["why"] for q in r["rows"]}) == 1, str(r)[:200])
+        g.done()
+
+    # W4 이웃 수에 안 든다
+    if go("W4"):
+        COUNT = "() => { const s = Plaza.stats(), T = (q) => [...document.querySelectorAll(q)].map((e) => e.textContent.trim()); return {districts: s.districts, stands: s.stands.length, bubbles: s.bubblesOnStage, texts: s.bubbleTexts, agents: document.querySelectorAll('#pzFigures .pz-agent').length, zones: T('#pzThings .pz-zone'), dots: document.querySelectorAll('#pzMap .pz-mm i').length, map: T('#pzMap button')}; }"
+        rows = [[7, i, 1 + i % 3, 2 + i, "까닭"] for i in range(6)]
+        res = []
+        for name, subs in (("snack", ()), ("snack-none", [("if (snackCalm()) {", "if (false) {")]), ("snack-cut", [('node("div", "pz-snack")', 'node("div", "pz-agent pz-snack")')])):
+            g = snack_page(b, gifts(work, name, 8, "fountain", rows, subs, talk=3), errs)
+            res.append((g.evaluate(SNACK_JS)["all"], g.evaluate(COUNT)))
+            g.done()
+        C.check("W4", "간식이 있으나 없으나 이웃 수·구역 수·말풍선 수·이름표 글자·작은 지도 점이 같다", res[0][0] == 6 and res[1][0] == 0 and res[0][1] == res[1][1] and res[0][1]["agents"] == 8, f"간식 {res[0][0]}/{res[1][0]} · 이웃 {res[0][1]['agents']} · 점 {res[0][1]['dots']}")
+        C.check("W4", "자 검사: 간식을 이웃으로 만든 사본은 걸린다", res[2][1] != res[1][1], f"이웃 {res[2][1]['agents']}")
+
+    # W5 겹침
+    if go("W5"):
+        devs = (("PC 1440", PC, None), ("PC 1280", PC2, None), ("폰 시작", PHONE, None), ("폰 전체", PHONE, "all"), ("폰 1.6배", PHONE, 1.6))
+        sets = (("분수 열넷", 14, "fountain", "center"), ("게시판 여덟", 8, "board", "center"), ("노점 여섯·부탁 넷", 6, "market", "west"), ("카페 넷", 4, "cafe", "east"), ("벤치 셋", 3, "bench", "east"))
+
+        def sweep(subs=(), some=sets, talk=.5, dv=devs):
+            bad, shown, hid, total = [], 0, [], 0
+            for label, n, zone, dist in some:
+                rows = [[(i + 1) % n, i, 1 + i % 3, 2 + i / 9, "까닭"] for i in range(n)] + [[(i + 2) % n, i, 1, 9, "앞엣것"] for i in range(0, n, 2)]
+                d = gifts(work, "snack-cut" if subs else "snack", n, zone, rows, subs, talk=round(n * talk), asks=4)
+                for name, dev, z in dv:
+                    g = snack_page(b, d, errs, f"mode=now&motion=0&district={dist}", dev=dev, secs=5)
+                    if z:
+                        g.evaluate("(z) => { const b = Plaza.zoom.box(); Plaza.zoom.set(z === 'all' ? Plaza.zoom.state().zMin : z, (b.left + b.right) / 2, (b.top + b.bottom) / 2); }", z)
+                        spend(g, 1.2)
+                    r = snack_hits(g)
+                    shown += r["shown"]
+                    total += r["shown"] + r["hid"]
+                    if r["hid"]:
+                        hid.append((label, name, r["hid"]))
+                    if r["hit"]:
+                        bad.append((label, name, r["hit"]))
+                    g.done()
+            return bad, shown, hid, total
+        bad, shown, hid, total = sweep()
+        C.check("W5", "이웃이 모두 간식을 받은 다섯 자리 × 화면 다섯(말풍선 절반, 부탁 넷): 얼굴·남의 몸·이름표·말풍선·팻말·상인·단추·간식끼리 겹침 0, 물건 뒤로 안 들어감(지운 화면과 견줌)", not bad, f"보인 간식 {shown}/{total} · 걸림 {bad[:4]}")
+        C.check("W5", "제 말풍선이나 확대 단추가 이미 그 이웃의 다리를 덮은 때를 빼면 열에 아홉은 보인다", shown >= total * .9, f"{shown}/{total} · 숨은 곳 {hid}")
+        for what, subs in (("글자를 안 비키는", [("!hitAny(b, words, 1) && ", "")]), ("남의 몸을 안 비키는", [(" && !hitAny(b, bodies)", "")]), ("앞 물건 뒤로 넣는", [(" && !front.some((it) => snackHides(it,", " && ![].some((it) => snackHides(it,")])):
+            bad, _, _, _ = sweep(subs, sets[:3], dv=devs[:4])
+            C.check("W5", f"자 검사: {what} 사본은 걸린다", bool(bad), str(bad[:2]))
+
+    # W6 움직일 때
+    if go("W6"):
+        def ride(subs=(), secs=40):
+            n = 10
+            rows = [[(i + 1) % n, i, 1 + i % 3, 2 + i / 9, "까닭"] for i in range(n)]
+            g = snack_page(b, gifts(work, "snack-cut" if subs else "snack", n, "fountain", rows, subs, talk=3), errs, "mode=now&motion=1&district=center", secs=7)
+            g.evaluate("""() => { const L = window.__S = {n: 0, off: 0, slip: 0, turn: 0, walkTurn: 0, face: 0, walk: 0, was: {}}; window.__see = () => { const P = Object.fromEntries(Plaza.stats().iso.people.map((p) => [p.id, p]));
+              for (const e of document.querySelectorAll('.pz-snack')) { const id = e.dataset.snack, a = document.querySelector(`#pzFigures .pz-agent[data-id='${id}']`), p = P[id]; L.n++; if (p && p.walking) L.walk++; if (e.hidden) { L.off++; continue; }
+                if (e.style.left !== a.style.left || e.style.top !== a.style.top || e.style.getPropertyValue('--z') !== a.style.getPropertyValue('--z')) L.slip++;
+                if (L.was[id] && L.was[id] !== e.dataset.spot) { L.turn++; if (p.walking) L.walkTurn++; } L.was[id] = e.dataset.spot; } }; }""")
+            for k in range(int(secs * 12)):
+                if k % 120 == 0:
+                    g.evaluate("(t) => Plaza.stats().iso.people.slice(0, 5).forEach((p, i) => Plaza.walkTo(p.id, ['board', 'stage', 'stele', 'bell', 'fountain'][(i + t) % 5]))", k // 120)      # 저마다 다른 구역으로(같은 칸에 겹쳐 서지 않게)
+                g.clock.run_for(83)
+                g.evaluate("__see()")
+                if k % 4 == 0:
+                    g.wait_for_timeout(8)
+            out = g.evaluate("() => { const { was, ...q } = __S; return q; }")
+            g.done()
+            return out
+        r = ride()
+        C.check("W6", "다섯이 광장을 네 번 오가는 40초: 간식은 늘 그 이웃 발치에 붙어 있고, 좌우로 튀는 것은 한 이웃이 10초에 한 번보다 드물고, 숨는 표본은 15% 안", r["n"] > 3000 and r["walk"] > 300 and not r["slip"] and r["turn"] <= 40 and r["off"] < r["n"] * .15, str(r))
+        x = ride([("    if (f.snack) snackMove(f);\n", "")], 12)
+        C.check("W6", "자 검사: 이웃을 안 따라가는 사본은 걸린다", x["slip"] > 20, str(x))
+        x = ride([("return q.go ? !hitAny(b, faces) :", "return "), ("[...(was === null ? [] : [was]), 0, 1, 2, 3, 4].find(ok)", "[0, 1, 2, 3, 4].find(ok)"), ("calm(q).map((o) => box(o.x, o.h * 0.6, o.y - o.h, o.y))", "figs.filter((o) => o !== q).map((o) => box(o.x, o.h * 0.6, o.y - o.h, o.y))")])
+        C.check("W6", "자 검사: 자리를 안 지키고 지나가는 이웃마다 비키는 사본은 더 튄다", x["turn"] > max(40, r["turn"] * 1.5), f"튐 {x['turn']} (지금 판 {r['turn']})")
+
+    # W7 여섯 배경
+    if go("W7"):
+        got = {}
+        for wx, mood in (("clear-day", "day"), ("clear-night", "night"), ("clear-dusk", "dusk"), ("cloudy-day", "gray"), ("snow-day", "snow"), ("snow-night", "snow-night"), ("clear-day", "빈 그림")):
+            blank = [] if mood != "빈 그림" else [("pic.src = snackUrl(s); el.append(pic);", "el.append(pic);")]
+            g = snack_page(b, gifts(work, "snack-cut" if blank else "snack", 6, "fountain", [[5, i, i + 1, 2 + i, "까닭"] for i in range(3)], blank), errs, f"mode=now&motion=0&district=center&weather={wx}", secs=6)
+            v = g.evaluate(SNACK_JS)["snacks"]
+            shown = g.locator("#pzWrap").screenshot()
+            g.add_style_tag(content=".pz-snack { visibility: hidden !important; }")
+            bare = g.locator("#pzWrap").screenshot()
+            A, B = (np.asarray(Image.open(io.BytesIO(q)).convert("RGB")).astype(int) for q in (shown, bare))
+            diff = [float((np.abs(A - B).max(-1)[round(s["box"][1]):round(s["box"][3]), round(s["box"][0]):round(s["box"][2])] > 20).mean()) for s in v]
+            got[mood] = (g.evaluate("() => Plaza.stats().iso.mood") == ("day" if blank else mood) and len(diff) == 3 and min(diff) > .3, round(min(diff or [0]), 2))
+            g.done()
+        fake = got.pop("빈 그림")
+        C.check("W7", "자 검사: 그림을 안 넣은 사본은 걸린다", not fake[0], str(fake))
+        C.check("W7", "여섯 배경에서 간식 셋이 실제로 보인다(지운 화면과 견줌)", len(got) == 6 and all(v[0] for v in got.values()), str(got))
+
+    # W8 받는 때
+    if go("W8"):
+        rows = [[7, i, 1 + i % 3, 2 + i, "까닭"] for i in range(6)]
+
+        def load(d, fail=None, extra=9000, q="mode=now&motion=1"):
+            url, srv = serve(d)
+            c = b.new_context(locale="ko-KR", timezone_id="Asia/Seoul", **PHONE)
+            g, got = c.new_page(), []
+            g.on("pageerror", lambda e: errs.append(str(e)[:200]))
+            t0 = time.time()
+            g.on("request", lambda r: got.append((time.time() - t0, r.url.replace(url, "").split("?")[0], r.url)))
+            if fail:
+                g.route("**/iso/snack/*", fail)
+            g.goto(f"{url}/?{q}&weather=clear-day")
+            g.wait_for_function("() => window.Plaza && document.querySelector('#pzFigures .pz-agent')")
+            shown = time.time() - t0
+            g.wait_for_timeout(extra)
+            n = g.evaluate("() => [document.querySelectorAll('.pz-snack').length, Plaza.stats().iso.snacks.filter((s) => s.shown).length]")
+            c.close()
+            srv.shutdown()
+            return shown, got, n
+        near = lambda name, gv, subs=(): gifts(work, name, 8, "fountain", gv, [("Math.max(Date.now(), ms(S.snap.generated))", "ms(S.snap.generated)"), *subs])      # 화면 시계 없이 재려고 「지금」을 스냅샷 시각으로 둔 사본
+        t, got, n = load(near("snack-load", rows))
+        snack, bodies = [q for q in got if "/iso/snack/" in q[1]], [q for q in got if "/iso/bg/" in q[1] or q[1].endswith("_s.webp")]
+        size = sum((REPO / "images" / "gemini" / "iso" / "snack" / f"{k}.webp").stat().st_size for k in ("cookies", "bungeoppang", "cake"))
+        first = [q[1] for q in got if q[0] < t + 2]
+        C.check("W8", "폰: 간식 그림은 첫 화면의 배경과 이웃을 다 받고 2초 넘게 지나 온다. 셋 12 KB 안, 다 오면 여섯이 보인다", len({q[1] for q in snack}) == 3 and min(q[0] for q in snack) > max(q[0] for q in bodies if q[0] < t + 2) + 2 and size < 12_000 and n == [6, 6], f"첫 화면 {t:.1f}초 · 간식 {min(q[0] for q in snack):.1f}초 · {size} B · {n}")
+        _, none, n0 = load(near("snack-load0", []))
+        t2, base, _ = load(near("snack-load", rows, [("if (snackCalm()) {", "if (false) {")]))
+        C.check("W8", "건네기가 없는 날은 간식 그림을 하나도 안 받는다. 첫 화면에서 받는 것의 목록은 간식을 뺀 사본과 같다", not [q for q in none if "/iso/snack/" in q[1]] and n0 == [0, 0] and sorted(q for q in set(first) if "chars" not in q) == sorted(q for q in {q[1] for q in base if q[0] < t2 + 2} if "chars" not in q), f"{len(set(first))}개")
+        _, _, n = load(near("snack-load", rows), lambda r: r.fulfill(status=404))
+        C.check("W8", "그림이 404 면 간식도 단추도 없다", n == [0, 0], str(n))
+        t, got, _ = load(near("snack-cut", rows, [("    if (ISO_LATE.open) return true;\n    const bg", "    return true;\n    const bg")]), extra=2500)
+        snack = [q for q in got if "/iso/snack/" in q[1]]
+        C.check("W8", "자 검사: 처음부터 받는 사본은 걸린다", bool(snack) and min(q[0] for q in snack) < t + 2, f"{len(snack)}장")
+
+    # W9 빵 가게와 노점 창
+    if go("W9"):
+        SHOP = """() => { const m = document.getElementById('pzShop'), s = document.getElementById('pzSpot'), R = (r) => r && {menu: [...r.querySelectorAll('.pz-snmenu li')].map((l) => l.textContent), head: r.querySelector('h4').textContent, rows: [...r.querySelectorAll('.pz-snrow')].map((l) => [...l.querySelectorAll('.pz-tn, .pz-sngold, .pz-snwhy')].map((e) => e.textContent)), none: [...r.querySelectorAll('.pz-none')].map((e) => e.textContent), more: [...r.querySelectorAll('summary')].map((e) => e.textContent)};
+          return {shop: m && !m.hidden ? {state: m.querySelector('.pz-shopstate').textContent, ...R(m.querySelector('.pz-snshop'))} : null, spot: s.hidden ? null : R(s.querySelector('.pz-snshop'))}; }"""
+        MENU = ["1골드쿠키", "2골드붕어빵", "3골드 이상조각 케이크"]
+        LINE = "이웃이 골드를 건네면 간식으로 보여 드려요. 골드는 받는 이웃에게 그대로 가요."
+        rows = [[1, 0, 2, 1, "첫째"], ["gone0000", 2, 1, 2, "둘째"], [3, "gone0001", 3, 3, "셋째"], [1, 3, 1, 4, "넷째"], [1, 4, 1, 5, "다섯째"], [1, 5, 1, 6, "여섯째"], [2, 1, 1, 30, "그제 것"]]
+
+        def shops(d, q="mode=now", at=None, fail=None):
+            g = snack_page(b, d, errs, f"{q}&motion=0&district=west", fail=fail)
+            if at:
+                g.evaluate("(t) => { Plaza.replay({}); Plaza.seek(t); }", at)
+                spend(g, 1.5)
+            g.evaluate("() => document.querySelector('.pz-vendor[data-vendor=bear]').focus()")
+            g.keyboard.press("Enter")
+            spend(g, 1)
+            out = g.evaluate(SHOP)["shop"]
+            g.keyboard.press("Escape")
+            g.evaluate("() => { Plaza.openSpot('market'); }")
+            spend(g, 1)
+            g.wait_for_function("() => Plaza.spot().ready")
+            spend(g, .5)
+            spot = g.evaluate(SHOP)["spot"]
+            g.done()
+            return out, spot
+        a, z = shops(gifts(work, "snack", 6, "market", rows))
+        first = [[NAMES[1], NAMES[0], "2골드", "첫째"], ["떠난 이웃", NAMES[2], "1골드", "둘째"], [NAMES[3], "떠난 이웃", "3골드", "셋째"], [NAMES[1], NAMES[3], "1골드", "넷째"], [NAMES[1], NAMES[4], "1골드", "다섯째"]]
+        full = lambda a, z: a["state"] == LINE and a["menu"] == z["menu"] == MENU and a["head"] == z["head"] == "최근 24시간에 건넨 간식" and a["rows"] == first and z["rows"] == first[:3] and a["more"] == ["1개 더 보기"] and z["more"] == ["3개 더 보기"] and not a["none"] + z["none"]
+        C.check("W9", "빵 가게 창과 노점 창: 한 줄 설명, 간식 셋, 24시간 안의 여섯(다섯·셋만 펴고 나머지는 접음), 명단에 없는 이웃은 「떠난 이웃」", full(a, z), f"{a} · {z}"[:400])
+        a, z = shops(gifts(work, "snack0", 6, "market", rows[-1:]))
+        C.check("W9", "24시간 안에 건넨 것이 없으면 없다고 적는다", a["rows"] == z["rows"] == [] and a["none"] == z["none"] == ["최근 24시간에는 건넨 간식이 없어요."] and a["menu"] == MENU, str(a["none"]))
+        a, z = shops(gifts(work, "snack-gap", 6, "market", rows, days=False))
+        C.check("W9", "하루 기록을 못 읽었으면 없다고 하지 않고 빠졌을 수 있다고 적는다", a["none"] == z["none"] == ["하루 기록을 다 못 읽어서 빠진 간식이 있을 수 있어요."], str(a["none"]))
+        a, z = shops(gifts(work, "snack", 6, "market", rows), "mode=replay&date=2026-09-26&autopause=0", (dt.datetime.fromisoformat(SNACK_NOW) - dt.timedelta(hours=3.5)).isoformat())
+        C.check("W9", "다시 보기에서는 그 시각까지의 24시간만", [r[3] for r in a["rows"]] == ["넷째", "다섯째", "여섯째"] and a["head"] == "다시 보기 시각까지 24시간 동안 건넨 간식", str(a)[:260])
+        a, z = shops(gifts(work, "snack-cut", 6, "market", rows, [("if (gap.length) box.append", "if (false) box.append")], days=False))
+        C.check("W9", "자 검사: 못 읽은 것을 없다고 하는 사본은 걸린다", a["none"] != ["하루 기록을 다 못 읽어서 빠진 간식이 있을 수 있어요."], str(a["none"]))
+
+    # W10 장부와 이웃 창
+    if go("W10"):
+        rows = [[1, 0, 1, 1, "하나"], [1, 0, 2, 2, "둘"], [0, 1, 5, 3, "다섯"]]
+        LED = """() => { const s = document.getElementById('pzSpot'), pic = (e) => (e ? e.src.split('/').pop().split('.')[0] : null); return {moves: [...s.querySelectorAll('[data-list=gold] > li')].map((l) => [l.dataset.kind, l.querySelector('.pz-tt').textContent, pic(l.querySelector('.pz-snpic'))]), rows: [...s.querySelectorAll('[data-list=gold-replay] > li')].filter((l) => l.dataset.type === 'gold_given').map((l) => [l.querySelector('.pz-tk').textContent, pic(l.querySelector('.pz-snpic'))]), note: !!s.querySelector('.pz-snnote'), text: s.textContent}; }"""
+        WHO = "() => [...document.querySelectorAll('#pzWhoBody .pz-goldlist li')].map((l) => { const i = l.querySelector('.pz-snpic'); return [l.textContent.trim().replace(/\\s+/g, ' '), i ? i.src.split('/').pop().split('.')[0] : null]; })"
+
+        def books(d, q="mode=now"):
+            g = snack_page(b, d, errs, q + "&motion=0&district=west")
+            g.evaluate("() => { Plaza.openSpot('gold'); }")
+            spend(g, 1.5)
+            g.wait_for_function("() => Plaza.spot().ready")
+            led = g.evaluate(LED)
+            g.click("#pzSpot [data-list=gold] li[data-kind=give] .pz-tn")
+            spend(g, 2)
+            who = g.evaluate(WHO)
+            flat = g.evaluate("() => document.querySelectorAll('.pz-snack').length")
+            g.done()
+            return led, who, flat
+        led, who, _ = books(gifts(work, "snack", 6, "market", rows, awards=2))
+        plain, pwho, _ = books(gifts(work, "snack-plain", 6, "market", rows, [("if (ISO && r.kind", "if (false && r.kind"), ('if (ISO && e.type === "gold_given")', "if (false)"), ("if (ISO && /^give_/", "if (false && /^give_/")], awards=2))
+        gives = [m for m in led["moves"] if m[0] == "give"]
+        C.check("W10", "골드 장부 창: 건넨 줄(위 목록과 원장 줄)에 같은 간식, 다른 줄에는 없음. 설명 한 줄", [m[2] for m in gives] == ["cookies", "bungeoppang", "cake"] and all(m[2] is None for m in led["moves"] if m[0] != "give") and [r[1] for r in led["rows"]] == ["cookies", "bungeoppang", "cake"] and led["note"], f"{led['moves']} · {led['rows']}")
+        C.check("W10", "이웃 정보 창의 건네기 줄에도 같은 간식", [w[1] for w in who] == ["cookies", "bungeoppang", "cake"], str(who))
+        C.check("W10", "숫자와 글자는 그림을 뺀 사본과 같다", led["text"] == plain["text"] and [w[0] for w in who] == [w[0] for w in pwho] and not any(w[1] for w in pwho))
+        led, who, n = books(gifts(work, "snack", 6, "market", rows), "mode=now&view=flat")
+        C.check("W10", "?view=flat 은 앞 판 그대로: 간식도 그림도 설명도 없다", n == 0 and not led["note"] and not any(m[2] for m in led["moves"]) and not any(w[1] for w in who), str(led["moves"]))
+        text = "".join(p.read_text(encoding="utf-8") for p in (REPO / "server" / "plaza").rglob("*") if p.suffix in (".py", ".md", ".txt", ".html")) + (REPO / "web" / "llms.txt").read_text(encoding="utf-8")
+        C.check("W10", "서버와 에이전트가 읽는 글에 간식 이야기가 없다", not any(w in text for w in ("간식", "붕어빵", "빵 가게")))
 
 
 def cut(work: Path, name: str, fn, subs=()) -> Path:
@@ -1862,7 +2304,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work")
     ap.add_argument("--capture")
-    ap.add_argument("--only", help="map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,doing,blink,home,flat,load,open,shop 가운데 쉼표로")
+    ap.add_argument("--only", help="map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,doing,blink,home,flat,load,open,shop,snack 가운데 쉼표로")
     ap.add_argument("--flat-before", default="85c2943", help="?view=flat 이 같아야 할 앞 판 커밋")
     a = ap.parse_args()
     from playwright.sync_api import sync_playwright
@@ -1872,7 +2314,7 @@ def main():
     cap = Path(a.capture) if a.capture else None
     if cap:
         cap.mkdir(parents=True, exist_ok=True)
-    want = set((a.only or "map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,doing,blink,home,flat,load,open,shop").split(","))
+    want = set((a.only or "map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,doing,blink,home,flat,load,open,shop,snack").split(","))
     errs: list = []
     url, srv = serve(site(work, "main"))
     with sync_playwright() as p:
@@ -1916,6 +2358,8 @@ def main():
             open_checks(b, url, errs, work)
         if "shop" in want:
             shop_checks(b, work, errs)
+        if "snack" in want:
+            snack_checks(b, work, errs)
         if "flat" in want:
             flat_checks(b, work, url, errs, a.flat_before, shots)
         b.close()

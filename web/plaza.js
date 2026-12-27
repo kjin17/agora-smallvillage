@@ -1430,7 +1430,7 @@
   const SNACKS = [{ pic: "cookies", name: "쿠키", gold: "1골드" }, { pic: "bungeoppang", name: "붕어빵", gold: "2골드" }, { pic: "cake", name: "조각 케이크", gold: "3골드 이상" }];
   const SNACK_MS = 864e5;
   const snackOf = (n) => SNACKS[Math.min(3, Math.max(1, n)) - 1];
-  const SN = { key: null, all: [], past: {}, busy: new Set(), figs: new Map(), pics: new Map(), books: new Map(), why: new Map(), calm: 0, timer: 0 };
+  const SN = { key: null, all: [], past: {}, busy: new Set(), figs: new Map(), pics: new Map(), books: new Map(), why: new Map(), masks: new Map(), calm: 0, timer: 0 };
   const snackClock = () => (S.mode === "replay" && S.rp.date ? S.rp.t : Math.max(Date.now(), ms(S.snap.generated)));
   /** 읽어 온 하루 기록의 건네기 전부, 새것부터. 하루 기록이 바뀐 때만 다시 센다 */
   function snackAll() {
@@ -1478,6 +1478,8 @@
     for (const [id, { x, more }] of got) {
       const f = S.agents.get(id), s = snackOf(x.n);
       if (!f || !f.pos || SN.figs.has(id)) continue;
+      const d = DISTRICTS[distOf(f.pos[0])];
+      snackMask(d); if (SN.masks.get(d.i) === null) continue;
       if (!SN.pics.has(s.pic)) { SN.pics.set(s.pic, 0); isoFetch(snackUrl(s)).then((ok) => { if (ok) { SN.pics.set(s.pic, 1); isoSoon(); } else setTimeout(() => SN.pics.delete(s.pic), REFRESH_MS); }); }
       if (!SN.pics.get(s.pic)) continue;
       const el = node("div", "pz-snack"), pic = node("img"), label = `${nick(id)}에게 온 ${s.name} · ${x.name || nick(x.from)}님이 ${x.n}골드 건넴${more ? ` · 24시간 안에 ${more}번 더` : ""}`;
@@ -1490,6 +1492,23 @@
       SN.figs.set(id, f.snack);
     }
   }
+  /** 앞에 놓인 물건의 모양: 화면이 이미 받은 가림 조각을 4 px 칸으로 줄여 불투명한 곳만 적어 둔다. 네모로 재면 무대의 깃발 끈 아래처럼 훤히 보이는 자리까지 버린다 */
+  function snackMask(d) {
+    if (SN.masks.has(d.i) || !ISO_OCC[d.id]) return;
+    SN.masks.set(d.i, null);
+    const im = new Image(), end = (m) => { im.onload = im.onerror = null; SN.masks.set(d.i, m); isoSoon(); };
+    im.onload = () => { const c = node("canvas"), w = c.width = Math.ceil(d.iso.atlas[0] * d.iso.cell / 4), h = c.height = Math.ceil(d.iso.atlas[1] * d.iso.cell / 4), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(im, 0, 0, w, h); end({ w, a: g.getImageData(0, 0, w, h).data }); };
+    im.onerror = () => end({ w: 0 });
+    im.src = ISO_OCC[d.id];
+  }
+  /** 발치 줄 y, 가운데 x, 크기 z 의 간식을 그 물건이 셋에 하나 넘게 가리나 */
+  function snackHides(it, x, y, z) {
+    const m = SN.masks.get(it.d), k = DISTRICTS[it.d].iso.cell;
+    if (!m || !m.w || x + z / 2 < it.left || x - z / 2 > it.left + it.w || y - z > it.top + it.h) return false;
+    let n = 0;
+    for (let i = 0; i < 25; i++) { const px = x + ((i % 5) - 2) * z / 5 - it.left, py = y - (Math.floor(i / 5) + 0.5) * z / 5 - it.top; if (px >= 0 && py >= 0 && px < it.w && py < it.h && m.a[(Math.floor((py + it.cell[1] * k) / 4) * m.w + Math.floor((px + it.cell[0] * k) / 4)) * 4 + 3] > 120) n++; }
+    return n > 8;
+  }
   /** 이웃과 함께 움직인다. moveFigure 가 부른다 */
   function snackMove(f) {
     const o = f.snack, hide = f.el.hidden || o.off;
@@ -1497,17 +1516,21 @@
     if (hide) return;
     o.el.style.left = f.el.style.left; o.el.style.top = f.el.style.top; o.el.style.setProperty("--z", f.el.style.getPropertyValue("--z"));
   }
-  /** 자리: 발치 오른쪽 → 왼쪽 → 제 다리 앞(얼굴 아래). 멈춘 이웃의 몸과 얼굴, 모든 글자, 단추를 비키고, 다 막힌 동안만 숨는다. 고른 자리는 막힐 때까지 지킨다.
+  /** 자리: 발치 오른쪽 → 왼쪽 → 제 다리 앞(얼굴 아래, 조금 작게). 멈춘 이웃의 몸과 얼굴, 모든 글자, 단추를 비키고, 다 막힌 동안만 숨는다. 고른 자리는 막힐 때까지 지킨다.
       지나가는 이웃은 앞뒤 깊이로 스쳐 가게 두고(비키면 간식이 좌우로 튄다), 걷는 이웃의 간식은 멈춘 이웃의 얼굴만 비킨다 */
   function snackPlace(q, u, tu, within, words, UI, bodies, faces) {
-    const o = q.f.snack, h = q.h, w = Math.max(h * 0.36, 15 * u), side = h * 0.29 + w / 2, list = [[1, side], [-1, side], [1, h * 0.16], [-1, h * 0.16]], tail = o.more ? 9 * tu : 0;   // tail = 바깥 위에 붙는 「+N」
-    const put = ([sd, r]) => ({ left: q.x + sd * r - w / 2 - (sd < 0 ? tail : 0), right: q.x + sd * r + w / 2 + (sd > 0 ? tail : 0), top: q.y + 3 - w - tail * 0.7, bottom: q.y + 3 });
+    const o = q.f.snack, h = q.h, w = Math.max(h * 0.36, 14 * u), lap = Math.min(w, h * 0.33), side = h * 0.29 + w / 2, plus = o.more ? o.el.lastChild : null;
+    if (plus && (!o.bm || o.phone !== S.phone)) { o.phone = S.phone; o.bm = o.el.hidden ? null : [plus.offsetWidth, plus.offsetHeight]; }
+    const [bw, bh] = plus ? (o.bm || [22, 14]).map((v) => v * tu) : [0, 0];   // 「+N」: 옆자리는 그림의 바깥 위, 다리 앞은 바깥 가운데(얼굴을 안 덮게)
+    const list = [[1, side, w, 0], [-1, side, w, 0], [1, h * 0.2, lap, 0.5], [-1, h * 0.2, lap, 0.5], [1, 0, lap, 0.5]];
+    const put = ([sd, r, z, low]) => { const x = q.x + sd * r, t = q.y + 3 - z, far = plus ? Math.max(z / 2, z * 0.28 + bw) : z / 2; return { left: x - (sd < 0 ? far : z / 2), right: x + (sd > 0 ? far : z / 2), top: Math.min(t, t + z * low - bh * 0.45 * !!plus), bottom: q.y + 3 }; };
+    const z = isoDepth(q.x, q.y), front = ISO_ITEMS.filter((it) => it.z > z && it.cell && it.d === distOf(q.x));
     const seen = within(q.face), was = S.motion && !o.off ? o.spot : null;
-    const ok = (i) => { const b = put(list[i]); return q.go ? !hitAny(b, faces) : (!seen || within(b)) && !hitAny(b, words, 1) && !hitAny(b, UI, 2) && !hitAny(b, bodies); };
-    const i = [...(was === null ? [] : [was]), 0, 1, 2, 3].find(ok), off = i === undefined;
+    const ok = (i) => { const b = put(list[i]); return q.go ? !hitAny(b, faces) : (!seen || within(b)) && !hitAny(b, words, 1) && !hitAny(b, UI, 2) && !hitAny(b, bodies) && !front.some((it) => snackHides(it, q.x + list[i][0] * list[i][1], q.y + 3, list[i][2])); };
+    const i = [...(was === null ? [] : [was]), 0, 1, 2, 3, 4].find(ok), off = i === undefined;
     if (o.off !== off || o.spot !== i || o.w !== w) {
       o.off = off; o.spot = off ? null : i; o.w = w;
-      if (!off) { o.el.style.setProperty("--sx", `${(list[i][0] * list[i][1]).toFixed(1)}px`); o.el.style.setProperty("--sw", `${w.toFixed(1)}px`); o.el.dataset.spot = String(i); }
+      if (!off) { const [sd, r, z, low] = list[i]; for (const [k, v] of [["--sx", sd * r], ["--sw", z], ["--sb", z * low]]) o.el.style.setProperty(k, `${v.toFixed(1)}px`); o.el.dataset.spot = String(i); }
     }
     o.el.classList.toggle("mo", !!S.motion);
     snackMove(q.f);
