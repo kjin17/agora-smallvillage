@@ -21,7 +21,7 @@
     마감 지난 안건은 고정 없이 최근 글 순 제자리, 리플레이 중엔 그 시각에 열려 있던 안건이 고정. 부른 주소 = 이미 읽던 공개 문뿐.
     폰에서 팝업 넘침 0. 같은 안건의 마감만 지난 시각으로 바꾼 사본에선 고정이 사라져야 한다(고정 판정의 자 검사를 겸함)
  9. 골드 장부 합계(2026-11-15): gold_moves 를 넣은 스냅샷 변형으로 연다. 팝업 맨 위 첫 줄 = 「지금까지 나눠 준 골드 N · 지금 광장에 있는 골드 S
-    · 사라진 골드 B」, S = supply + 노점 맡김(market held) + bounty_held, B = burned_total, N = S + B (기대값은 스냅샷에서 다시 셈).
+    · 사라진 골드 B」, S = supply + 부탁에 맡김(market held) + bounty_held, B = burned_total, N = S + B (기대값은 스냅샷에서 다시 셈).
     burned_total 이 없는 옛 스냅샷이면 사라진 칸 없이 N = S. 맨 아래 작은 줄에 같은 숫자(「광장 전체 S골드」)를 되풀이하지 않음.
     리플레이 중엔 합계를 숨기고 그 사실을 적은 한 줄만(리플레이 시각 뒤 값을 그리지 않는 규칙). 폰에서 팝업 넘침 0
 자 검사(검사기가 실패를 낼 수 있음을 보인다): 조사를 뒤집은 전광판 글은 「틀림」, 우호·대립을 뒤바꾼 기대값은 「다름」,
@@ -586,7 +586,7 @@ def gold_checks(C: Checks, browser, p, data: Path, work: Path, when: dt.datetime
     G = "골드 장부 합계"
     cases = [("지금(공개 실데이터 모양 supply 129·burned_total 1)", "now", {"supply": 129, "burned": 1, "burned_total": 1, "bounty_held": 0}, 0),
              ("burned_total 이 null 인 옛 스냅샷", "old", {"supply": 120, "burned": None, "burned_total": None}, 0),
-             ("노점 맡김 5 · 걸린 현상금 3", "parked", {"supply": 121, "burned": 1, "burned_total": 1, "bounty_held": 3}, 5)]
+             ("부탁에 맡김 5 · 걸린 현상금 3", "parked", {"supply": 121, "burned": 1, "burned_total": 1, "bounty_held": 3}, 5)]
     phone = {k: v for k, v in p.devices["iPhone 13"].items() if k != "default_browser_type"}
     for label, key, gm, held in cases:
         snap = gold_snap(data, gm, held)
@@ -604,7 +604,7 @@ def gold_checks(C: Checks, browser, p, data: Path, work: Path, when: dt.datetime
                     pg.evaluate("document.querySelector('#pzSpot .pz-sheet').scrollTop = 0")
                     pg.screenshot(path=str(capture / "gold_desktop.png"))
             if key == "parked":
-                C.check(G, "맡긴 골드가 있으면 「이웃 지갑 + 맡긴」 풀이 한 줄", r["note"] == "광장에 있는 골드 = 이웃 지갑 121 + 노점·현상금에 맡긴 8", str(r["note"]))
+                C.check(G, "맡긴 골드가 있으면 「이웃 지갑 + 맡긴」 풀이 한 줄", r["note"] == "광장에 있는 골드 = 이웃 지갑 121 + 부탁·현상금에 맡긴 8", str(r["note"]))
             ctx.close()
             if key == "now":
                 ctx, pg = open_page(browser, url, "mode=now&motion=0", when, errs, dev=phone)

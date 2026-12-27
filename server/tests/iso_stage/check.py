@@ -1,6 +1,6 @@
 """입체 무대 (2026-12-26, docs/design/motion-and-map.md 6절). 헤드리스 Chromium 으로 정적 사본을 띄워 잰다.
 
-  python3 -m server.tests.iso_stage.check [--work <폴더>] [--capture <폴더>] [--only map|occ|crowd|touch|sky|det|walk|stall|motion|look|narr|cut|hang|act|doing|blink|home|flat|load|open] [--flat-before <커밋>]
+  python3 -m server.tests.iso_stage.check [--work <폴더>] [--capture <폴더>] [--only map|occ|crowd|touch|sky|det|walk|stall|motion|look|narr|cut|hang|act|doing|blink|home|flat|load|open|shop] [--flat-before <커밋>]
 
 기대값은 화면 코드가 아니라 렌더 배치(images/iso/layout)와 물건 마스크(images/iso/mask)에서 파이썬으로 따로 셈한다.
  M1 물건 자리·조각 네모 = 배치에서 셈한 값(1 px 안), 구역·장소가 빠짐없이 있음
@@ -38,6 +38,14 @@
  A5 앉는 자리: 벤치에 앉은 이웃의 엉덩이가 앉는 면(0.48 m) 높이에 있고 발이 바닥 아래로 안 나간다(30종)
  B3 앉은 그림이 답 없이 매달려도 다른 동작은 열리고, 시간 한도 뒤에는 그만 기다린다. 몸은 내내 있다. 자 검사: 한도 없는 사본
  H1 작은 폰(375×667)을 눕혔다 세우면 시작 자리로 돌아온다(손으로 옮겼으면 그 자리). 눕히면 PC 배치가 되는 폰(390·412)도 옮긴 자리가 살아 있고, 눕힌 채 옮기면 그 자리를 본다. H2 폰 따라가기 카메라 배율 1~1.25 의 세로 범위. H3 이야기꾼 이름표가 단추 밑에 안 걸린다(폰·PC). 자 검사 넷
+ V1 노점 상인: 자리 = 노점에서 따로 셈한 값, 이웃 여섯과 부탁 0~4개 × PC 1440·1280·폰 390(시작·전체)에서 상인의 얼굴·이름표가 이웃·팻말·말풍선·단추와 안 겹치고, 이웃 몸은 상인 몸과 안 겹친다. 자 검사: 앞 자리표를 쓴 사본·얼굴을 안 비키는 사본
+ V2 걷는 길이 상인을 안 지난다(모든 자리와 칸 사이, 걷는 이웃을 실제로 따라가며). 자 검사: 물건으로 안 넣은 사본
+ V3 동작: 한 상인이 1분에 0.7~1.3번, 같은 때 한 명, 낮에는 부르기·보여 주기만, 밤에는 졸기도. 건네기·고마워하기는 지도에도 그림 폴더에도 없다. 연출 끔·움직임 줄이기는 선 모습만. 자 검사: 잦은 사본·낮에도 조는 사본
+ V4 이웃이 아니다: 상인이 있으나 없으나 이웃 수·구역 수·명단·말풍선 수·작은 지도 점이 같다
+ V5 누르면(그림·이름표·Enter, 폰은 두드려) 가게 창이 열리고 글 세 줄과 닫기만 있다. 닫기·바깥·Esc 로 닫힌다. 이웃 창·자리 창은 안 열린다. 자 검사: 누름을 뺀 사본
+ V6 받는 때: 중앙만 보면 상인 그림 0, 시장 거리를 보면 선 모습 넷. 못 받으면(404) 몸과 이름표가 함께 숨고 오류 0, 늦으면 온 뒤에 함께 나타난다. 자 검사: 이름표를 안 숨기는 사본
+ V7 여섯 배경 모두에서 상인이 제자리에 보인다
+ V8 노점 글: 이름표와 노점 창이 가게 넷(준비 중)과 이웃의 부탁을 나눠 적는다(부탁 0·4개, 지금·다시 보기). 골드 장부와 소식 줄에 「노점」이 없다. ?view=flat 의 노점은 앞 판 글자 그대로. 자 검사: 옛 글자를 되살린 사본 셋
  P1 구역 열·장소 여섯 모두 그림과 이름표 어느 쪽을 눌러도 창이 열린다(PC), 폰은 확대해서 그림을 두드려
 """
 from __future__ import annotations
@@ -1407,6 +1415,342 @@ const G = [-.3, -.2, -.1, 0, .1, .2, .3, .4, .5, .6, .7, .8, .9, 1, 1.1, 1.2, 1.
     return ok, bad
 
 
+# ── 노점 상인 (12-27) ──
+SHOPS = {"bear": "빵 가게", "fox": "모자 가게", "raccoon": "꾸밈 가게", "owl": "신기한 가게"}
+SHOP_JS = """() => { const wr = document.getElementById('pzWrap').getBoundingClientRect(), k = Plaza.zoom.state().fit * Plaza.zoom.state().z, B = (e) => { const r = e.getBoundingClientRect(); return [r.left - wr.left, r.top - wr.top, r.right - wr.left, r.bottom - wr.top]; }, vis = (e) => getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().width > 0;
+  return {vendors: [...document.querySelectorAll('.pz-vendor:not([hidden])')].map((e) => { const a = e.getBoundingClientRect(), x = a.left - wr.left, y = a.top - wr.top, h = parseFloat(getComputedStyle(e).getPropertyValue('--h')) * k, t = e.querySelector('.pz-vtag'), s = e.querySelector('.pz-spr');
+      return {id: e.dataset.vendor, x, y, h, wx: parseFloat(e.style.left), wy: parseFloat(e.style.top), face: [x - h * .31, y - h, x + h * .31, y - h * .36], body: [x - h * .3, y - h, x + h * .3, y], tag: vis(t) ? B(t) : null, name: t.textContent, spr: B(s), pose: s.dataset.pose, pic: s.style.backgroundImage.includes('vendor_')}; }),
+    signs: [...document.querySelectorAll('#pzThings .pz-stallsign')].filter(vis).map(B), names: [...document.querySelectorAll('#pzThings .pz-zone, #pzThings .pz-door')].filter(vis).map(B),
+    ui: [...document.querySelectorAll('#pzZoom, #pzMap, #pzModeChip, #pzWeather')].filter(vis).map(B)}; }"""
+
+
+def market(n, asks, talk=2):
+    """시장 거리에 이웃 n 명(talk 명은 말풍선), 부탁 asks 개"""
+    def fn(s):
+        crowd(n, "market", n, talk)(s)
+        s["plaza"]["market"] = [{"id": f"rq_v{i}", "from": None, "to": None, "title": t, "state": "open", "in_return_for": None, "lit": i == 1, "reward": 30 if i == 2 else None, "reward_state": "held" if i == 2 else None}
+                                for i, t in enumerate(["사진 설명 한 줄 부탁", "팔레트 이름 짓기와 색 이름 다섯 개 붙이기", ("가" * 20 + " 나다라마바사 " * 8)[:80], "한국어 요약 검수"][:asks])]
+    return fn
+
+
+def shop_hits(g) -> dict:
+    v, r = g.evaluate(SHOP_JS), g.evaluate(BOX_JS)
+    P = [p for p in r["people"] if not p["walking"]]
+    out = {"상인": len(v["vendors"]), "팻말": len(v["signs"]), "이름표": sum(bool(a["tag"]) for a in v["vendors"]), "hit": {}}
+
+    def add(k, n):
+        out["hit"][k] = out["hit"].get(k, 0) + n
+    for a in v["vendors"]:
+        for p in P:
+            add("얼굴과 이웃 얼굴", over(a["face"], p["face"]))
+            add("몸과 이웃 몸", over(a["body"], [p["x"] - p["h"] * .3, p["y"] - p["h"], p["x"] + p["h"] * .3, p["y"]]))
+            for k in ("tag", "bub"):
+                add(f"얼굴과 이웃 {'이름표' if k == 'tag' else '말풍선'}", bool(p[k] and over(a["face"], p[k])))
+                add(f"이름표와 이웃 {'이름표' if k == 'tag' else '말풍선'}", bool(p[k] and a["tag"] and over(a["tag"], p[k])))
+            add("이름표와 이웃 얼굴", bool(a["tag"] and over(a["tag"], p["face"])))
+        for k in ("signs", "names", "ui"):
+            add(f"얼굴과 {k}", sum(over(a["face"], q) for q in v[k]))
+            add(f"이름표와 {k}", sum(bool(a["tag"]) and over(a["tag"], q) for q in v[k]))
+        for q in v["vendors"]:
+            if q is not a:
+                add("상인끼리", over(a["face"], q["face"]) + bool(a["tag"] and q["tag"] and over(a["tag"], q["tag"])) + bool(a["tag"] and over(a["tag"], q["face"])))
+    out["hit"] = {k: n for k, n in out["hit"].items() if n}
+    out["v"] = v["vendors"]
+    return out
+
+
+def shop_checks(b, work, errs):
+    G = geo.load("west")
+    want = [geo.px(G, s["c"][0] - .78, s["c"][1] + .76) for s in G["items"] if s["t"] == "stall"]   # 자리 견본(운영자 확정)의 점: 노점 가운데에서 왼쪽 0.78 m, 앞 0.76 m
+    devs = (("PC 1440", PC, None), ("PC 1280", PC2, None), ("폰 시작", PHONE, None), ("폰 전체", PHONE, "all"), ("폰 1.6배", PHONE, 1.6))
+
+    def look(d, dev, z, q=""):
+        url, srv = serve(d)
+        g = page(b, dev, url, "mode=now&motion=0&district=west" + q, errs)
+        g.wait_for_timeout(500)
+        if z:
+            g.evaluate("(z) => Plaza.zoom.set(z === 'all' ? Plaza.zoom.state().zMin : z, -1376 + 670, 560)", z)
+            g.wait_for_timeout(500)
+        r = shop_hits(g)
+        g.context.close()
+        srv.shutdown()
+        return r
+    bad, tags, n = [], [], 0
+    for asks in range(5):
+        for label, dev, z in devs:
+            r = look(site(work, "shop", market(6, asks)), dev, z)
+            n += 1
+            tags.append(r["이름표"])
+            if r["hit"] or r["상인"] != 4 or (z is None and "PC" in label and r["팻말"] != asks):
+                bad.append((label, asks, r["상인"], r["팻말"], r["hit"]))
+            if asks == 4 and label == "PC 1440":
+                got = {v["id"]: (v["wx"] + 1376, v["wy"], v["name"]) for v in r["v"]}
+                C.check("V1", "상인 넷이 왼쪽부터 곰·여우·너구리·부엉이, 자리는 노점에서 셈한 값(1px 안), 이름표 글자", list(got) == list(SHOPS) and all(math.hypot(got[k][0] - w[0], got[k][1] - w[1]) < 1 and got[k][2] == SHOPS[k] for k, w in zip(SHOPS, want)), str(got))
+    C.check("V1", "이웃 여섯 × 부탁 0~4개 × 화면 다섯: 상인의 얼굴·이름표·몸과 겹침 0, PC 는 부탁 팻말이 다 보임", not bad, f"{n}화면 · 보인 이름표 {sum(tags)}/{n * 4} · 걸림 {bad[:3]}")
+    M0 = iso_map(before_web("399ff56", "plaza.js"))
+    old, new = (json.dumps(m["districts"]["west"]["slots"], ensure_ascii=False, separators=(",", ":")).replace("[[", "[ [").replace("]]", "] ]") for m in (M0, iso_map()))
+    r = look(cut(work, "shop-seat", market(6, 4), [(f'"slots":{new}', f'"slots":{old}')]), PC, None)
+    C.check("V1", "자 검사: 앞 자리표를 쓴 사본은 이웃 몸이 상인을 가린다", "몸과 이웃 몸" in r["hit"], str(r["hit"]))
+    r = look(cut(work, "shop-face", market(6, 4, 6), [("sfaces = shops.map(shopFace)", "sfaces = []")]), PHONE, "all")
+    good = look(site(work, "shop", market(6, 4, 6)), PHONE, "all")
+    C.check("V1", "자 검사: 얼굴을 안 비키는 사본은 말풍선이 상인을 덮는다(여섯이 다 말할 때, 지금 판은 0)", bool(r["hit"]) and not good["hit"], f"{r['hit']} · 지금 판 {good['hit']}")
+
+    # V2 길
+    foot = [(x, y) for x, y in want]
+
+    def gap(path):
+        """길이 상인 발 가운데에 가장 가까울 때(m)"""
+        best = 1e9
+        for (x0, y0), (x1, y1) in zip(path, path[1:]):
+            for i in range(21):
+                x, y = x0 + (x1 - x0) * i / 20 + 1376, y0 + (y1 - y0) * i / 20
+                best = min(best, *(math.hypot(x - q[0], (y - q[1]) * 2) for q in foot))
+        return best / G["k"]
+    free = [[x - 1376, y] for x, y in json.loads((geo.HERE / "layout" / "seats.json").read_text(encoding="utf-8"))["west"]["free"][::3]]
+
+    def legs(d):
+        url, srv = serve(d)
+        g = page(b, PC, url, "mode=now&motion=0&district=west", errs)
+        out = g.evaluate("""(free) => { const s = Plaza.stats(), Z = [...Object.values(s.slots).flat(), ...s.narrSpots.west, ...free].filter((p) => p[0] < 0), out = []; for (const a of Z) for (const b of Z) if (a !== b) out.push([a, ...Plaza.isoRoute(a, b)]); return out; }""", free)
+        g.context.close()
+        srv.shutdown()
+        return len(out), min(gap(p) for p in out)
+    n, x = legs(site(work, "shop", market(6, 4)))
+    C.check("V2", "시장 거리의 자리·이야기꾼 자리·넘친 칸 사이 모든 길이 상인 발 가운데에서 0.5 m 넘게 떨어진다(발자국 0.3 m)", n > 5000 and x > .5, f"길 {n} · 가장 가까운 길 {x:.2f} m")
+    n, x = legs(cut(work, "shop-ghost", market(6, 4), [("it.foot.concat(shopFoot(it)).map(", "it.foot.map(")]))
+    C.check("V2", "자 검사: 길 셈에서 상인을 뺀 사본은 더 가까이 지난다", x <= .5, f"길 {n} · 가장 가까운 길 {x:.2f} m")
+    url, srv = serve(site(work, "shop", market(6, 4, 0)))
+    g = page(b, PC, url, "mode=now&motion=1&district=west", errs)
+    near, seen = 1e9, 0
+    for zone in ("arch", "market", "arch", "market"):      # 여섯이 노점 앞을 오가는 동안 0.06초마다
+        g.evaluate("(z) => { for (const p of Plaza.stats().iso.people) Plaza.walkTo(p.id, z); }", zone)
+        for _ in range(110):
+            g.wait_for_timeout(60)
+            for x, y in g.evaluate("() => Plaza.stats().iso.people.filter((p) => p.walking).map((p) => p.at)"):
+                seen += 1
+                near = min(near, *(math.hypot(x + 1376 - q[0], (y - q[1]) * 2) / G["k"] for q in foot))
+    g.context.close()
+    srv.shutdown()
+    C.check("V2", "여섯이 입구와 노점을 두 번 오가는 동안 걷는 발이 상인 발자국(0.3 m)에 안 들어간다", seen > 300 and near > .3, f"잰 발 {seen} · 가장 가까울 때 {near:.2f} m")
+
+    # V3 동작
+    M = iso_map()
+    have = {v["id"]: sorted(v["c"]["a"]) for v in M["vendors"]}
+    files = sorted(p.name for p in (REPO / "images" / "gemini" / "iso" / "chars").glob("vendor_*"))
+    C.check("V3", "묶인 동작은 부르기·보여 주기·졸기뿐이다(건네기·고마워하기는 지도에도 그림에도 없음), 두 칸씩", list(have) == list(SHOPS) and all(v == ["call", "doze", "show"] for v in have.values()) and all(len(a) == 8 for v in M["vendors"] for a in v["c"]["a"].values())
+            and len(files) == 16 and not [f for f in files if "give" in f or "thanks" in f], f"그림 {len(files)}장")
+
+    def acts(d, mins, q=""):
+        at = dt.datetime.fromisoformat(json.loads((DATA / "snapshot.json").read_text(encoding="utf-8"))["generated"]) + dt.timedelta(minutes=1)
+        url, srv = serve(d)
+        g = page(b, PC, url, "mode=now&motion=1&district=west" + q, errs, wait=300, at=at)
+        g.evaluate("""() => { const L = window.__V = {log: [], most: 0, frames: {}, t0: performance.now(), was: {}}; window.__see = () => { let k = 0; for (const v of Plaza.stats().iso.shops) { if (v.act) { k++; if (!L.was[v.id]) L.log.push([v.id, v.act]); (L.frames[v.act] = L.frames[v.act] || {})[v.pose] = 1; } L.was[v.id] = v.act; } L.most = Math.max(L.most, k); }; }""")
+        for i in range(int(mins * 300)):
+            g.clock.run_for(200)
+            g.evaluate("__see()")
+            if i < 60 or i % 5 == 0:
+                g.wait_for_timeout(15)
+        out = g.evaluate("() => ({...__V, mins: (performance.now() - __V.t0) / 60000})")
+        g.context.close()
+        srv.shutdown()
+        out["each"] = {k: sum(1 for v, _ in out["log"] if v == k) / out["mins"] for k in SHOPS}
+        out["kinds"] = {a for _, a in out["log"]}
+        return out
+    good = lambda A: .7 <= len(A["log"]) / A["mins"] / 4 <= 1.3 and all(.4 <= v <= 1.7 for v in A["each"].values()) and A["most"] == 1
+    say = lambda A: f"화면 시계 {A['mins']:.1f}분 · {len(A['log'])}번 · 상인마다 1분에 {({k: round(v, 2) for k, v in A['each'].items()})} · 같은 때 {A['most']} · {sorted(A['kinds'])}"
+    A = acts(site(work, "shop", market(6, 4)), 8, "&weather=clear-day")
+    C.check("V3", "낮 8분: 한 상인이 1분에 한 번쯤, 같은 때 한 명, 부르기와 보여 주기만. 두 칸이 다 나온다", good(A) and A["kinds"] == {"call", "show"} and all(len(f) == 2 for f in A["frames"].values()), say(A))
+    A = acts(site(work, "shop", market(6, 4)), 6, "&weather=snow-night")
+    C.check("V3", "눈 오는 밤 6분: 졸기가 섞인다, 빈도는 같다", good(A) and A["kinds"] == {"call", "show", "doze"} and all(len(f) == 2 for f in A["frames"].values()), say(A))
+    A = acts(cut(work, "shop-busy", market(6, 4), [("SHOP_EVERY = 60000", "SHOP_EVERY = 20000")]), 3, "&weather=clear-day")
+    C.check("V3", "자 검사: 잦은 사본은 걸린다", not good(A), say(A))
+    A = acts(cut(work, "shop-nap", market(6, 4), [('SHOP_DAY = ["call", "show"]', 'SHOP_DAY = ["doze", "show"]')]), 2, "&weather=clear-day")
+    C.check("V3", "자 검사: 낮에도 조는 사본은 걸린다", "doze" in A["kinds"], say(A))
+    for label, q, rm in (("연출 끔", "&motion=0", None), ("움직임 줄이기", "", "reduce")):
+        url, srv = serve(site(work, "shop", market(6, 4)))
+        got = []
+        g = page(b, PC, url, "mode=now&district=west&weather=clear-night" + q, errs, rm=rm)
+        g.on("request", lambda r: got.append(r.url) if "/vendor_" in r.url and "_a_" in r.url else None)
+        seen = set()
+        for _ in range(40):
+            g.wait_for_timeout(250)
+            seen |= {(v["pose"], v["act"]) for v in g.evaluate("() => Plaza.stats().iso.shops")}
+        C.check("V3", f"{label}: 10초 내내 선 모습만, 동작 그림을 받지도 않는다", seen == {("stand", None)} and not got, f"{seen} · {len(got)}장")
+        g.context.close()
+        srv.shutdown()
+
+    # V4 이웃이 아니다
+    COUNT = """() => { const s = Plaza.stats(), T = (q) => [...document.querySelectorAll(q)].map((e) => e.textContent.trim()); return {districts: s.districts, stands: s.stands.length, bubbles: s.bubblesOnStage, agents: document.querySelectorAll('#pzFigures .pz-agent').length, zones: T('#pzThings .pz-zone'), dots: document.querySelectorAll('#pzMap .pz-mm i').length,
+      map: T('#pzMap button'), aria: [...document.querySelectorAll('#pzMap button')].map((e) => e.getAttribute('aria-label')), roster: (document.getElementById('pzRoster') || document.getElementById('plaza')).textContent.match(/(빵|모자|꾸밈|신기한) 가게/g)}; }"""
+    res = []
+    for d in (site(work, "shop", market(6, 4)), cut(work, "shop-none", market(6, 4), [('for (const v of ISO.vendors || []) { const d', 'for (const v of []) { const d')])):
+        url, srv = serve(d)
+        g = page(b, PC, url, "mode=now&motion=0&district=west", errs)
+        res.append((g.evaluate("() => document.querySelectorAll('.pz-vendor').length"), {k: v for k, v in g.evaluate(COUNT).items() if k != "roster"}))
+        g.context.close()
+        srv.shutdown()
+    C.check("V4", "상인이 있으나 없으나 이웃 수·구역 수·말풍선 수·이름표 글자·작은 지도 점이 같다", res[0][0] == 4 and res[1][0] == 0 and res[0][1] == res[1][1] and res[0][1]["agents"] == res[0][1]["dots"] == 6, f"상인 {res[0][0]}/{res[1][0]} · 이웃 {res[0][1]['agents']} · 점 {res[0][1]['dots']} · {res[0][1]['map']}")
+    text = "".join(p.read_text(encoding="utf-8") for p in (REPO / "server" / "plaza").rglob("*") if p.suffix in (".py", ".md", ".txt", ".html"))
+    C.check("V4", "서버와 에이전트가 읽는 글에 상인이 없다", not any(n in text for n in SHOPS.values()) and "vendor_" not in text)
+
+    # V5 누르기
+    SHOP = "() => { const m = document.getElementById('pzShop'); return m && !m.hidden ? {name: m.querySelector('b').textContent, text: [...m.querySelectorAll('p')].map((e) => e.textContent), buttons: [...m.querySelectorAll('button, a, input')].map((e) => e.textContent), who: !document.getElementById('pzWho').hidden, spot: Plaza.spot().zone} : null; }"
+    lines = ["광장이 세운 상인이에요. 이웃이 아니에요.", "아직 준비 중이라 파는 물건은 없어요."]
+    right = lambda r, k: r == {"name": SHOPS[k], "text": lines, "buttons": ["닫기"], "who": False, "spot": None}
+
+    def tap(d, dev, phone):
+        url, srv = serve(d)
+        g = page(b, dev, url, "mode=now&motion=0&district=west", errs)
+        if phone:
+            g.evaluate("() => { Plaza.zoom.set(1.7, -1376 + 670, 540); const r = document.getElementById('pzWrap').getBoundingClientRect(); scrollTo(0, r.top + scrollY - 80); }")
+            g.wait_for_timeout(500)
+        ok, bad = 0, []
+        for k in SHOPS:
+            for what in ("그림", "이름표"):
+                if phone:
+                    g.evaluate("(k) => { const v = Plaza.stats().iso.shops.find((q) => q.id === k); Plaza.zoom.set(1.7, v.at[0], v.at[1] - 40); }", k)
+                    g.wait_for_timeout(450)
+                pt = g.evaluate("""([k, tag]) => { const e = document.querySelector(`.pz-vendor[data-vendor="${k}"] ${tag ? '.pz-vtag' : '.pz-spr'}`), r = e.getBoundingClientRect(); return getComputedStyle(e).visibility === 'hidden' ? null : [r.left + r.width / 2, r.top + r.height * (tag ? .5 : .35)]; }""", [k, what == "이름표"])
+                if not pt:
+                    bad.append((k, what, "안 보임"))
+                    continue
+                (g.touchscreen.tap if phone else g.mouse.click)(*pt)
+                g.wait_for_timeout(500)
+                r = g.evaluate(SHOP)
+                ok += right(r, k)
+                if not right(r, k):
+                    bad.append((k, what, r))
+                g.keyboard.press("Escape")
+                g.wait_for_timeout(450)
+                if g.evaluate(SHOP):
+                    bad.append((k, "Esc 로 안 닫힘"))
+        extra = None
+        if not phone and ok:
+            g.evaluate("() => document.querySelector('.pz-vendor[data-vendor=owl]').focus()")
+            g.keyboard.press("Enter")
+            a = right(g.evaluate(SHOP), "owl")
+            g.click("#pzShop .pz-x")
+            c = g.evaluate(SHOP) is None and g.evaluate("() => document.activeElement.dataset.vendor") == "owl"
+            g.keyboard.press("Enter")
+            g.mouse.click(20, 20)
+            extra = (a, c, g.evaluate(SHOP) is None)
+        g.context.close()
+        srv.shutdown()
+        return ok, bad, extra
+    ok, bad, extra = tap(site(work, "shop", market(6, 4)), PC, False)
+    C.check("V5", "PC: 상인 넷의 그림과 이름표를 누르면 가게 이름과 두 줄, 단추는 닫기 하나. Esc·닫기·바깥으로 닫히고 Enter 로도 열리며 초점이 돌아온다", ok == 8 and not bad and extra == (True, True, True), f"열림 {ok} · {bad[:2]} · {extra}")
+    ok, bad, _ = tap(site(work, "shop", market(6, 4)), PHONE, True)
+    C.check("V5", "폰: 두드려도 같다", ok == 8 and not bad, f"열림 {ok} · {bad[:2]}")
+    ok, bad, _ = tap(cut(work, "shop-mute", market(6, 4), [("else if (shop) openShop(shop.dataset.vendor);", "else if (shop) return;")]), PC, False)
+    C.check("V5", "자 검사: 누름을 뺀 사본은 안 열린다", ok == 0, f"열림 {ok}")
+
+    # V8 노점 글
+    GOODS = {"빵 가게": "빵과 간식", "모자 가게": "모자와 장신구", "꾸밈 가게": "광장을 꾸미는 물건", "신기한 가게": "신기한 물건"}
+    OLD = ("부탁·답례", "노점에 걸린", "노점·현상금", "노점에 부탁", "노점에 답례")
+
+    def words(d, asks, q="mode=now"):
+        url, srv = serve(d)
+        g = page(b, PC, url, q + "&motion=0&district=west", errs)
+        out = {"label": g.evaluate("() => document.querySelector('#pzThings .pz-zone[data-zone=market]').textContent")}
+        for z in ("market", "gold"):
+            g.evaluate("(z) => { Plaza.openSpot(z); }", z)
+            g.wait_for_function("() => Plaza.spot().ready")
+            out[z] = g.evaluate("""() => { const m = document.getElementById('pzSpot'), T = (q) => [...m.querySelectorAll(q)].map((e) => e.textContent); return {head: document.getElementById('pzSpotT').textContent, shops: [...m.querySelectorAll('.pz-shoplist li')].map((l) => [...l.children].map((e) => e.textContent)), note: T('.pz-shopnote'), sub: T('.pz-shophead'), rows: m.querySelectorAll('[data-list=market] > .pz-si').length,
+              empty: T('.pz-spotempty'), order: [...document.getElementById('pzSpotBody').children].map((e) => e.className.split(' ')[0] || e.tagName), all: m.textContent, shopButtons: m.querySelectorAll('.pz-shoplist button, .pz-shoplist a').length}; }""")
+            g.evaluate("() => Plaza.closeSpot()")
+        g.context.close()
+        srv.shutdown()
+        text = out["label"] + out["market"]["head"] + out["market"]["all"] + out["gold"]["all"]
+        out["old"] = [w for w in OLD if w in text] + (["장부의 노점"] if "노점" in out["gold"]["all"] else [])
+        return out
+
+    def told(w, asks, now=True):
+        m = w["market"]
+        return (w["label"] == (f"노점 가게 넷 · 부탁 {asks}" if now else "노점 가게와 부탁") and m["head"] == "노점 · 가게와 이웃의 부탁" and m["shops"] == [[k, v, "준비 중"] for k, v in GOODS.items()] and m["note"] == ["광장이 세운 가게 넷이에요. 상인은 이웃이 아니에요."]
+                and m["sub"] == ["차양 위 팻말: 이웃의 부탁"] and m["rows"] == asks and m["order"].index("pz-shoplist") < m["order"].index("pz-shophead") < m["order"].index("pz-talklist") and not m["shopButtons"]
+                and m["empty"] == ([] if asks else ["지금 걸린 부탁이 없어요. 부탁이 생기면 차양 위에 팻말이 걸려요."]) and not w["old"])
+    for asks in (0, 4):
+        w = words(site(work, "shop", market(6, asks)), asks)
+        C.check("V8", f"부탁 {asks}개: 이름표 「가게 넷 · 부탁 {asks}」, 창은 가게 네 줄(준비 중) → 「차양 위 팻말: 이웃의 부탁」 → 부탁 {asks}줄, 옛 글자 0", told(w, asks), f"{w['label']} · {w['market']['head']} · 가게 {len(w['market']['shops'])} · 부탁 {w['market']['rows']} · {w['market']['empty']} · 옛 글자 {w['old']}")
+    w = words(site(work, "shop", market(6, 4)), 4, "mode=replay&autopause=0")
+    C.check("V8", "다시 보기의 이름표 「가게와 부탁」, 창은 같다", told(w, 4, False), f"{w['label']} · 옛 글자 {w['old']}")
+    held = words(site(work, "shop", market(6, 4)), 4)["gold"]["all"]
+    C.check("V8", "골드 장부: 「부탁·현상금에 맡긴」·「지금 부탁에 걸린 골드 30」", "부탁·현상금에 맡긴 30" in held and "지금 부탁에 걸린 골드 30" in held, " ".join(held.split())[60:230])
+    js = (REPO / "web" / "plaza.js").read_text(encoding="utf-8")
+    code = "\n".join(line.split("//")[0] if line.lstrip().startswith("//") else line for line in js.split("\n"))
+    left = [w for w in OLD if any(w in line and "ISO ?" not in line for line in code.split("\n"))]
+    C.check("V8", "소식 줄은 「부탁을 걸었어요」, 앞 판 갈래 밖에 옛 글자가 없다", "` ${kind}을 걸었어요" in js and not left, str(left))
+    for name, subs in (("이름표·창 머리의 옛 글자", [("가게 넷 · 부탁 ${", "부탁·답례 ${"), ('"가게와 이웃의 부탁" :', '"부탁·답례" :')]), ("장부의 옛 글자", [("부탁·현상금에 맡긴 ${", "노점·현상금에 맡긴 ${"), ("지금 부탁에 걸린 골드", "지금 노점에 걸린 골드")]), ("가게 소개를 뺀", [("...(ISO ? shopIntro() : [])", "...[]")])):
+        w = words(cut(work, "shop-old", market(6, 4), subs), 4)
+        C.check("V8", f"자 검사: {name} 사본은 걸린다", not told(w, 4), f"{w['label']} · 가게 {len(w['market']['shops'])} · 옛 글자 {w['old']}")
+    w = words(site(work, "shop", market(6, 0)), 0, "mode=now&view=flat")
+    C.check("V8", "?view=flat 의 노점은 앞 판 글자 그대로(상인이 없는 화면)", w["label"] == "노점 부탁·답례 0" and w["market"]["head"] == "노점 · 부탁·답례" and not w["market"]["shops"] and w["market"]["empty"] == ["지금 노점에 걸린 부탁이 없어요."], f"{w['label']} · {w['market']['head']} · {w['market']['empty']}")
+
+    # V6 받는 때와 못 받을 때
+    def fetches(d, dev, dist, fail=None, wait=2500):
+        url, srv = serve(d)
+        c = b.new_context(locale="ko-KR", timezone_id="Asia/Seoul", **dev)
+        g, got = c.new_page(), []
+        g.on("pageerror", lambda e: errs.append(str(e)[:200]))
+        g.on("request", lambda r: got.append(r.url.split("/")[-1].split("?")[0]) if "/vendor_" in r.url else None)
+        if fail:
+            g.route("**/vendor_*_s.webp*", fail)
+        g.goto(f"{url}/?mode=now&motion=1&district={dist}")
+        g.wait_for_function("() => window.Plaza && document.querySelector('#pzFigures .pz-agent')")
+        g.wait_for_timeout(wait)
+        return g, got, srv
+
+    def names(g):
+        return g.evaluate("""() => [...document.querySelectorAll('.pz-vendor')].map((e) => [e.dataset.vendor, e.querySelector('.pz-vtag').getBoundingClientRect().width > 0 && getComputedStyle(e.querySelector('.pz-vtag')).visibility !== 'hidden', e.querySelector('.pz-spr').getBoundingClientRect().width > 0 && !!e.querySelector('.pz-spr').style.backgroundImage])""")
+    for label, dev in (("폰", PHONE), ("PC", PC)):
+        g, got, srv = fetches(site(work, "shop", market(6, 4)), dev, "center", wait=6000)
+        before = list(got)
+        g.evaluate("() => Plaza.district('west')")
+        g.wait_for_timeout(1500)
+        stand, acts = sorted({f for f in got if f.endswith("_s.webp")}), {f for f in got if "_a_" in f}
+        size = sum((REPO / "images" / "gemini" / "iso" / "chars" / f).stat().st_size for f in stand)
+        C.check("V6", f"{label}: 중앙을 보는 6초 동안 상인 그림 0장, 시장 거리로 가면 선 모습 넷(40 KB 안)과 첫 동작 한 장까지만", not before and stand == sorted(f"vendor_{k}_s.webp" for k in SHOPS) and size < 40_000 and len(acts) <= 1, f"앞 {len(before)} · 선 모습 {len(stand)}장 {size / 1000:.1f} KB · 동작 {sorted(acts)}")
+        g.context.close()
+        srv.shutdown()
+
+    def missing(d):
+        g, got, srv = fetches(d, PC, "west", lambda r: r.fulfill(status=404) if "vendor_fox" in r.request.url else r.continue_(), wait=14000)
+        out = {k: (t, p) for k, t, p in names(g)}
+        g.context.close()
+        srv.shutdown()
+        return out, sum("fox_s" in f for f in got)
+    out, tries = missing(site(work, "shop", market(6, 4)))
+    C.check("V6", "여우만 404: 여우는 몸과 이름표가 함께 숨고 셋은 그대로. 여섯 번까지만 받아 본다", out["fox"] == (False, False) and all(out[k] == (True, True) for k in SHOPS if k != "fox") and tries == 6, f"{out} · {tries}번")
+    out, _ = missing(cut(work, "shop-tag", market(6, 4), [("if (v.el.hidden === ok) v.el.hidden = !ok;", "v.el.hidden = false;")]))
+    C.check("V6", "자 검사: 안 숨기는 사본은 이름표만 남는다", out["fox"] == (True, False), str(out["fox"]))
+    held = []
+    g, got, srv = fetches(site(work, "shop", market(6, 4)), PC, "west", lambda r: held.append(r) if len(held) < 4 else r.continue_(), wait=2500)
+    a = names(g)
+    for r in held:
+        r.continue_()
+    g.wait_for_timeout(1500)
+    z = names(g)
+    C.check("V6", "늦으면: 오기 전에는 몸도 이름표도 없고, 오면 함께 나타난다", len(held) == 4 and not any(t or p for _, t, p in a) and all(t and p for _, t, p in z) and len(z) == 4, f"앞 {a} · 뒤 {z}")
+    g.context.close()
+    srv.shutdown()
+
+    # V7 여섯 배경
+    url, srv = serve(site(work, "shop", market(2, 4)))
+    got = {}
+    for wx, mood in (("clear-day", "day"), ("clear-night", "night"), ("clear-dusk", "dusk"), ("cloudy-day", "gray"), ("snow-day", "snow"), ("snow-night", "snow-night")):
+        g = page(b, PC, url, f"mode=now&motion=0&district=west&weather={wx}", errs)
+        r = g.evaluate(SHOP_JS)
+        shown = g.locator("#pzWrap").screenshot()
+        g.add_style_tag(content=".pz-vendor { visibility: hidden !important; }")
+        bare = g.locator("#pzWrap").screenshot()
+        A, B = (np.asarray(Image.open(io.BytesIO(q)).convert("RGB")).astype(int) for q in (shown, bare))
+        diff = [float((np.abs(A - B).max(-1)[round(v["face"][1]):round(v["face"][3]), round(v["face"][0]):round(v["face"][2])] > 24).mean()) for v in r["vendors"]]
+        got[mood] = (g.evaluate("() => Plaza.stats().iso.mood") == mood and len(diff) == 4 and min(diff) > .5, round(min(diff or [0]), 2))
+        g.context.close()
+    srv.shutdown()
+    C.check("V7", "낮·밤·노을·흐림·눈·눈 오는 밤: 상인 넷의 얼굴 자리에 그림이 실제로 보인다(지운 화면과 견줌)", len(got) == 6 and all(v[0] for v in got.values()), str({k: v[1] for k, v in got.items()}))
+
+
 def cut(work: Path, name: str, fn, subs=()) -> Path:
     """고침을 뺀 사본: 화면 코드에서 글자를 바꾼다. 못 찾으면 멈춘다"""
     d = site(work, name, fn)
@@ -1518,7 +1862,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work")
     ap.add_argument("--capture")
-    ap.add_argument("--only", help="map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,doing,blink,home,flat,load,open 가운데 쉼표로")
+    ap.add_argument("--only", help="map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,doing,blink,home,flat,load,open,shop 가운데 쉼표로")
     ap.add_argument("--flat-before", default="85c2943", help="?view=flat 이 같아야 할 앞 판 커밋")
     a = ap.parse_args()
     from playwright.sync_api import sync_playwright
@@ -1528,7 +1872,7 @@ def main():
     cap = Path(a.capture) if a.capture else None
     if cap:
         cap.mkdir(parents=True, exist_ok=True)
-    want = set((a.only or "map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,doing,blink,home,flat,load,open").split(","))
+    want = set((a.only or "map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,doing,blink,home,flat,load,open,shop").split(","))
     errs: list = []
     url, srv = serve(site(work, "main"))
     with sync_playwright() as p:
@@ -1570,6 +1914,8 @@ def main():
             load_checks(b, url, errs, work)
         if "open" in want:
             open_checks(b, url, errs, work)
+        if "shop" in want:
+            shop_checks(b, work, errs)
         if "flat" in want:
             flat_checks(b, work, url, errs, a.flat_before, shots)
         b.close()

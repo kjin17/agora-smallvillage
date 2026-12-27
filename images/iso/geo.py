@@ -63,6 +63,16 @@ def ring(c, r, n=20):
     return [(c[0] + r * math.cos(i / n * 2 * math.pi), c[1] + r * math.sin(i / n * 2 * math.pi)) for i in range(n)]
 
 
+# 노점 상인(12-27): 노점마다 한 명, 계산대 왼쪽 옆 바닥에 선다. 이웃이 아니라 움직이지 않는 물건이다 — 이웃 자리·걷는 길·이야기꾼이 비켜 간다
+VENDORS = ["bear", "fox", "raccoon", "owl"]   # 왼쪽 노점부터. 가게 이름·파는 것·상태는 web/plaza.js 의 SHOP_INFO 한 곳에
+VENDOR_AT, VENDOR_R = (-.78, .76), .3        # 노점 가운데에서 (u, w), 발자국 반지름 m
+
+
+def vendors(G):
+    stalls = [it for it in G["items"] if it["t"] == "stall"]
+    return [{"id": v, "c": (c := (s["c"][0] + VENDOR_AT[0], s["c"][1] + VENDOR_AT[1])), "poly": ring(c, VENDOR_R, 12)} for v, s in zip(VENDORS, stalls)]
+
+
 def px(G, u, w, z=0.):
     """바닥 자리 (u, w), 높이 z → 그 동네 그림 안 장면 px"""
     return (u - G["view"][0]) * G["k"], (w / 2 - z * KZ - G["view"][1]) * G["k"]

@@ -6,6 +6,7 @@
  - 같은 구역 자리끼리, 그리고 모든 구역의 앞자리(FIRST)끼리 몸·이름표가 안 겹친다. 이름표는 폰 시작 배율(가장 빡빡함)에서 다섯 글자 폭
  - 지붕 있는 물건(ROOF) 뒤에서는 발밑 바닥이 보여야 한다. 지붕 바로 위에 발이 놓이면 지붕에 올라선 것처럼 보인다(지나가는 것은 괜찮다)
  - 빈 땅(LOTS)과 이야기꾼 자리(NARR)는 이웃 자리와 떨어뜨린다
+ - 노점 상인(geo.VENDORS)은 물건이다: 발자국에서 0.35 m 넘게, 몸과 발밑 한 줄(VENDOR_TAG)을 이웃 몸·이름표가 안 덮는다. 그 한 줄이 있어야 앞에 선 이웃의 말풍선이 상인 얼굴 아래에 들어간다
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ TAG = {"west": (150, 38), "center": (128, 33), "east": (150, 38)}   # 폰 시작
 # 빈 땅 [발끝 가운데 x, 발끝 y, 폭, 높이]. W1 은 눈사람(폭 130, 높이 125 안팎)이 들어올 자리
 # 지붕·파라솔·차양이 있는 물건: 그 뒤에서 발밑 바닥이 안 보이면 지붕 위에 선 것처럼 읽힌다
 ROOF = {"spring", "cafe", "well", "seed", "stall", "gold", "doorway"}
+VENDOR_TAG = (100, 26)
 LOTS = {"west": {"W1": (452, 706, 150, 130), "W2": (1092, 734, 150, 130)}, "center": {}, "east": {}}
 # 구역: (가까이 서고 싶은 곳들 (u, w), 자리 수, 앞자리 수). 앞자리는 폰 시작 화면(중앙 x 316~1060, y ~593) 안쪽을 먼저 본다
 WANT = {
@@ -62,6 +64,7 @@ class Board:
         self.ids = np.asarray(im) // 12
         self.sum = {it["n"]: np.pad((self.ids == it["n"]).cumsum(0).cumsum(1), ((1, 0), (1, 0))) for it in G["items"]}
         self.floor = geo.floor(d)
+        self.vendors = geo.vendors(G)
 
     def count(self, n, b):
         x0, y0, x1, y1 = (int(max(0, min(lim, round(v / 2)))) for v, lim in zip(b, (688, 384, 688, 384)))
@@ -75,6 +78,8 @@ class Board:
             return False
         b, t = boxes(d, x, y)
         if t[3] > geo.H - 2 or b[0] < 8 or b[2] > geo.W - 8:
+            return False
+        if any(geo.inside(p, v["poly"]) or geo.edge_dist(p, v["poly"]) < pad for v in self.vendors):
             return False
         area = (b[2] - b[0]) * (b[3] - b[1]) / 4
         for it in G["items"]:
@@ -117,6 +122,9 @@ def search(d):
     B = Board(G)
     lots = [(x - w / 2, y - h, x + w / 2, y) for x, y, w, h in LOTS[d].values()]
     grid = [(x, y) for y in range(330, 736, 6) for x in range(24, 1354, 8) if B.ok(x, y)]
+    for v in B.vendors:
+        x, y = geo.px(G, *v["c"])
+        lots += [boxes(d, x, y)[0], (x - VENDOR_TAG[0] / 2, y + 3, x + VENDOR_TAG[0] / 2, y + 3 + VENDOR_TAG[1])]
     if d == "center":
         x, y, w, h = geo.CARD
         lots.append((x, y - h, x + w, geo.H))
@@ -195,6 +203,9 @@ def main():
                 for n, p in enumerate(ps):
                     b, t = boxes(d, *p)
                     q.rectangle(b, outline=c + (255,), fill=c + (36,)); q.rectangle(t, outline=c + (255,)); q.text((t[0] + 4, t[1] + 6), f"{z}{n}", fill=c)
+            for v in B.vendors:
+                x, y = geo.px(G, *v["c"])
+                q.rectangle(boxes(d, x, y)[0], outline=(0, 0, 0, 255), fill=(0, 0, 0, 60)); q.text((x - 20, y - 50), v["id"], fill=(255, 255, 255))
             for p in r["narr"]:
                 q.ellipse((p[0] - 7, p[1] - 4, p[0] + 7, p[1] + 4), fill=(90, 60, 0, 255))
             for k, (x, y, w2, h2) in LOTS[d].items():
