@@ -651,8 +651,8 @@ RING = ("if (p) stand(f, p); else rest.push([f, s, last]);", "stand(f, last);")
 CROWD_ZONES = ("board", "fountain", "cafe", "market", "stage", "stele", "spring", "bell", "arch")
 
 
-# 12-27 부터 방금 온 이웃이 한 동네에 아홉을 넘으면 다른 동네로 넘긴다(6.9). 붐빈 자리와 길을 재는 판정은 넘김을 끈 사본으로 가장 붐빈 모양을 그대로 만든다: 마흔 명이면 규칙대로도 중앙에 열여섯이 선다
-PACK = [("ROAM_FULL = 9;", "ROAM_FULL = 99;")]
+# 12-27 부터 방금 온 이웃이 한 동네에 아홉을 넘으면 다른 동네로 넘긴다(6.9). 붐빈 자리와 길을 재는 판정은 나누기를 끈 사본으로 가장 붐빈 모양을 그대로 만든다: 마흔 명이면 규칙대로도 중앙에 열여섯이 선다
+PACK = [("ROAM_HOLD_MS = 3 * 3600e3", "ROAM_HOLD_MS = 1e15"), ("ROAM_FULL = 9;", "ROAM_FULL = 99;")]
 
 
 def crowd_snapshot(zone: str, n: int):

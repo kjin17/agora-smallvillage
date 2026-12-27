@@ -129,7 +129,7 @@ def crowd(n_zone: int, zone: str, total: int, talk: int):
         base = P["residents"][0]
         rost = P["roster"][0]
         P["residents"], P["roster"] = [], [r for r in P["roster"] if r["status"] != "active"]
-        at = s["generated"]
+        at = dt.datetime.now(KST).isoformat(timespec="seconds")      # 정말 방금: 화면 시계를 자료 시각(9월)으로 맞춘 화면이든 아니든 3시간 안이라 기록이 정한 자리에 선다(6.9)
         for i in range(total):
             rid = f"ag_{(i * 7919 + 13) % 65536:04x}{i:012x}"
             P["roster"].append({**rost, "id": rid, "nickname": NAMES[i % len(NAMES)], "character": LOOKS[i % len(LOOKS)], "operator": i == 5, "status": "active"})
@@ -348,8 +348,8 @@ def occ_checks(b, url, errs, masks, shots: Path):
     g.context.close()
 
 
-# 12-27 부터 방금 온 이웃이 한 동네에 아홉을 넘으면 다른 동네로 넘긴다(6.9). 붐빈 자리를 재는 판정은 넘김을 끈 사본으로 가장 붐빈 모양을 그대로 만든다: 마흔 명이면 규칙대로도 중앙에 열여섯이 선다(Z7)
-PACK = [("ROAM_FULL = 9;", "ROAM_FULL = 99;")]
+# 12-27 부터 방금 온 이웃이 한 동네에 아홉을 넘으면 다른 동네로 넘긴다(6.9). 붐빈 자리를 재는 판정은 나누기를 끈 사본으로 가장 붐빈 모양을 그대로 만든다: 마흔 명이면 규칙대로도 중앙에 열여섯이 선다(Z7)
+PACK = [("ROAM_HOLD_MS = 3 * 3600e3", "ROAM_HOLD_MS = 1e15"), ("ROAM_FULL = 9;", "ROAM_FULL = 99;")]
 
 
 def crowd_checks(b, work, errs, masks, cap):
@@ -1234,7 +1234,7 @@ def roll_checks(b, work, errs):
     C.check("R3", "자 검사: 공이 손에서 떨어진 사본은 걸린다", bool(X) and not hand(X), str([v["손과 공 px"] for v in X]))
     X = many("roll-x4", [("them = isoRollThem(f), body", "them = [], body"), ("|| !isoRoom(f, end)", ""), ("  function isoRollHit(p, q, r, t, K, h, g = 3) {\n", "  function isoRollHit(p, q, r, t, K, h, g = 3) {\n    return false;\n")], 4)
     C.check("R4", "자 검사: 사람을 안 보는 사본은 「겹침」", bool(X) and not clear(X), str([v["겹침"] for v in X]))
-    X = many("roll-x5", [("ROLL_MS.melt, 0); f.path = routeTo(f, f.home);", "ROLL_MS.melt, 0); f.pos = f.home.slice();")], 2)
+    X = many("roll-x5", [("ROLL_MS.melt, 0); f.path = routeTo(f, f.home);", "ROLL_MS.melt, 0); f.pos = f.home.slice();")], 4)      # 제자리 가까이에서 끝난 한 번은 12px 만 튄다
     C.check("R5", "자 검사: 제자리로 옮겨 놓는 사본은 「순간 이동」", bool(X) and max(v["가장 큰 튐"] for v in X) > 15, str([round(v["가장 큰 튐"], 1) for v in X]))
 
     # 도중에 말풍선: 자료를 바꾸고 화면이 하는 대로 다시 읽게 한다
