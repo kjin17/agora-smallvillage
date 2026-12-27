@@ -1642,13 +1642,13 @@
       if (!f || !f.pos || SN.figs.has(id)) continue;
       if (!SN.pics.has(s.pic)) { SN.pics.set(s.pic, 0); isoFetch(snackUrl(s)).then((ok) => { if (ok) { SN.pics.set(s.pic, 1); isoSoon(); } else setTimeout(() => SN.pics.delete(s.pic), REFRESH_MS); }); }
       if (!SN.pics.get(s.pic)) continue;
-      const el = node("div", "pz-snack"), hand = node("span", "pz-snhand"), pic = node("img"), label = `${nick(id)}에게 온 ${s.name} · ${x.name || nick(x.from)}님이 ${x.n}골드 건넴${more ? ` · 24시간 안에 ${more}번 더` : ""}`;
+      const el = node("div", "pz-snack away"), hand = node("span", "pz-snhand"), pic = node("img"), label = `${nick(id)}에게 온 ${s.name} · ${x.name || nick(x.from)}님이 ${x.n}골드 건넴${more ? ` · 24시간 안에 ${more}번 더` : ""}`;
       pic.alt = ""; pic.src = snackUrl(s); hand.append(pic, node("i", "pz-snfinger")); el.append(hand);
       if (more) hand.append(node("b", "", `+${more}`));
       Object.assign(el.dataset, { snack: id, give: x.id, pic: s.pic });
       el.setAttribute("role", "button"); el.tabIndex = 0; el.setAttribute("aria-label", label); el.title = label; el.hidden = true;
       f.el.after(el);
-      f.snack = { f, el, hand, x, more, gap: s.gap || 0, z: 0, key: null, away: false };
+      f.snack = { f, el, hand, x, more, gap: s.gap || 0, z: 0, key: null, away: true };
       SN.figs.set(id, f.snack);
     }
   }
@@ -1681,7 +1681,7 @@
     o.key = key;
     const up = pose.startsWith("sit_") ? ISO_SEAT_UP * 100 : 0, px = (v) => `${v.toFixed(2)}px`, x = at[0] * K / 100, y = -(at[1] + up) * K / 100, mid = x + Math.sign(x) * SN_OUT * K, chin = -(up / 100 + (up ? SN_TOP[1] : SN_TOP[0])) * K, low = Math.max(y + SN_LOW * K, chin + o.z * (1 - o.gap)), finger = o.hand.children[1], plus = o.hand.children[2], r = 0.066 * K;
     for (const [k, v] of [["--sx", mid], ["--sy", low], ["--sw", o.z]]) o.hand.style.setProperty(k, px(v));
-    o.at = [fx * mid, low];
+    o.at = [fx * mid, low]; o.hand.dataset.o = x < 0 ? "l" : "r";   // 누르는 넓이는 몸 바깥쪽으로만 준다(몸을 누르면 이웃 창)
     if (at[2] || flat) finger.style.display = "none";
     else { finger.style.cssText = f.spr.style.cssText; finger.style.clipPath = `circle(${px(r)} at ${px(x - parseFloat(f.spr.style.left))} ${px(y + r * 0.65 - parseFloat(f.spr.style.top))})`; }
     if (plus) {   // 몸 안쪽이면 턱 아래에. 「전체」 보기에서는 얼굴을 덮으니 뺀다
@@ -1769,7 +1769,7 @@
       m = node("div", "pz-modal"); m.id = "pzSnack";
       m.innerHTML = `<div class="pz-sheet pz-snsheet" role="dialog" aria-modal="true" aria-labelledby="pzSnackT"><div class="pz-mh"><b id="pzSnackT"></b><button type="button" class="pz-x">닫기</button></div><div id="pzSnackB"></div>
         <p class="pz-small">골드는 받은 이웃에게 그대로 갔어요. 간식은 그 건네기를 보여 주는 그림이에요.</p></div>`;
-      m.addEventListener("click", (e) => { const a = e.target.closest("[data-agent]"); if (a) { closeSnack(); openWho(a.dataset.agent); } else if (e.target === m || e.target.closest(".pz-x")) closeSnack(); });
+      m.addEventListener("click", (e) => { const a = e.target.closest(".pz-sheet [data-agent]"); if (a) { closeSnack(); openWho(a.dataset.agent); } else if (e.target === m || e.target.closest(".pz-x")) closeSnack(); });
       const at = document.getElementById("pzModal"); at.parentNode.insertBefore(m, at);
     }
     document.getElementById("pzSnackT").textContent = `${nick(id)}에게 온 간식`;

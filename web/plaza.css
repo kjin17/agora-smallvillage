@@ -753,7 +753,10 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-snack { position: absolute; width: 0; height: 0; z-index: var(--z); cursor: pointer; pointer-events: auto; }
 .pz-snhand { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
 .pz-snhand img { position: absolute; left: calc(var(--sx) - var(--sw) / 2); top: calc(var(--sy) - var(--sw)); width: var(--sw); height: var(--sw); max-width: none; display: block; filter: drop-shadow(0 1px 1px rgba(84, 54, 28, .4)); }
-.pz-snhand::after { content: ""; position: absolute; left: calc(var(--sx) - var(--sw) / 2 - 5px * var(--pz-u, 1)); top: calc(var(--sy) - var(--sw) - 4px * var(--pz-u, 1)); width: calc(var(--sw) + 10px * var(--pz-u, 1)); height: calc(var(--sw) + 10px * var(--pz-u, 1)); border-radius: 8px; }
+/* 누르는 넓이: 몸 안쪽 1/4 은 이웃 몫, 여유는 바깥과 아래에만. 그림·손가락·「+N」 은 누르기를 안 받는다 */
+.pz-snhand > * { pointer-events: none; }
+.pz-snhand::after { content: ""; position: absolute; left: calc(var(--sx) - var(--sw) * .25); top: calc(var(--sy) - var(--sw)); width: calc(var(--sw) * .75 + 10px * var(--pz-u, 1)); height: calc(var(--sw) + 8px * var(--pz-u, 1)); border-radius: 8px; }
+.pz-snhand[data-o="l"]::after { left: calc(var(--sx) - var(--sw) / 2 - 10px * var(--pz-u, 1)); }
 .pz-snfinger { position: absolute; display: block; background-repeat: no-repeat; pointer-events: none; }
 .pz-snhand b { position: absolute; left: var(--bx); top: var(--by); transform: translate(-50%, -50%) scale(calc(var(--fx, 1) * var(--pz-tu, 1)), var(--pz-tu, 1)); padding: 0 3px; border-radius: 6px; font-size: 9px; font-weight: 700; line-height: 1.3; color: #fff; background: #a8482f; white-space: nowrap; }
 .pz-snack.mo { transition: opacity .18s; }
@@ -761,7 +764,7 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-snack.away .pz-snfinger { visibility: hidden; }
 .pz-snack.dim .pz-snfinger { opacity: .7; }
 .pz-snack:focus { outline: none; }
-.pz-snack:focus-visible .pz-snhand::after { outline: 2px solid var(--pz-blue); }
+.pz-snack:focus-visible .pz-snhand img { border-radius: 8px; outline: 2px solid var(--pz-blue); }
 .pz-stage[data-mood$=night] .pz-snack img { filter: brightness(.88) saturate(.94) drop-shadow(0 1px 1px rgba(30, 24, 40, .5)); }
 .pz-snpic { width: 20px; height: 20px; vertical-align: -5px; margin-right: 4px; }
 .pz-snmenu, .pz-snlist { list-style: none; margin: 8px 0; padding: 0; }
