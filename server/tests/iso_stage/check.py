@@ -1019,7 +1019,7 @@ def act_checks(b, work, errs):
     wet = [watch(b, site(work, "own-wx", crowd(14, "board", 14, 0)), errs, m, q=f"&weather={w}") for w, m in (("snow-day", 4), ("snow-night", 3), ("rain-day", 1), ("cloudy-night", 1))]
     C.check("A6", "눈덩이는 눈 오는 낮·밤에만 굴린다. 다른 개성 동작까지 합친 빈도는 그대로이고 같은 때 많아야 둘", snow(wet[0]) and snow(wet[1]) and not snow(wet[2]) and not snow(wet[3]) and not snow(W) and .6 <= len(wet[0]["log"]) / wet[0]["mins"] / 14 <= 1.4 and max(wet[0]["conc"]) <= 2,
             f"눈 낮 {snow(wet[0])}번/{len(wet[0]['log'])}(한 이웃 1분에 {len(wet[0]['log']) / wet[0]['mins'] / 14:.2f}번) · 눈 밤 {snow(wet[1])}번/{len(wet[1]['log'])} · 비 {snow(wet[2])} · 구름 밤 {snow(wet[3])} · 맑음 6분 {snow(W)} · 같은 때 {({k: f'{v:.0%}' for k, v in sorted(wet[0]['conc'].items())})}")
-    X = watch(b, cut(work, "own-snow", crowd(14, "board", 14, 0), [('OWN_SNOW = new Set(["roll"])', "OWN_SNOW = new Set()"), ('ISO_ON.mood.startsWith("snow") ? all', "true ? all")] + ROLL_FAST), errs, 2)
+    X = watch(b, cut(work, "own-snow", crowd(14, "board", 14, 0), [('ISO_ON.mood.startsWith("snow") ? all', "true ? all")] + ROLL_FAST), errs, 2)
     C.check("A6", "자 검사: 날씨를 안 가리는 사본은 맑은 날에도 굴린다", snow(X) > 0, f"{snow(X)}번")
     C.check("A3", "한 일이 없는 열넷에게서 공통 동작은 한 번도 안 나온다", not W["common"], str(W["common"]))
     T = watch(b, site(work, "own-talk", crowd(14, "board", 14, 6)), errs, 2)
