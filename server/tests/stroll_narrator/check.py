@@ -1532,7 +1532,7 @@ def HOLD(d: str) -> list:
     return [(TOUR_JS, f'const NARR_TOUR = [["{d}", 600]]')] if STAGE == "iso" else []
 
 
-def wait_home(P, d: str, need=62):
+def wait_home(P, d: str, need=66):
     """이야기꾼이 동네 d 에 need 초 더 있을 때로 시계를 옮긴다(입체). 옮겼으면 이웃이 제자리에 설 때까지 8초를 더 흘린다"""
     if STAGE != "iso":
         return
@@ -1546,7 +1546,7 @@ def wait_home(P, d: str, need=62):
     until(P.pg, UP, tries=80)
 
 
-def go_district(P, d: str, need=62):
+def go_district(P, d: str, need=66):
     P.ev(f"document.querySelector('#pzMap [data-to={d}]').click()")
     P.pg.clock.run_for(1500)
     wait_home(P, d, need)
@@ -1574,8 +1574,8 @@ def narrator_screen(C, browser, work: Path, cap: Path | None) -> None:
         runs = []
         for i in range(2):
             P = open_page(browser, url, "now", 1440, 900, **({"reqs": reqs} if i == 0 else {}))
-            wait_home(P, "center", 170.5)
-            w = watch(P, 170)
+            wait_home(P, "center", 166)      # 중앙에 180초 있다: 들어와 자리 잡은 뒤부터 문으로 나서기 전까지
+            w = watch(P, 160 if STAGE == "iso" else 170)
             runs.append(w)
             errs += P.errs
             b0 = P.ev("Plaza.stats().bubblesOnStage")
@@ -1601,12 +1601,12 @@ def narrator_screen(C, browser, work: Path, cap: Path | None) -> None:
         odd = [x for two in (picks, sides) for a, b in (two, two[::-1]) for x in a[1:-1] if x not in b]
         far = max(max(abs(p - q) for p, q in zip(a["n"]["pos"], b["n"]["pos"])) - 0.05 * abs(a["at"] - b["at"]) for a, b in zip(*runs))
         gap = max(abs(a["at"] - b["at"]) for a, b in zip(*runs))
-        C.check(G, "N5 같은 자료·같은 시각에 연 두 번 = 고른 마디·자리·말풍선 쪽 순서가 같고, 시계 차이 몫을 뺀 자리 차이 4px 안(170초)", not odd and far <= 4,
+        C.check(G, "N5 같은 자료·같은 시각에 연 두 번 = 고른 마디·자리·말풍선 쪽 순서가 같고, 시계 차이 몫을 뺀 자리 차이 4px 안(입체 160초, 앞 판 170초)", not odd and far <= 4,
                 f"다른 것 {odd[:3]} · 걸음 {len(picks[0])}번 · 말풍선 {len(sides[0])}번 · 시계 차이 최대 {gap}ms · 그 몫을 뺀 자리 차이 최대 {far:.1f}px")
         west = []
         for _ in range(2):
             P = open_page(browser, url, "now", 1440, 900)
-            go_district(P, "west", 90)
+            go_district(P, "west", 96)
             west.append(spots_seq(watch(P, 90)))
             errs += P.errs
             P.close()

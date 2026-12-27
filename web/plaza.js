@@ -6095,6 +6095,8 @@
     if (narrStands(a, B)) return { i: null, p: a.slice() };
     return free[0] || { i: null, p: a.slice(), stuck: true };
   }
+  /** 말하는 동작 장(33 KB)을 써도 되나: 폰은 이웃의 동작처럼 첫 화면이 다 뜬 뒤에 받는다(그 전에는 선 모습). 연출 끔은 그 그림으로 서 있으니 바로 */
+  const narrActs = () => !S.phone || !S.motion || ISO_LATE.open;
   function narrBuild() {
     if (NR.el) return NR.el;
     const el = node("div", "pz-narr");
@@ -6106,7 +6108,7 @@
     const b = node("div", "pz-nbubble");
     b.append(node("span", "pz-nk", "📜 이야기꾼"), node("span", "pz-nt", ""));
     const body = ISO ? node("span", "pz-nbody") : node("img", "pz-nbody");
-    if (ISO) { body.append(node("i", "pz-shade"), node("i", "pz-spr")); el.append(node("span", "pz-nfx")); isoWant("bard", "s"); isoWant("bard", "w"); if (ISO.chars.bard.a) isoWant("bard", "a"); }
+    if (ISO) { body.append(node("i", "pz-shade"), node("i", "pz-spr")); el.append(node("span", "pz-nfx")); isoWant("bard", "s"); isoWant("bard", "w"); if (ISO.chars.bard.a && narrActs()) isoWant("bard", "a"); }
     else { body.src = img(`chars/out/${NARR_CHAR}.png`); body.alt = ""; }
     el.append(b, body, node("span", "pz-ntag", "📜 이야기꾼"));
     el.hidden = true;
@@ -6333,7 +6335,7 @@
       const m = Math.hypot(p[0] - st.a[0], (p[1] - st.a[1]) * 2) / K, back = st.b[1] - st.a[1] < -0.2 * Math.abs(st.b[0] - st.a[0]);
       pose = `walk${back ? "b" : "f"}_${Math.floor(m / 0.19) % 4}`;
       if (!C.w || !C.w.p[pose]) pose = "stand";
-    } else if (C.a && C.a.p[`${act}_0`]) pose = !S.motion ? `${act}_0` : act === "sing" && Math.floor(Date.now() / 420) % 2 ? "stand" : isoActFrame("bard", act, Date.now());   // 노래: 선 모습과 번갈아 보여 하프를 뜯는 손
+    } else if (C.a && C.a.p[`${act}_0`] && narrActs()) pose = !S.motion ? `${act}_0` : act === "sing" && Math.floor(Date.now() / 420) % 2 ? "stand" : isoActFrame("bard", act, Date.now());   // 노래: 선 모습과 번갈아 보여 하프를 뜯는 손
     // 음표와 반짝이는 그림에 없다: 걸으며 흥얼거리거나 노래할 때 음표, 신나는 소식에 반짝이(연출 켬일 때만)
     const fx = !S.motion ? "" : walk || act === "sing" || act === "sing_big" ? "note" : act === "wow" ? "spark" : "";
     if (el.dataset.fx !== fx) el.dataset.fx = fx;
