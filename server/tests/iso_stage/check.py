@@ -2371,7 +2371,7 @@ def snack_checks(b, work, errs, parts=None):
         COUNT = "() => { const s = Plaza.stats(), T = (q) => [...document.querySelectorAll(q)].map((e) => e.textContent.trim()); return {districts: s.districts, stands: s.stands.length, bubbles: s.bubblesOnStage, texts: s.bubbleTexts, agents: document.querySelectorAll('#pzFigures .pz-agent').length, zones: T('#pzThings .pz-zone'), dots: document.querySelectorAll('#pzMap .pz-mm i').length, map: T('#pzMap button')}; }"
         rows = [[7, i, 1 + i % 3, 2 + i, "까닭"] for i in range(6)]
         res = []
-        for name, subs in (("snack", ()), ("snack-none", [("if (snackCalm()) {", "if (false) {")]), ("snack-cut", [('node("div", "pz-snack")', 'node("div", "pz-agent pz-snack")')])):
+        for name, subs in (("snack", ()), ("snack-none", [("if (snackCalm()) {", "if (false) {")]), ("snack-cut", [('node("div", "pz-snack away")', 'node("div", "pz-agent pz-snack")')])):
             g = snack_page(b, gifts(work, name, 8, "fountain", rows, subs, talk=3), errs)
             res.append((g.evaluate(SNACK_JS)["all"], g.evaluate(COUNT)))
             g.done()
