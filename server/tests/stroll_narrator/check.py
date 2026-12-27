@@ -2568,7 +2568,7 @@ def tour_checks(C, browser, work: Path) -> None:
 
     # ── 자 검사 ──
     few = {k: VIEWS[k] for k in ("중앙", "시장")}
-    m = day_bad(on("tour_m1", lambda u: day(u, 8, few), [("const k = Math.floor(now / NARR_SLOT_MS), d = ISO ? narrWhere(home, view, now, [S.mode, about].join()) : view;", "const k = Math.floor(now / NARR_SLOT_MS), d = view;")]))
+    m = day_bad(on("tour_m1", lambda u: day(u, 8, few), [("if (!S.motion || NARR_TOUR.length < 2) return { d: NARR_TOUR[0][0],", "if (true) return { d: zoom.state().d,")]))
     C.check(GM, "보는 동네마다 세우는 사본(앞 판) → N18 「동네」 틀림", "동네" in m, m.get("동네", [])[:3])
     m = day_bad(on("tour_m2", lambda u: day(u, 8, few), [("let r = t % NARR_ROUND_MS, i = 0;", "let r = (t - S.prev * 0 + (window.__at0 = window.__at0 || Date.now() % 600000)) % NARR_ROUND_MS, i = 0;")]))
     C.check(GM, "창을 연 때부터 세는 사본 → N18 틀림", "동네" in m or "지도" in m, {k: v[:2] for k, v in m.items()})
@@ -2582,7 +2582,7 @@ def tour_checks(C, browser, work: Path) -> None:
     C.check(GM, "늦게 나서는 사본 → N19 「머문 시간」이나 「시간표와 다름」 틀림", bool({"머문 시간", "시간표와 다름"} & set(ride_bad(j))), j)
     x = on("tour_m7", still, [("if (!S.motion || NARR_TOUR.length < 2)", "if (NARR_TOUR.length < 2)")])
     C.check(GM, "연출 끔에서도 시간표를 도는 사본 → N21 틀림", not all(q == (True, False, True, True, True, True) for q in x), x)
-    x = on("tour_m8", pan, [("    if (S.phone && !open.seen) {", "    if (S.phone && !open.seen) { const c0 = isoNarrCells(d, a, false, B); if (c0.seen && NR.st) { NR.st.p = c0[0].slice(); return { i: null, p: c0[0].slice() }; }")])
+    x = on("tour_m8", pan, [("    if (S.phone && (!open.seen || ", "    if (S.phone && !open.seen) { const c0 = isoNarrCells(d, a, false, B); if (c0.seen && NR.st) { NR.st.p = c0[0].slice(); return { i: null, p: c0[0].slice() }; } }\n    if (S.phone && (!open.seen || ")])
     C.check(GM, "폰에서 보이는 자리에 다시 세우는 사본(앞 판) → N23 「순간 이동」 틀림", bool(x["jump"]), x)
 
 

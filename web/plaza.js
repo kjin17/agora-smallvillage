@@ -6052,9 +6052,11 @@
       const due = open.filter((p) => narrSpare(NR.st, p, now + Math.hypot(p[0] - a[0], p[1] - a[1]) / NARR_SPEED * 1000) >= 0);
       if (due.length) open = Object.assign(due, { tight: open.tight, seen: open.seen });
     }
-    if (S.phone && !open.seen) {   // 폰: 화면을 옮겨 이야기꾼이 밖에 남았거나 문 쪽에 있다. 다시 세우지 않고 이웃을 돌아 걸어서 화면 안으로 온다
-      const c = isoNarrCells(d, a, false, B), to = c.seen && c[Math.floor(rng(`${about}~${d}~in~${k}~${leg}`)() * c.length)];
-      if (to && Math.hypot(to[0] - a[0], to[1] - a[1]) > 40) { const w = isoNarrRoad(DISTRICTS.find((x) => x.id === d), a, to).pts; return { i: -1, p: w[0], via: w.slice(1), stuck: true, road: true }; }
+    // 폰: 화면을 옮겨 이야기꾼이 밖에 남았거나 문 쪽에 있거나, 곧은 길로는 코앞만 오갈 수 있다. 다시 세우지 않고 이웃을 돌아 걸어서 화면 안의 떨어진 칸으로 간다
+    if (S.phone && (!open.seen || !open.some((p) => Math.hypot(p[0] - a[0], p[1] - a[1]) >= NARR_STEP))) {
+      const D = DISTRICTS.find((x) => x.id === d), V = isoNarrView(), R = rng(`${about}~${d}~in~${k}~${leg}`), r = [V.left + (V.right - V.left) * (0.15 + 0.7 * R()), V.top + (V.bottom - V.top) * (0.4 + 0.5 * R())];
+      const c = isoNarrCells(d, r, false, B), to = c.seen && c.find((p) => Math.hypot(p[0] - a[0], p[1] - a[1]) >= NARR_STEP);
+      if (to && !(NR.st && narrSpare(NR.st, to, now + isoNarrRoad(D, a, to).len / NARR_SPEED * 1000) < 0)) { const w = isoNarrRoad(D, a, to).pts; return { i: -1, p: w[0], via: w.slice(1), stuck: true, road: true }; }
     }
     // 걷다가 이웃 사이에 갇혔다(한 번에 NARR_STEP 만큼 걸을 데가 없다): 잠깐 기다려 보고, 그대로면 이웃 뒤로 빠져나가 넓은 곳으로 간다
     if (S.phone || (!open.tight && open.some((p) => Math.hypot(p[0] - a[0], p[1] - a[1]) >= NARR_STEP))) NR.trap = null; else if (!NR.trap || NR.trap > now) NR.trap = now;
