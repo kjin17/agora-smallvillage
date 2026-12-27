@@ -5878,7 +5878,7 @@
     if (c && !ISO_BUSH.some(([l, r, t, b]) => x > l - 16 && x < r + 16 && y > t - 4 && y < b + 2)) ISO_VERGE_CELLS.push([x, y]);
   }
   // 노점 상인이 설 자리(노점마다 왼쪽 옆 바닥): 이야기꾼은 서 있는 이웃처럼 비켜 다닌다. [발끝 x, y] 세계 좌표
-  const NARR_KEEP = ISO_ITEMS.filter((it) => it.t === "stall").map((it) => { const c = it.foot.reduce((a, b) => (b[0] < a[0] ? b : a)); return [c[0] - 14, c[1] + 22]; });
+  const NARR_KEEP = ISO_ITEMS.some((it) => it.t === "vendor") ? ISO_ITEMS.filter((it) => it.t === "vendor").map((it) => [it.x, it.y]) : ISO_ITEMS.filter((it) => it.t === "stall").map((it) => { const c = it.foot.reduce((a, b) => (b[0] < a[0] ? b : a)); return [c[0] - 14, c[1] + 22]; });
   /** 그 자리의 얼굴과 윗몸 상자. 다리 앞으로는 지나간다(노점 앞이 좁아 다 비키면 폰에서는 보이는 칸이 안 남는다) */
   const narrKeepBoxes = (i) => NARR_KEEP.filter((p) => distOf(p[0]) === i).map(([x, y]) => { const h = heightAt(y, x); return box(x, h * 0.7, y - h, y - h * 0.36); });
   const isoNarrFloor = (D, wide) => [...D.iso.narr, ...D.iso.free, ...(D.id === "center" && (!S.phone || wide) ? ISO_VERGE_CELLS : [])].map((p) => isoAt(D.i, p));
@@ -5944,7 +5944,7 @@
     }
     return way;
   }
-  // 문까지 가는 길: 바닥을 칸(16×10)으로 나눠 목적지에서 거꾸로 가장 싼 길을 셈한다. 남의 얼굴을 덮는 칸은 아주 비싸고(다른 길이 없을 때만), 몸·이름표에 닿는 칸은 조금 비싸다(이웃 뒤나 발치로 지난다).
+  // 문까지 가는 길: 바닥을 칸(16×10)으로 나눠 목적지에서 거꾸로 가장 싼 길을 셈한다. 남의 얼굴을 덮는 칸은 아주 비싸고(다른 길이 없을 때만), 몸·이름표에 닿는 칸은 다섯 배쯤 비싸다(돌아갈 데가 없으면 이웃 뒤나 발치로 지난다).
   // 곧은 길(isoNarrCells)만으로는 붐비는 중앙에서 문에 못 닿는다
   const NARR_GX = 16, NARR_GY = 10, NARR_NX = Math.ceil(W / NARR_GX), NARR_NY = 90, NARR_MASK = [];
   const narrCell = (D, [x, y]) => [Math.floor((x - D.x0) / NARR_GX), Math.floor(y / NARR_GY)], narrSpot = (D, i) => [D.x0 + (i % NARR_NX + 0.5) * NARR_GX, (Math.floor(i / NARR_NX) + 0.5) * NARR_GY];
@@ -5974,7 +5974,7 @@
     for (const b of narrKeepBoxes(D.i)) seats.push({ y: b.bottom + h * 0.36, face: b, all: [b] });
     for (let i = 0; i < n; i++) if (mask[i]) {
       const [x, y] = narrSpot(D, i), b = box(x, h * 0.6, y - h, y);
-      w[i] = mask[i] + (seats.some((q) => y > q.y && overlap(b, q.face, 4)) ? 40 : 0) + (seats.some((q) => q.all.some((r) => overlap(b, r, 4))) ? 1.5 : 0);
+      w[i] = mask[i] + (seats.some((q) => y > q.y && overlap(b, q.face, 4)) ? 40 : 0) + (seats.some((q) => q.all.some((r) => overlap(b, r, 4))) ? 5 : 0);
     }
     const near = (p) => { let best = -1, far2 = Infinity; for (let i = 0; i < n; i++) if (w[i]) { const [x, y] = narrSpot(D, i), q = Math.hypot(x - p[0], (y - p[1]) * 2) + (w[i] > 20 ? 60 : 0); if (q < far2) { far2 = q; best = i; } } return best; };
     const heap = [], push = (c, i) => { let k = heap.length; heap.push([c, i]); while (k) { const q = (k - 1) >> 1; if (heap[q][0] <= heap[k][0]) break; [heap[q], heap[k]] = [heap[k], heap[q]]; k = q; } };

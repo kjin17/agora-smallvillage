@@ -1430,6 +1430,12 @@ def judge_watch(w: list, step=0.5) -> dict:
             o = was.get(a["id"])
             if not o or abs(a["x"] - o["x"]) + abs(a["y"] - o["y"]) > 3:
                 continue   # 걷는 중(스침)
+            if n.get("road") and n.get("walking"):
+                # 입체: 이웃을 돌아 문이나 먼 자리로 걷는 동안은 이웃 뒤나 발치로 지난다(제 이름표는 숨긴다. 남의 이름표는 늘 몸 위층). 남의 얼굴을 앞에서 덮는 것만 어김
+                q, f = x["body"], a["body"]
+                if f and n["pos"][1] > a["y"] + 1 and ov(q, {**f, "b": f["b"] - (f["b"] - f["t"]) * .36}):
+                    now_hit.add(("t", a["id"]))
+                continue
             if a["body"] and (ov(x["body"], a["body"]) or ov(x["tag"], a["body"])) or any(ov(x["body"], t) or ov(x["tag"], t) for t in a["tags"]):
                 now_hit.add(("t", a["id"]))
         for key in now_hit:
@@ -1500,9 +1506,9 @@ def brief(j: dict) -> str:
     return f"{j['secs']:.0f}초: 걸음 {j['walked']}px·{j['legs']}번, 말풍선 {j['talk']}초, 말없이 선 때 최대 {j['still']}초, 길 없음 {j['stuck']}"
 
 
-def open_page(browser, url, mode, vw, vh, hm="13:45", **kw):
+def open_page(browser, url, mode, vw, vh, hm="13:45", wall=None, **kw):
     q = "/?mode=now&motion=1" if mode == "now" else f"/?view=plaza&motion=1&date={RP_DATE}&autopause=0&speed=1"
-    P = Page(browser, url + q, NOW_WALL, vw=vw, vh=vh, phone=vw <= 700, **kw)
+    P = Page(browser, url + q, wall or NOW_WALL, vw=vw, vh=vh, phone=vw <= 700, **kw)
     if mode == "replay":
         until(P.pg, f"Plaza.stats().date === '{RP_DATE}' && Plaza.stats().expected != null", tries=80)
         P.ev("document.querySelector('[data-rp=play]').click()")
@@ -1573,8 +1579,8 @@ def narrator_screen(C, browser, work: Path, cap: Path | None) -> None:
         reqs = []
         runs = []
         for i in range(2):
-            P = open_page(browser, url, "now", 1440, 900, **({"reqs": reqs} if i == 0 else {}))
-            wait_home(P, "center", 166)      # 중앙에 180초 있다: 들어와 자리 잡은 뒤부터 문으로 나서기 전까지
+            # 입체: 중앙에 들어오기 10초 전에 연다(중앙에 180초 있다). 시계를 건너뛰면 이웃의 걸음이 판마다 달라져 견줄 수 없다
+            P = open_page(browser, url, "now", 1440, 900, wall=NOW_WALL - dt.timedelta(seconds=10) if STAGE == "iso" else None, **({"reqs": reqs} if i == 0 else {}))
             w = watch(P, 160 if STAGE == "iso" else 170)
             runs.append(w)
             errs += P.errs
