@@ -125,9 +125,11 @@ def search(d):
     B = Board(G)
     lots = [(x - w / 2, y - h, x + w / 2, y) for x, y, w, h in LOTS[d].values()]
     grid = [(x, y) for y in range(330, 736, 6) for x in range(24, 1354, 8) if B.ok(x, y)]
+    line = []                                             # 상인 발밑 한 줄: 앞에 선 이웃의 말풍선 몫. 지낼 자리의 이웃은 말풍선이 없어 안 비운다
     for v in B.vendors:
         x, y = geo.px(G, *v["c"])
-        lots += [boxes(d, x, y)[0], (x - VENDOR_TAG[0] / 2, y + 3, x + VENDOR_TAG[0] / 2, y + 3 + VENDOR_TAG[1])]
+        lots.append(boxes(d, x, y)[0])
+        line.append((x - VENDOR_TAG[0] / 2, y + 3, x + VENDOR_TAG[0] / 2, y + 3 + VENDOR_TAG[1]))
     if d == "center":
         x, y, w, h = geo.CARD
         lots.append((x, y - h, x + w, geo.H))
@@ -136,7 +138,8 @@ def search(d):
             x, y = geo.px(G, *o)
             x = max(75, min(geo.W - 75, x))
             lots.append((x - 70, y - 44, x + 70, y + 2))
-    grid = [p for p in grid if not any(hit(b, L, 4) for L in lots for b in boxes(d, *p))]
+    B.wide = grid = [p for p in grid if not any(hit(b, L, 4) for L in lots for b in boxes(d, *p))]
+    grid = [p for p in grid if not any(hit(b, L, 4) for L in line for b in boxes(d, *p))]
     got, first = {z: [] for z in WANT[d]}, []
 
     def take(z, among):
@@ -204,6 +207,7 @@ def roam(d, G, grid, rounds=2600):
                 clash[i] |= 1 << j
                 clash[j] |= 1 << i
     low = [any(hit(bs[i][0], q) for q in under) for i in range(n)]
+    named = [l + tw / 2 <= x <= r - tw / 2 and y - h >= top and y + 4 + th <= b and not low[i] for i, (x, y) in enumerate(pts)]      # 이름표까지 폰 시작 화면 안
     R, order = random.Random(5), list(range(n))
 
     def fill(sel):
@@ -218,7 +222,7 @@ def roam(d, G, grid, rounds=2600):
         return sel
 
     def worth(sel):
-        return sum(1 - .12 * low[i] for i in sel)
+        return sum(1 - .12 * low[i] + .06 * named[i] for i in sel)
     cur = fill(set())
     best = set(cur)
     for _ in range(rounds):
@@ -246,7 +250,7 @@ def main():
     out = {}
     for d in ("west", "center", "east"):
         G, B, grid, r, miss = search(d)
-        r["roam"] = roam(d, G, grid)
+        r["roam"] = roam(d, G, B.wide)
         out[d] = r
         print(d, "설 수 있는 칸", len(grid), {z: len(v) for z, v in r["slots"].items()}, "이야기꾼", len(r["narr"]), "못 채운", miss, "지낼 자리", len(r["roam"]), "무게", [sum(p[2] == w for p in r["roam"]) for w in (4, 3, 2, 1, 0)])
         if "--view" in sys.argv:
