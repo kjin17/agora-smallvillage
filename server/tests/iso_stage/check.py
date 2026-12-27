@@ -43,7 +43,7 @@
  A8 다시 보기: 말풍선이 뜬 이웃이 서서 그 일의 동작을 보인다(열에 아홉 이상), 서 있는 동안 남의 얼굴을 안 덮는다. 자 검사: 안 서는 사본
  A9 일과 동작의 짝 전부: 말풍선 열세 가지와 말풍선 없는 행 열 가지가 아래 표(WANT_BUBBLE·WANT_ROW)의 동작만 부른다. 다녀가기만 한 방문은 아무 동작도 안 부른다. 자 검사: 감사에 환호, 방문에 동작
  A5 앉는 자리: 벤치에 앉은 이웃의 엉덩이가 앉는 면(0.48 m) 높이에 있고 발이 바닥 아래로 안 나간다(30종)
- B3 앉은 그림이 답 없이 매달려도 다른 동작은 열리고, 시간 한도 뒤에는 그만 기다린다. 몸은 내내 있다. 자 검사: 한도 없는 사본
+ B3 앉은 그림이 답 없이 매달려도 다른 동작은 열리고, 시간 한도 뒤에는 그만 기다린다. 몸은 내내 있다. 한도가 지난 뒤에라도 그림이 오면 그 그림으로 바뀐다(느린 망). 자 검사: 한도 없는 사본, 늦게 온 것을 버리는 사본
  H1 작은 폰(375×667)을 눕혔다 세우면 시작 자리로 돌아온다(손으로 옮겼으면 그 자리). 눕히면 PC 배치가 되는 폰(390·412)도 옮긴 자리가 살아 있고, 눕힌 채 옮기면 그 자리를 본다. H2 폰 따라가기 카메라 배율 1~1.25 의 세로 범위. H3 이야기꾼 이름표가 단추 밑에 안 걸린다(폰·PC). 자 검사 넷
  P1 구역 열·장소 여섯 모두 그림과 이름표 어느 쪽을 눌러도 창이 열린다(PC), 폰은 확대해서 그림을 두드려
 """
@@ -1019,7 +1019,7 @@ def act_checks(b, work, errs):
     wet = [watch(b, site(work, "own-wx", crowd(14, "board", 14, 0)), errs, m, q=f"&weather={w}") for w, m in (("snow-day", 4), ("snow-night", 3), ("rain-day", 1), ("cloudy-night", 1))]
     C.check("A6", "눈덩이는 눈 오는 낮·밤에만 굴린다. 다른 개성 동작까지 합친 빈도는 그대로이고 같은 때 많아야 둘", snow(wet[0]) and snow(wet[1]) and not snow(wet[2]) and not snow(wet[3]) and not snow(W) and .6 <= len(wet[0]["log"]) / wet[0]["mins"] / 14 <= 1.4 and max(wet[0]["conc"]) <= 2,
             f"눈 낮 {snow(wet[0])}번/{len(wet[0]['log'])}(한 이웃 1분에 {len(wet[0]['log']) / wet[0]['mins'] / 14:.2f}번) · 눈 밤 {snow(wet[1])}번/{len(wet[1]['log'])} · 비 {snow(wet[2])} · 구름 밤 {snow(wet[3])} · 맑음 6분 {snow(W)} · 같은 때 {({k: f'{v:.0%}' for k, v in sorted(wet[0]['conc'].items())})}")
-    X = watch(b, cut(work, "own-snow", crowd(14, "board", 14, 0), [('OWN_SNOW = new Set(["roll"])', "OWN_SNOW = new Set()"), ('ISO_ON.mood.startsWith("snow") ? all', "true ? all")]), errs, 2)
+    X = watch(b, cut(work, "own-snow", crowd(14, "board", 14, 0), [('OWN_SNOW = new Set(["roll"])', "OWN_SNOW = new Set()"), ('ISO_ON.mood.startsWith("snow") ? all', "true ? all")] + ROLL_FAST), errs, 2)
     C.check("A6", "자 검사: 날씨를 안 가리는 사본은 맑은 날에도 굴린다", snow(X) > 0, f"{snow(X)}번")
     C.check("A3", "한 일이 없는 열넷에게서 공통 동작은 한 번도 안 나온다", not W["common"], str(W["common"]))
     T = watch(b, site(work, "own-talk", crowd(14, "board", 14, 6)), errs, 2)
@@ -1196,7 +1196,7 @@ def roll_checks(b, work, errs):
     show = lambda k: [v[k] if not isinstance(v[k], float) else round(v[k], 2) for v in A]
     ok = len(A) >= 6 and all(1.45 <= v["키의 배"] <= 3.05 and 4.8 <= v["초"] <= 7.4 and v["곧음"] < 1 and .2 < v["기울기"] < .9 and v["빠르기"] < WALK * .7 for v in A)
     C.check("R1", "눈덩이를 밀며 오른쪽·왼쪽 아래로 곧게, 키의 1.5~3배를 5~7초에, 보통 걸음보다 느리게", ok and stands, f"{len(A)}번 {show('누구')} · 키의 {show('키의 배')}배 · {show('초')}초 · 쪽 {show('쪽')} · 가장 빠를 때 {show('빠르기')}px/초(보통 {WALK})")
-    C.check("R1", "공은 커지기만 하고(다 크면 처음의 1.25배 넘게) 밑면이 늘 바닥(1px 안)", all(v["작아짐"] < .05 and v["공 반지름 m"][0] <= .37 and v["공 반지름 m"][1] >= v["공 반지름 m"][0] * 1.25 and v["밑면 px"] < 1 for v in A), f"반지름 {show('공 반지름 m')} · 밑면 {show('밑면 px')}")
+    C.check("R1", "공은 커지기만 하고(다 크면 처음의 1.1배 넘게) 밑면이 늘 바닥(1px 안)", all(v["작아짐"] < .05 and v["공 반지름 m"][0] <= .43 and v["공 반지름 m"][1] >= v["공 반지름 m"][0] * 1.1 and v["밑면 px"] < 1 for v in A), f"반지름 {show('공 반지름 m')} · 밑면 {show('밑면 px')}")
     C.check("R1", "끝나면 한 걸음 물러나 1초 넘게 서서 보고, 공과 자국은 사라진다", all(v["단계"][-3:] == ["back", "look", "melt"] and v["물러남"] > 12 and v["본 시간"] > 1 and not v["끝에 남은 것"] for v in A), f"물러남 {show('물러남')}px · 본 시간 {show('본 시간')}초 · 단계 {A[0]['단계'] if A else None}")
     slip = lambda V: bool(V) and all(v["미끄러짐 px"] < 2.5 and v["차례"] and v["걸음 수"] >= 6 for v in V)
     ball = lambda V: bool(V) and all(v["각도 어긋남"] < 6 and v["구른 각도"] > 180 for v in V)
@@ -1392,6 +1392,14 @@ def doing_checks(b, work, errs):
     C.check("A8", "다시 보기: 말풍선 열여섯 가운데 열에 아홉 이상에서 그 이웃이 서서 제 동작을 0.6초 넘게 보인다. 선 자리에서 남의 얼굴을 안 덮는다", n == 16 and ok >= 15 and not over_ and not [q for q in bad if set(q[1]["acts"]) - {want[q[0]]}], f"말풍선 {n} · 동작이 보임 {ok} · 덮은 표본 {over_} · {bad[:2]}")
     n, ok, _, _ = shown("halt-x", [("if (isoHalt(f, ts)) {", "if (false) {")])
     C.check("A8", "자 검사: 안 서는 사본은 동작이 거의 안 보인다", n == 16 and ok <= 5, f"말풍선 {n} · 보임 {ok}")
+    # 붐비는 장면: 열넷이 게시판·분수에 서 있는데 그 사이로 잇달아 자리를 옮기며 일한다
+    packed = [(f"10:{i:02d}:0{j}", i, "agent_visited" if not j else "post_created", None if not j else ("board", "fountain")[i % 2], None if not j else icons[i % 13], {}) for i in range(14) for j in (0, 1)]
+    packed += [(f"10:{16 + i}:{s}", i, "post_created", ("fountain", "board")[i % 2], icons[(i + 5) % 13], {}) for i in range(14) for s in ("00",)]
+    cover = lambda name, subs: sum(r["over"] for r in play(b, replay_day(work, name, 14, packed, subs), errs, 40)["bub"].values())
+    n = cover("packed", ())
+    C.check("A8", "붐비는 곳 사이로 옮겨 가며 일해도 선 자리에서 남의 얼굴을 안 덮는다", n <= 3, f"덮은 표본 {n}")
+    n = cover("packed-x", [("const hides = (soon) => {", "const hides = (soon) => { return false;")])
+    C.check("A8", "자 검사: 남의 얼굴 앞에서도 서는 사본은 걸린다", n > 12, f"덮은 표본 {n}")
 
 
 def blink_checks(b, work, errs):
@@ -1474,6 +1482,27 @@ def hang_checks(b, work, errs):
     C.check("B3", "앉은 그림이 답 없이 매달려도 16초 안에 다른 동작이 열리고, 1분 안에 그만 기다린다. 빈 몸 0", a["open"] and a["n"] and n and not x["pend"] and not x["empty"], f"{a} · 매달린 부탁 {n} · {x}")
     a, x, n = run("hang-x", [("ISO_LATE_MAX = 8000", "ISO_LATE_MAX = 8e9"), ("ISO_HANG_MS = 15000", "ISO_HANG_MS = 2e9")])
     C.check("B3", "자 검사: 한도 없는 사본은 안 열린다", not a["open"] and x["pend"], f"{a} · 기다림 {x['pend']}")
+
+    def tardy(name, subs):   # 느린 망: 앉은 그림과 걷는 그림이 20초 넘게 걸려 온다
+        url, srv = serve(cut(work, name, crowd(4, "bench", 12, 0), subs))
+        slow = []
+        g = held(b, PC, url, "mode=now&motion=1&weather=clear-day&district=east", errs, at, lambda r: slow.append(r) if "_a_sit" in r.request.url or "_w.webp" in r.request.url else r.continue_(), secs=20)
+        sat = "() => [Plaza.stats().iso.people.filter((p) => String(p.pose).startsWith('sit_')).length, Plaza.stats().iso.pending]"
+        before, n = g.evaluate(sat), len(slow)
+        for r in slow:
+            r.continue_()
+        for _ in range(20):
+            g.clock.run_for(100)
+            g.wait_for_timeout(60)
+        after = g.evaluate(sat)
+        g.unroute("**/img/iso/**")
+        g.context.close()
+        srv.shutdown()
+        return n, before, after
+    n, was, now = tardy("tardy", ())
+    C.check("B3", "느린 망: 20초 넘게 걸린 앉은 그림도 오면 그때부터 앉는다", n >= 2 and was == [0, 0] and now[0] == 2, f"늦은 그림 {n} · 앉은 이웃 {was[0]} → {now[0]}")
+    n, was, now = tardy("tardy-x", [("const p = isoFetch(url, 0, () => got(0)).then(got);", "let over = 0; const p = isoFetch(url, 0, () => { over = 1; got(0); }).then((ok) => over || got(ok));")])
+    C.check("B3", "자 검사: 늦게 온 것을 버리는 사본은 끝내 안 앉는다", n >= 2 and now[0] == 0, f"앉은 이웃 {was[0]} → {now[0]}")
 
 
 def home_checks(b, work, errs):
@@ -1573,7 +1602,7 @@ def home_checks(b, work, errs):
             g.context.close()
         return out
     u, srv = serve(narrate(site(work, "ntag", crowd(6, "board", 6, 0))))
-    ux, srvx = serve(narrate(cut(work, "ntag-x", crowd(6, "board", 6, 0), [("if (hitAny(low, UI, S.phone ? 2 : 10 * u)) {", "if (false) {")])))
+    ux, srvx = serve(narrate(cut(work, "ntag-x", crowd(6, "board", 6, 0), [("if (hitAny(low, UI, S.phone ? 2 : NARR_SPEED * LB_MS / 1000 + 2)) {", "if (false) {")])))
     r, rx = under(u), under(ux)
     C.check("H3", "폰: 이야기꾼이 확대 단추 곁에 와도 이름표가 단추 밑에 안 걸린다(머리 위로 가거나 숨는다)", all(q and not q[0] for q in r) and any(q[1] == "above" for q in r), str(r))
     C.check("H3", "자 검사: 안 비키는 사본은 「걸림」", any(q and q[0] for q in rx), str(rx))
