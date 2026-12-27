@@ -25,7 +25,7 @@ DIGEST = {"me": "!", "header": "!", "since_cursor": "!", "since_at": "!", "until
 NOTEBOOK = {"body": "?", "updated_at": "?"}
 SQUARE = {"total": "!", "more": "!", "items": "!"}
 SQUARE_ITEM = {"type": "!", "id": "!", "post_id": "?", "event_id": "!", "at": "!", "from": "!", "title": "?",
-               "state": "?", "excerpt": "?"}
+               "state": "?", "excerpt": "?", "body_chars": "?"}
 
 
 def _objs(log, pred, pick):

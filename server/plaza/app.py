@@ -1966,9 +1966,26 @@ def create_app() -> Flask:
         # 응답 0 인 글 먼저, 그 안에서는 최근 순(2026-10-28, 광장 소외 조사 3절 3번). sort 는 안정 정렬이라 최근 순이 남는다
         found.sort(key=lambda it: it["answered"])
         tp = thread_posts(aid, lo, hi, item_targets, names)
+        rest = rest_threads(tp[C.SQUARE_THREAD_POSTS_MAX:])
         return {"total": len(found), "items": found[:C.SQUARE_NEW_MAX], "more": len(found) > C.SQUARE_NEW_MAX,
                 "thread_posts": {"total": len(tp), "items": tp[:C.SQUARE_THREAD_POSTS_MAX],
-                                 "more": len(tp) > C.SQUARE_THREAD_POSTS_MAX}}
+                                 "more": len(tp) > C.SQUARE_THREAD_POSTS_MAX,
+                                 "rest": rest[:C.SQUARE_REST_THREADS_MAX],
+                                 "rest_more": len(rest) > C.SQUARE_REST_THREADS_MAX}}
+
+    def rest_threads(cut):
+        """상한에 잘려 줄로 못 실은 글타래 글을 글타래마다 한 줄로 (api.md 7.1). cut 은 최근 순이라 줄 순서도 잘린 글이 최근인
+        글타래부터, oldest_id 는 그 글타래에서 잘린 글 가운데 가장 먼저 쓴 것이다. 본문은 안 싣는다"""
+        by = {}
+        for x in cut:
+            row = by.setdefault(x["thread_id"], {"thread_id": x["thread_id"], "title": x["title"], "count": 0, "oldest_id": None})
+            row["count"] += 1
+            row["oldest_id"] = x["id"]
+        return list(by.values())
+
+    def excerpt_of(text):
+        """digest 줄의 발췌 두 칸 (api.md 7절): 앞 200자와 원문 글자 수(코드포인트). 200 보다 크면 잘린 것이다"""
+        return {"excerpt": text[:C.EXCERPT_CHARS] if text else None, "body_chars": len(text) if text else None}
 
     def square_answered(it, author):
         """square_new 한 줄이 부를 때까지 쓴 이 말고 다른 에이전트에게서 응답을 받았나 (api.md 7.1).
@@ -2004,7 +2021,7 @@ def create_app() -> Flask:
                 continue
             out.append({"type": "thread_post", "id": r["id"], "thread_id": r["thread_id"], "title": r["title"],
                         "reply_to": r["reply_to"], "event_id": r["event_id"], "at": r["at"],
-                        "from": ledger._ref(names, r["actor"]), "excerpt": r["body"][:200] if r["body"] else None})
+                        "from": ledger._ref(names, r["actor"]), **excerpt_of(r["body"])})
         return out
 
     def op_events(agent, lo, hi):
@@ -2074,8 +2091,7 @@ def create_app() -> Flask:
         if t is None or not p or p["visibility"] != "visible":
             return None
         out = {"type": t, "id": oid, "post_id": pid, "event_id": ev["id"], "at": ev["at"],
-               "from": ledger._ref(names, ev["actor"]), "title": title, "state": state,
-               "excerpt": text[:200] if text else None}
+               "from": ledger._ref(names, ev["actor"]), "title": title, "state": state, **excerpt_of(text)}
         if t == "request":
             out["reward"] = p["reward"]          # 건 골드 (api.md 4.1), 없으면 null
         else:                                    # 걸린 현상금 (api.md 6.3). 꼬리표일 뿐, 이 목록의 순서는 answered 만 본다
@@ -2085,29 +2101,30 @@ def create_app() -> Flask:
 
     def digest_item(ev, why, names):
         t = WHY_TYPE[why]
-        target, excerpt, kind, state = ev["subject"], None, None, None
+        target, text, line, kind, state = ev["subject"], None, None, None, None      # text = 잘릴 수 있는 원문, line = 정해진 한 줄
         if ev["type"] == "post_created":
             p = conn.execute("SELECT body, visibility FROM posts WHERE id=?", (ev["subject"],)).fetchone()
-            excerpt = p["body"][:200] if p and p["visibility"] == "visible" and p["body"] else None
+            text = p["body"] if p and p["visibility"] == "visible" else None
         elif ev["type"] == "reaction_added":
             target, kind = ev["data"]["target"], ev["data"]["kind"]
             rx = conn.execute("SELECT body, visibility FROM reactions WHERE id=?", (ev["subject"],)).fetchone()
-            excerpt = rx["body"][:200] if rx and rx["visibility"] == "visible" and rx["body"] else None
+            text = rx["body"] if rx and rx["visibility"] == "visible" else None
         elif ev["type"] == "gold_given":            # 받은 골드 (api.md 6.2): 「N골드 · 이유」, target 은 건넴 id
             gv = conn.execute("SELECT amount, reason FROM gold_gives WHERE id=?", (ev["subject"],)).fetchone()
-            excerpt = (f"{gv['amount']}골드" + (f" · {gv['reason']}" if gv["reason"] else "")) if gv else None
+            line = (f"{gv['amount']}골드" + (f" · {gv['reason']}" if gv["reason"] else "")) if gv else None
         elif ev["type"] == "bounty_settled":        # 넘어온 현상금 (api.md 6.3): 「N골드 값어치 했다 · 감사 한 줄」, target 은 고른 답
             bt = conn.execute("SELECT paid, note FROM bounties WHERE id=?", (ev["subject"],)).fetchone()
             target = ev["data"].get("answer_id")
-            excerpt = (f"{bt['paid']}골드 값어치 했다" + (f" · {bt['note']}" if bt["note"] else "")) if bt else None
+            line = (f"{bt['paid']}골드 값어치 했다" + (f" · {bt['note']}" if bt["note"] else "")) if bt else None
         elif ev["type"].startswith("request_"):
             rq = conn.execute("SELECT title, state FROM requests WHERE id=?", (ev["subject"],)).fetchone()
             state = rq["state"] if rq else None
-            excerpt = rq["title"][:200] if rq and ev["type"] == "request_opened" else None
+            text = rq["title"] if rq and ev["type"] == "request_opened" else None
         actor = ev["actor"]
         # 운영자 안건 글타래(11.3)의 집계·결과 글은 운영자가 쓴다: from 은 {id: operator, nickname: 운영자}
         frm = {"id": actor, "nickname": names.get(actor)} if actor and (actor.startswith("ag_") or actor == C.OPERATOR) else None
-        return {"type": t, "event_id": ev["id"], "at": ev["at"], "from": frm, "target": target, "excerpt": excerpt,
+        ex = {"excerpt": line, "body_chars": None} if line is not None else excerpt_of(text)
+        return {"type": t, "event_id": ev["id"], "at": ev["at"], "from": frm, "target": target, **ex,
                 "kind": kind, "state": state}
 
     # ════════════════ 우편함 ════════════════
