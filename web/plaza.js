@@ -6047,7 +6047,7 @@
     const [x, y] = zoom.home(), [w, h] = zoom.seen();
     return { left: x - w / 2, right: x + w / 2, top: y - h / 2, bottom: y + h / 2 };
   }
-  const NARR_TRAP_MS = 12000;
+  const NARR_TRAP_MS = 12000, NARR_NOOK_MS = 25000;
   function isoNarrChoose(about, d, k, leg, a, said, now, B) {
     let open = isoNarrCells(d, a, true, B);
     if (NR.st && NR.st.d === d && NR.st.next && NR.st.until - now < NARR_LOOK_MS) {   // 곧 나갈 때다: 갔다가도 제때 문에 닿는 칸만(문 쪽 칸이 남는다)
@@ -6055,10 +6055,13 @@
       if (due.length) open = Object.assign(due, { tight: open.tight, seen: open.seen });
     }
     // 폰: 화면을 옮겨 이야기꾼이 밖에 남았거나 문 쪽에 있거나, 곧은 길로는 코앞만 오갈 수 있다. 다시 세우지 않고 이웃을 돌아 걸어서 화면 안의 떨어진 칸으로 간다
-    if (S.phone && (!open.seen || !open.some((p) => Math.hypot(p[0] - a[0], p[1] - a[1]) >= NARR_STEP))) {
+    const near = S.phone && !open.some((p) => Math.hypot(p[0] - a[0], p[1] - a[1]) >= NARR_STEP);
+    if (!near || !open.seen || !open.length) NR.nook = null; else if (!NR.nook || NR.nook > now) NR.nook = now;
+    if (S.phone && (!open.seen || (near && !(NR.nook && now - NR.nook < NARR_NOOK_MS)))) {   // 보이는 작은 틈이면 25초까지는 거기서 노닌다
+      NR.nook = null;
       const D = DISTRICTS.find((x) => x.id === d), V = isoNarrView(), R = rng(`${about}~${d}~in~${k}~${leg}`), r = [V.left + (V.right - V.left) * (0.15 + 0.7 * R()), V.top + (V.bottom - V.top) * (0.4 + 0.5 * R())];
       const c = isoNarrCells(d, r, false, B), floor = isoNarrFloor(D, true), away = floor[Math.floor(R() * floor.length)];
-      const to = (c.seen && c.find((p) => Math.hypot(p[0] - a[0], p[1] - a[1]) >= NARR_STEP)) || (open.some((p) => Math.hypot(p[0] - a[0], p[1] - a[1]) >= NARR_STEP) ? null : isoNarrCells(d, away, null, { ...B, near: B.bare }).find((p) => Math.hypot(p[0] - a[0], p[1] - a[1]) >= NARR_STEP));
+      const to = (c.seen && c.find((p) => Math.hypot(p[0] - a[0], p[1] - a[1]) >= NARR_STEP)) || (!near ? null : isoNarrCells(d, away, null, { ...B, near: B.bare }).find((p) => Math.hypot(p[0] - a[0], p[1] - a[1]) >= NARR_STEP));
       if (to && !(NR.st && narrSpare(NR.st, to, now + isoNarrRoad(D, a, to).len / NARR_SPEED * 1000) < 0)) { const w = isoNarrRoad(D, a, to).pts; return { i: -1, p: w[0], via: w.slice(1), stuck: true, road: true }; }
     }
     // 걷다가 이웃 사이에 갇혔다(한 번에 NARR_STEP 만큼 걸을 데가 없다): 잠깐 기다려 보고, 그대로면 이웃 뒤로 빠져나가 넓은 곳으로 간다
@@ -6181,7 +6184,7 @@
         // 나갈 길이 하나도 없는 자리에서 시작하면 이웃이 비켜날 때까지 내내 서 있는다(폰 중앙: 확대 단추가 오른쪽을 덮어 한 곳만 남을 때, 12-25)
         const ways = all.filter((p) => all.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) > 50 && narrPathClear(p, q, B))), can = ways.length ? ways : all;
         at = (can.find((p) => narrSide(p, B)) || can[0] || r).slice();
-        if (ISO) { const q = NR.keep && NR.keep.d === d && NR.keep.from === home.from ? NR.keep.p.slice() : null; NR.trap = null; open = isoNarrOpen(home, d, r, B, k * NARR_SLOT_MS, now, q); at = open.p.slice(); }
+        if (ISO) { const q = NR.keep && NR.keep.d === d && NR.keep.from === home.from ? NR.keep.p.slice() : null; NR.trap = NR.nook = null; open = isoNarrOpen(home, d, r, B, k * NARR_SLOT_MS, now, q); at = open.p.slice(); }
       }
       // 이웃을 돌아 걷는 길(slip·road)은 칸이 바뀌어도 이어 걷는다
       const rest = on && (on.slip || on.road) ? [...(on.walking ? [on.b] : []), ...(on.via || [])] : null;

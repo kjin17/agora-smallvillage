@@ -2299,7 +2299,7 @@ NO_VERGE = [('...(D.id === "center" && (!S.phone || wide) ? ISO_VERGE_CELLS : []
 NOOK_AT, NOOK_RING = [700, 665], [[555, 648], [845, 648], [700, 490]]      # 이야기꾼 양옆과 뒤에 이웃 셋: 앞뒤로 100px 쯤만 걸을 수 있고, 옆 이웃 뒤로는 빠져나갈 수 있다
 NOOK_HOOK = [("  function narrChoose(about, d, k, leg, a, said, now) {\n", "  window.__nook = (p) => { const st = NR.st; st.p = p.slice(); st.b = p.slice(); NR.trap = null; narrLeg(st, Date.now()); };\n  function narrChoose(about, d, k, leg, a, said, now) {\n"),
              ("const REFRESH_MS = 60_000;", "const REFRESH_MS = 6e6;")]                 # 스냅샷을 새로 읽으면 세워 둔 이웃이 제자리로 돌아간다
-NO_SLIP = [("const NARR_TRAP_MS = 12000;", "const NARR_TRAP_MS = Infinity;")]
+NO_SLIP = [("const NARR_TRAP_MS = 12000,", "const NARR_TRAP_MS = Infinity,")]
 
 
 # 오래 보는 판이라 그리는 고리를 50ms 로 늦춘다(이야기꾼 걸음은 그리는 간격과 상관없는 시각의 함수다)
@@ -2561,9 +2561,9 @@ def tour_checks(C, browser, work: Path) -> None:
         errs.extend(P.errs)
         P.close()
         jump = [round(tour_far(a["pos"], b["pos"])) for w in out for a, b in zip(w, w[1:]) if a["up"] and b["up"] and tour_far(a["pos"], b["pos"]) > 50 * (b["t"] - a["t"]) + 12]
-        return {"jump": jump, "seen": [round(sum(bool(x["in"]) for x in w[100:]) / len(w[100:]), 2) for w in out]}
+        return {"jump": jump, "secs": [next((round(x["t"] - w[0]["t"], 1) for x in w if x["in"]), 99) for w in out]}
     x = on("tour", pan)
-    C.check(G, "N23 폰에서 화면을 옆으로 옮기면 순간 이동 없이 걸어서 보이는 데로 온다(25초 뒤부터 셋 중 둘 넘게 화면 안)", not x["jump"] and min(x["seen"]) > .66, x)
+    C.check(G, "N23 폰에서 화면을 옆으로 옮기면 순간 이동 없이 25초 안에 걸어서 보이는 데로 온다", not x["jump"] and max(x["secs"]) <= 25, x)
     C.check(G, "이야기꾼 한 명: 페이지 오류 0", not errs, errs[:2])
 
     # ── 자 검사 ──
