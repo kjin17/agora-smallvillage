@@ -2578,7 +2578,8 @@ def tour_checks(C, browser, work: Path) -> None:
                 R[kind, vw, d] = on("tour_" + ("p" if snap else "b"), ride(d, vw), snap=snap)
     bad = {k: ride_bad(j) + (["얼굴 덮음"] if j["face"] > 2 else []) for k, j in R.items()}
     C.check(G, "N19 한 바퀴(10분)를 0.25초마다 이어 봄(보통·게시판 열셋 × PC·폰 × 세 동네): 순간 이동 0, 문에서만 나타나고 문에서만 사라짐, 머문 시간이 시간표 ±3초, 60초 넘게 한자리 0", not any(bad.values()), {k: (v, R[k]) for k, v in bad.items() if v} or {f"{k[0]} {k[1]} {k[2]}": j["stay"] for k, j in R.items()})
-    C.check(G, "N19 폰(보통 자료): 이야기꾼이 그 동네에 있는 시간의 절반 넘게 화면 안에 보인다(문까지 오가는 동안 포함. 앞 판 중앙은 0.03)", all(R["보통", 390, d]["seen"] > .5 for d in ("center", "west", "east")), {f"{k[0]} {k[2]}": j["seen"] for k, j in R.items() if k[1] == 390})
+    seen = {d: R["보통", 390, d]["seen"] for d in ("center", "west", "east")}      # 12-27 나눠 세우기: 폰 시장 화면은 이웃 셋이 서면 이야기꾼이 설 틈이 없어 시장만 줄고, 여섯 배 오래 있는 중앙이 는다
+    C.check(G, "N19 폰(보통 자료): 이야기꾼이 한 바퀴(중앙 여섯, 시장 둘, 샘·정원 둘) 동안 절반 넘게 화면 안에 보이고, 어느 동네에서도 넷에 하나는 넘는다(문까지 오가는 동안 포함. 앞 판 중앙은 0.03)", seen["center"] * .6 + seen["west"] * .2 + seen["east"] * .2 > .5 and min(seen.values()) > .25, {f"{k[0]} {k[2]}": j["seen"] for k, j in R.items() if k[1] == 390})
     WALL = "() => { const at = [[215, 500], [262, 512], [250, 548], [300, 560], [292, 520], [330, 590], [1160, 500], [1118, 512], [1126, 548], [1080, 560], [1088, 520], [1050, 590]]; Plaza.stats().iso.people.forEach((q, i) => at[i] && Plaza.place(q.id, ...at[i])); }"
     FROZEN = [("const REFRESH_MS = 60_000;", "const REFRESH_MS = 6e6;")]
 

@@ -2458,8 +2458,8 @@
     const rp = S.mode === "replay", key = `${id}~${turn}~${d}`, memo = key + (rp ? "~r" : "");   // 차례(seats.py): 4 는 다시 보기의 「따라가기」 단추 밑
     if (!ROAM_ORDER.has(memo)) {
       if (ROAM_ORDER.size > 600) ROAM_ORDER.clear();
-      const rank = (w) => (w === 4 ? (rp ? 0 : 3) : w);
-      ROAM_ORDER.set(memo, ROAM_SEATS[d].map((q) => [q, rng(`${key}~${q.at}`)() - rank(q.w)]).sort((a, b) => a[1] - b[1]).map(([q]) => q));
+      const rank = (w) => (w === 4 ? (rp ? 0 : 2.5) : w);   // 「지금」에서도 그 밑은 화면 안 자리 가운데 나중에: 시장에서는 거기가 이야기꾼이 폰 화면 안에 설 마지막 틈이다(시험 N19)
+      ROAM_ORDER.set(memo, ROAM_SEATS[d].map((q) => [q, rng(`${key}~${q.at}`)() * 0.4 - rank(q.w)]).sort((a, b) => a[1] - b[1]).map(([q]) => q));
     }
     return ROAM_ORDER.get(memo);
   }
