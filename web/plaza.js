@@ -630,6 +630,7 @@
       if (ISO) { refit(); isoShow(d.i); }
       reset();
       drawMap();
+      if (ISO && !S.motion && S.P && NR.cur) drawNarr(true);   // 다시 그리는 고리가 없다
       return true;
     }
     /** 따라가기 카메라(N3): 그 자리로 미끄러져 간다(연출 켬일 때만 불린다). 가운데가 다른 동네면 그 동네로 */
@@ -762,7 +763,7 @@
       gestureNear: (t, ms) => Math.abs(t - toggled) < ms || Math.abs(t - dragEnd) < ms,
       state: () => ({ z, cx, cy, fit, x0, d: DISTRICTS[distOf(x0)].id, auto, ...(ISO ? { zMin: zMin(), zMax: zMax(), phone: !!view } : {}) }),
       // 판정 도구 자 검사용: 틀린 확대 상태를 일부러 만든다. 가운데가 다른 동네면 그 동네로 간다
-      set(nz, ncx = cx, ncy = cy) { auto = false; home0 = false; z = nz; x0 = DISTRICTS[distOf(ncx)].x0; cx = ncx; cy = ncy; if (ISO) { refit(); isoShow(distOf(x0)); } apply(); drawMap(); },
+      set(nz, ncx = cx, ncy = cy) { auto = false; home0 = false; z = nz; x0 = DISTRICTS[distOf(ncx)].x0; cx = ncx; cy = ncy; if (ISO) { refit(); isoShow(distOf(x0)); } apply(); drawMap(); if (ISO && !S.motion && S.P && NR.cur) drawNarr(true); },
     };
   })();
 
@@ -1402,7 +1403,7 @@
         const x = S.phone ? x0 : Math.max(d.x0 + 8 + w / 2, Math.min(d.x0 + W - 8 - w / 2, x0));
         if (e.dataset.at !== x.toFixed(1)) { e.dataset.at = x.toFixed(1); e.style.left = `${x.toFixed(1)}px`; }
         const b = box(x, w, y - hh, y);
-        e.classList.toggle("behind", figs.some((q) => overlap(b, box(q.x, q.h * 0.6, q.y - q.h, q.y))));   // 지나가는 이웃을 가리지 않게 그동안 뒤로
+        e.classList.toggle("behind", figs.some((q) => overlap(b, box(q.x, q.h * 0.6, q.y - q.h, q.y))) || !!(nface && overlap(b, nface)));   // 지나가는 이웃을 가리지 않게 그동안 뒤로
         done.push(b);
       }
       if (ntag) done.push(ntag);
@@ -2701,6 +2702,7 @@
       const x = ((f.pos[0] - DISTRICTS[d].x0) / W) * 100, y = (f.pos[1] / H) * 100;
       b.dots += `<i class="${f.bubble ? "t" : ""}" style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}%"></i>`;
     }
+    if (ISO && NR.where) by[DISTRICTS.findIndex((d) => d.id === NR.where)].dots += '<u class="pz-mnarr">📜</u>';   // 이야기꾼이 있는 동네(이웃 점과 달리 칸 모서리에 고정된 두루마리)
     // 단추는 한 번만 만들고 안만 고친다: 4번/초 다시 그려도 누르는 중인 단추가 바뀌지 않게 (안쪽은 pointer-events 없음)
     if (el.children.length !== DISTRICTS.length) {
       el.innerHTML = DISTRICTS.map((d) => `<button type="button" role="tab" data-to="${d.id}"><span class="pz-mm"></span><b>${d.name}</b><em></em></button>`).join("");
@@ -2711,7 +2713,7 @@
       const cls = (i === cur ? "on" : "") + (i !== cur && b.talk ? " hot" : "");
       if (btn.className !== cls) btn.className = cls;
       btn.setAttribute("aria-selected", String(i === cur));
-      btn.setAttribute("aria-label", `${d.name} · ${b.n}명${b.talk ? ` · 말풍선 ${b.talk}` : ""}`);
+      btn.setAttribute("aria-label", `${d.name} · ${b.n}명${b.talk ? ` · 말풍선 ${b.talk}` : ""}${ISO && NR.where === d.id ? " · 이야기꾼 있음" : ""}`);
       const mm = btn.firstElementChild;
       if (mm.dataset.h !== b.dots) { mm.dataset.h = b.dots; mm.innerHTML = b.dots; }
       btn.lastElementChild.textContent = String(b.n);
@@ -5750,6 +5752,19 @@
     const near = [story(k - 1), story(k + 1)], rest = elig.filter((i) => !near.includes(i));
     return { line: rest.length ? rest[0] : near[0], notice: null };
   }
+  // ── 한 명이 세 동네를 돈다 (12-27, 입체만. 앞 판 화면은 보는 동네에 늘 있다) ──
+  // 어느 동네에 있는지는 시계만으로 정한다: 누가 어디서 보든 같은 때 같은 동네다. 이어진 길 순서로 돌고, 한 바퀴가 꼭 10분이라 매시 0분에 중앙에서 시작한다.
+  // 머무는 시간은 칸(NARR_SLOT_MS)의 배수: 동네를 넘는 때와 마디가 바뀌는 때가 같다
+  const NARR_TOUR = [["center", 180], ["west", 120], ["center", 180], ["east", 120]], NARR_ROUND_MS = NARR_TOUR.reduce((n, q) => n + q[1] * 1000, 0);
+  const NARR_LOOK_MS = 60000, NARR_EARLY_MS = 1000, NARR_LATE_MS = 20000, NARR_GAP_MS = 3000;   // 나설 때를 재기 시작하는 때, 문에 먼저 닿아 두는 몫, 늦어도 걸어 나가게 두는 시간, 이만큼 안 그렸으면(뒤로 간 탭) 새로 연 셈
+  /** 시각 t 에 이야기꾼이 있는 곳 {d, from, until, prev, next}. 연출 끔은 움직이지 않는 화면이라 늘 중앙 */
+  function narrHome(t) {
+    if (!S.motion || NARR_TOUR.length < 2) return { d: NARR_TOUR[0][0], from: -Infinity, until: Infinity, prev: null, next: null };
+    let r = t % NARR_ROUND_MS, i = 0;
+    while (r >= NARR_TOUR[i][1] * 1000) { r -= NARR_TOUR[i][1] * 1000; i += 1; }
+    const n = NARR_TOUR.length;
+    return { d: NARR_TOUR[i][0], from: t - r, until: t - r + NARR_TOUR[i][1] * 1000, prev: NARR_TOUR[(i + n - 1) % n][0], next: NARR_TOUR[(i + 1) % n][0] };
+  }
   const narrWords = (st) => (st.notice === null ? NR.cur.lines[st.line].text : NARR_NOTICES[st.notice]);
   /** 처음 나타나는 자리(순수 함수): 날짜·동네·칸 번호 씨앗 */
   const narrRoot = (about, d, k) => Math.floor(rng(`${about}~${d}~root~${k}`)() * NARR_SPOTS[d].length);
@@ -5807,6 +5822,7 @@
       put({ left: cx - h * 0.35, right: cx + h * 0.35, top: foot - h, bottom: foot });
       for (const [x, y, t] of way) for (const r of mine) pass.push({ ...shiftBox(r, (x - f.target[0]) * k, (y - f.target[1]) * k), from: t - NARR_PASS_MS, to: t + NARR_PASS_MS });
     }
+    if (ISO) { const V = zoom.box(), wr = document.getElementById("pzWrap").getBoundingClientRect(), at = (b) => ({ left: wr.left + (b.left - V.left) * k, right: wr.left + (b.right - V.left) * k, top: wr.top + (b.top - V.top) * k, bottom: wr.top + (b.bottom - V.top) * k }); near.push(...narrKeepBoxes(distOf(zoom.state().x0), 1 / k).flat().map(at)); }
     const fixed = [...document.querySelectorAll(NARR_FIXED)].filter((e) => !(ISO && (e.classList.contains("off") || e.id === "pzCorner"))).map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
     return { near, fixed, pass };
   }
@@ -5861,18 +5877,23 @@
     ISO_VERGE.forEach(([x0, y0], i) => { const [x1, y1] = ISO_VERGE[(i + 1) % ISO_VERGE.length]; if ((y0 > y) !== (y1 > y) && x < (x1 - x0) * (y - y0) / (y1 - y0) + x0) c = !c; });
     if (c && !ISO_BUSH.some(([l, r, t, b]) => x > l - 16 && x < r + 16 && y > t - 4 && y < b + 2)) ISO_VERGE_CELLS.push([x, y]);
   }
+  // 노점 상인이 설 자리(노점마다 왼쪽 옆 바닥): 이야기꾼은 서 있는 이웃처럼 비켜 다닌다. [발끝 x, y] 세계 좌표
+  const NARR_KEEP = ISO_ITEMS.filter((it) => it.t === "stall").map((it) => { const c = it.foot.reduce((a, b) => (b[0] < a[0] ? b : a)); return [c[0] - 14, c[1] + 22]; });
+  /** 그 자리의 [몸, 이름표] 상자. u = 글자 1px 의 장면 크기 */
+  const narrKeepBoxes = (i, u) => NARR_KEEP.filter((p) => distOf(p[0]) === i).map(([x, y]) => { const h = heightAt(y, x); return [box(x, h * 0.7, y - h, y), box(x, 76 * u, y + 4, y + 4 + 16 * u)]; });
   const isoNarrFloor = (D) => [...D.iso.narr, ...D.iso.free, ...(D.id === "center" && !S.phone ? ISO_VERGE_CELLS : [])].map((p) => isoAt(D.i, p));
   /** 다음에 갈 자리(said = 이 칸 마디를 말풍선으로 이미 말함 → 말풍선 자리를 안 따진다): 몸이 설 수 있고 길이 트인 곳 가운데 말풍선이 들어가는 곳 먼저, 가까운 NARR_NEAR 개 중 씨앗으로 하나.
       길이 트인 곳이 없는데 지금 자리가 이웃과 겹치면 가장 가까운 빈 자리로 비켜난다. 그마저 없으면 stuck(제자리) */
   /** 입체 이야기꾼 자리: 제 자리와 설 수 있는 칸(free)을 다 후보로 두고, 이웃의 정해진 자리·이름표(서성이는 폭까지)와 안 닿는 칸을 셈으로 고른다.
       말풍선이 들어가는지와 무대 위 단추는 가까운 몇 곳만 실제로 잰다. 폰은 지금 보이는 화면 안을 먼저. from = 여기서 걸어갈 곳(길이 물건과 이웃에 안 막힘) */
   function isoNarrCells(d, a, from, B) {
-    const D = DISTRICTS.find((x) => x.id === d), px = 1 / narrK(), u = Math.min(ISO_TAG_U[D.i], px * (S.phone ? 1 : 12.5 / 11)), V = zoom.box(), g = NARR_BODY_GAP, near = (p) => Math.hypot(p[0] - a[0], p[1] - a[1]);
+    const D = DISTRICTS.find((x) => x.id === d), px = 1 / narrK(), u = Math.min(ISO_TAG_U[D.i], px * (S.phone ? 1 : 12.5 / 11)), V = S.phone ? isoNarrView() : zoom.box(), g = NARR_BODY_GAP, near = (p) => Math.hypot(p[0] - a[0], p[1] - a[1]);
     const others = [];
     for (const f of S.agents.values()) if (f.shown && !f.crowd && f.target && distOf(f.target[0]) === D.i) {
       const pace = S.motion && PACERS.has(f.zone) && !f.dim && !f.rest;
       for (const b of strollBoxes(f, f.target, false, u)) others.push(pace ? { left: b.left - 22, right: b.right + 22, top: b.top - 7, bottom: b.bottom + 7 } : b);
     }
+    others.push(...narrKeepBoxes(D.i, u).flat());
     const mine = ([x, y]) => { const h = heightAt(y, x); return [box(x, h * 0.6, y - h, y), box(x, 84 * Math.min(u, px), y + 4, y + 4 + (S.phone ? 19 : 25) * Math.min(u, px))]; };
     const clear = (p) => { const m = mine(p); return !others.some((b) => m.some((q) => overlap(q, b, g))); };
     const seen = (p, tag) => { const m = mine(p); return m[0].left > V.left && m[0].right < V.right && m[0].top > V.top && (tag ? m[1] : m[0]).bottom < V.bottom; };
@@ -5893,7 +5914,7 @@
       return out.length ? out : tight;
     };
     if (typeof from === "function") { const q = all.find(([p, n]) => n >= NARR_STEP && from(p) && roomy(p) && narrStands(p, B)); return q ? [q[0]] : []; }   // 빠져나갈 곳 하나
-    if (S.phone) for (const tag of [true, false]) { const vis = pick(all.filter(([p]) => seen(p, tag))); if (vis.length) return vis; }   // 이름표까지 보이는 칸 → 몸이 보이는 칸
+    if (S.phone) for (const tag of [true, false]) { const vis = pick(all.filter(([p]) => seen(p, tag))); if (vis.length) { vis.seen = true; return vis; } }   // 이름표까지 보이는 칸 → 몸이 보이는 칸
     return pick(all);
   }
   /** 바닥이 꽉 찼을 때: 얼굴끼리는 안 겹치고 이름표가 가장 덜 걸리는 칸에 선다(자리가 나면 다음 걸음에 옮긴다) */
@@ -5921,9 +5942,109 @@
     }
     return way;
   }
+  // 문까지 가는 길: 바닥을 칸(16×10)으로 나눠 목적지에서 거꾸로 가장 싼 길을 셈한다. 남의 얼굴을 덮는 칸은 아주 비싸고(다른 길이 없을 때만), 몸·이름표에 닿는 칸은 조금 비싸다(이웃 뒤나 발치로 지난다).
+  // 곧은 길(isoNarrCells)만으로는 붐비는 중앙에서 문에 못 닿는다
+  const NARR_GX = 16, NARR_GY = 10, NARR_NX = Math.ceil(W / NARR_GX), NARR_NY = 90, NARR_MASK = [];
+  const narrCell = (D, [x, y]) => [Math.floor((x - D.x0) / NARR_GX), Math.floor(y / NARR_GY)], narrSpot = (D, i) => [D.x0 + (i % NARR_NX + 0.5) * NARR_GX, (Math.floor(i / NARR_NX) + 0.5) * NARR_GY];
+  /** 칸마다 0 = 못 지남(바닥 밖·물건), 1 = 이웃이 서는 바닥, 1.8 = 그 밖(물건 뒤나 가장자리: 되도록 안 간다) */
+  function isoNarrMask(D) {
+    if (NARR_MASK[D.i]) return NARR_MASK[D.i];
+    const m = new Float32Array(NARR_NX * NARR_NY), good = [...D.iso.free, ...D.iso.narr, ...(D.id === "center" ? ISO_VERGE_CELLS : [])].map((p) => isoAt(D.i, p));
+    const solid = ISO_ITEMS.filter((it) => it.d === D.i && it.t !== "arch" && it.t !== "mound");
+    const inside = (P, x, y) => { let c = false; P.forEach(([x0, y0], i) => { const [x1, y1] = P[(i + 1) % P.length]; if ((y0 > y) !== (y1 > y) && x < (x1 - x0) * (y - y0) / (y1 - y0) + x0) c = !c; }); return c; };
+    const gap = (P, x, y) => Math.min(...P.map(([x0, y0], i) => { const [x1, y1] = P[(i + 1) % P.length], dx = x1 - x0, dy = (y1 - y0) * 2, u = Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * 2 * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(x - x0 - dx * u, (y - y0) * 2 - dy * u); }));
+    for (let i = 0; i < m.length; i++) { const p = narrSpot(D, i); if (isoFloor(p)) m[i] = 1.8; }
+    for (const p of good) { const [c, r] = narrCell(D, p); for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (c + a >= 0 && c + a < NARR_NX && r + b >= 0 && r + b < NARR_NY) m[(r + b) * NARR_NX + c + a] = 1; }
+    for (let i = 0; i < m.length; i++) if (m[i]) { const [x, y] = narrSpot(D, i); if (solid.some((it) => inside(it.foot, x, y) || gap(it.foot, x, y) < 12)) m[i] = 0; }
+    return (NARR_MASK[D.i] = m);
+  }
+  /** goal 까지의 길 셈판. 이웃의 정해진 자리가 그대로면 앞에 셈한 것을 쓴다 */
+  function isoNarrField(D, goal) {
+    const folk = [...S.agents.values()].filter((f) => f.shown && !f.crowd && f.target && distOf(f.target[0]) === D.i), sig = `${D.i}|${goal}|${folk.map((f) => f.id + f.target.map(Math.round)).join()}`;
+    if (NR.field && NR.field.sig === sig) return NR.field;
+    const mask = isoNarrMask(D), n = mask.length, w = new Float32Array(n), far = new Float64Array(n).fill(Infinity), next = new Int32Array(n).fill(-1), h = heightAt(0, goal[0]);
+    const seats = folk.map((f) => { const pace = PACERS.has(f.zone) && !f.dim && !f.rest ? 7 : 0, c = isoFace(f, ...f.target); return { y: f.target[1] - pace, face: { left: c.left - pace * 3, right: c.right + pace * 3, top: c.top - pace, bottom: c.bottom + pace }, all: strollBoxes(f, f.target, false) }; });
+    for (const [b, t] of narrKeepBoxes(D.i, ISO_TAG_U[D.i])) seats.push({ y: b.bottom, face: { ...b, bottom: b.top + (b.bottom - b.top) * 0.64 }, all: [b, t] });
+    for (let i = 0; i < n; i++) if (mask[i]) {
+      const [x, y] = narrSpot(D, i), b = box(x, h * 0.6, y - h, y);
+      w[i] = mask[i] + (seats.some((q) => y > q.y && overlap(b, q.face, 4)) ? 40 : 0) + (seats.some((q) => q.all.some((r) => overlap(b, r, 4))) ? 1.5 : 0);
+    }
+    const near = (p) => { let best = -1, far2 = Infinity; for (let i = 0; i < n; i++) if (w[i]) { const [x, y] = narrSpot(D, i), q = Math.hypot(x - p[0], (y - p[1]) * 2) + (w[i] > 20 ? 60 : 0); if (q < far2) { far2 = q; best = i; } } return best; };
+    const heap = [], push = (c, i) => { let k = heap.length; heap.push([c, i]); while (k) { const q = (k - 1) >> 1; if (heap[q][0] <= heap[k][0]) break; [heap[q], heap[k]] = [heap[k], heap[q]]; k = q; } };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { let q = 2 * k + 1; if (q >= heap.length) break; if (q + 1 < heap.length && heap[q + 1][0] < heap[q][0]) q += 1; if (heap[k][0] <= heap[q][0]) break; [heap[q], heap[k]] = [heap[k], heap[q]]; k = q; } } return top; };
+    const g = near(goal);
+    if (g >= 0) { far[g] = 0; push(0, g); }
+    while (heap.length) {
+      const [c, i] = pop(), x = i % NARR_NX, y = Math.floor(i / NARR_NX);
+      if (c > far[i]) continue;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const X = x + dx, Y = y + dy, j = Y * NARR_NX + X;
+        if ((!dx && !dy) || X < 0 || X >= NARR_NX || Y < 0 || Y >= NARR_NY || !w[j]) continue;
+        const q = c + Math.hypot(dx * NARR_GX, dy * NARR_GY) * (w[i] + w[j]) / 2;
+        if (q < far[j]) { far[j] = q; next[j] = i; push(q, j); }
+      }
+    }
+    return (NR.field = { sig, D, goal, w, far, next, near });
+  }
+  /** a 에서 goal 까지 걷는 점들과 길이(세계 px). 길이 없으면 물건만 돌아가는 길 */
+  function isoNarrRoad(D, a, goal) {
+    const F = isoNarrField(D, goal), at = (p) => { const [c, r] = narrCell(D, p); return c < 0 || r < 0 || c >= NARR_NX || r >= NARR_NY ? 0 : F.w[r * NARR_NX + c]; }, long = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1]);
+    const cost = (p, q) => { const m = long(p, q), n = Math.max(1, Math.ceil(m / 8)); let sum = 0; for (let i = 0; i <= n; i++) { const v = at([p[0] + (q[0] - p[0]) * i / n, p[1] + (q[1] - p[1]) * i / n]); if (!v && i && i < n) return Infinity; sum += v || 1; } return sum / (n + 1) * m; };
+    let pts = [], i = F.near(a);
+    if (i >= 0 && F.far[i] < Infinity) {
+      const raw = [a.slice()];
+      for (; i >= 0; i = F.next[i]) raw.push(narrSpot(D, i));
+      raw.push(goal.slice());
+      const run = [0];
+      for (let k = 1; k < raw.length; k++) { const c = cost(raw[k - 1], raw[k]); run.push(run[k - 1] + (c < Infinity ? c : long(raw[k - 1], raw[k]) * 1.8)); }
+      for (let k = 0; k < raw.length - 1;) { let j = raw.length - 1; while (j > k + 1 && cost(raw[k], raw[j]) > (run[j] - run[k]) * 1.02) j -= 1; pts.push(raw[j]); k = j; }   // 곧게 갈 수 있는 데까지 편다
+    } else pts = isoRoute(a, goal).map((p) => p.slice());
+    let len = 0, q = a;
+    for (const p of pts) { len += long(q, p); q = p; }
+    return { pts, len };
+  }
+  /** 동네 d 에서 옆 동네 to 로 가는 문 [문 자리, 안쪽 길목] */
+  const isoNarrDoor = (d, to) => { const i = DISTRICTS.findIndex((x) => x.id === d); return DISTRICTS[i].iso.doors[DISTRICTS.findIndex((x) => x.id === to) > i ? 1 : 0].map((p) => isoAt(i, p)); };
+  /** p 에서 다음 동네 문까지 걷는 점들과 길이 */
+  function isoNarrOut(st, p) {
+    const D = DISTRICTS.find((x) => x.id === st.d), [door, inner] = isoNarrDoor(st.d, st.next), r = isoNarrRoad(D, p, inner);
+    return { pts: [...r.pts, door], len: r.len + Math.hypot(door[0] - inner[0], door[1] - inner[1]) };
+  }
+  /** 시각 t 에 p 에서 나서면 문에 닿고 남는 시간(ms). 0 아래면 지금 나서야 한다 */
+  const narrSpare = (st, p, t) => (!st.next || st.until - t > NARR_LOOK_MS ? Infinity : st.until - NARR_EARLY_MS - isoNarrOut(st, p).len / NARR_SPEED * 1000 - t);
+  function narrLeave(st, t) {
+    Object.assign(st, { leaving: true, road: true, said: true, via: isoNarrOut(st, st.p).pts });
+    narrLeg(st, t);
+  }
+  /** 화면을 열거나 동네를 바꿔 볼 때 있을 자리 {p, via, leaving}: 막 들어온 칸이면 문에서 걸어 들어오고, 나갈 때가 다 됐으면 문까지 남은 시간만큼 떨어진 길 위, 그 밖에는 걷던 자리(kept)나 씨앗 자리 */
+  function isoNarrOpen(h, d, r, B, slot, now, kept) {
+    const D = DISTRICTS.find((x) => x.id === d);
+    if (h.from >= slot && !kept) {
+      const [door, inner] = isoNarrDoor(d, h.prev), to = isoNarrStart(d, r, B);
+      return { p: door, via: [inner, ...isoNarrRoad(D, inner, to).pts], road: true };
+    }
+    const p = kept || isoNarrStart(d, r, B), left = (h.until - NARR_EARLY_MS - now) / 1000 * NARR_SPEED;
+    if (h.until - now > NARR_LOOK_MS * 0.75) return { p };
+    const out = isoNarrOut({ d, next: h.next }, p);
+    if (out.len < left) return { p, at: now };
+    let skip = out.len - Math.max(0, left), q = p;
+    while (out.pts.length > 1) { const m = Math.hypot(out.pts[0][0] - q[0], out.pts[0][1] - q[1]); if (m > skip) break; skip -= m; q = out.pts.shift(); }
+    const e = out.pts[0], m = Math.hypot(e[0] - q[0], e[1] - q[1]) || 1, u = Math.min(1, skip / m);
+    return { p: [q[0] + (e[0] - q[0]) * u, q[1] + (e[1] - q[1]) * u], via: out.pts, road: true, leaving: true, at: now };
+  }
+  /** 폰에서 이야기꾼이 되도록 있을 네모: 보이는 화면(많이 키운 채면 시작 화면) */
+  function isoNarrView() {
+    if (zoom.state().z <= 1.3) return zoom.box();
+    const [x, y] = zoom.home(), [w, h] = zoom.seen();
+    return { left: x - w / 2, right: x + w / 2, top: y - h / 2, bottom: y + h / 2 };
+  }
   const NARR_TRAP_MS = 12000;
   function isoNarrChoose(about, d, k, leg, a, said, now, B) {
     const open = isoNarrCells(d, a, true, B);
+    if (S.phone && !open.seen) {   // 폰: 화면을 옮겨 이야기꾼이 밖에 남았거나 문 쪽에 있다. 다시 세우지 않고 이웃을 돌아 걸어서 화면 안으로 온다
+      const c = isoNarrCells(d, a, false, B), to = c.seen && c[Math.floor(rng(`${about}~${d}~in~${k}~${leg}`)() * c.length)];
+      if (to && Math.hypot(to[0] - a[0], to[1] - a[1]) > 40) { const w = isoNarrRoad(DISTRICTS.find((x) => x.id === d), a, to).pts; return { i: -1, p: w[0], via: w.slice(1), stuck: true, road: true }; }
+    }
     // 걷다가 이웃 사이에 갇혔다(한 번에 NARR_STEP 만큼 걸을 데가 없다): 잠깐 기다려 보고, 그대로면 이웃 뒤로 빠져나가 넓은 곳으로 간다
     if (S.phone || (!open.tight && open.some((p) => Math.hypot(p[0] - a[0], p[1] - a[1]) >= NARR_STEP))) NR.trap = null; else if (!NR.trap || NR.trap > now) NR.trap = now;
     if (NR.trap && now - NR.trap >= NARR_TRAP_MS) {
@@ -5938,7 +6059,7 @@
   }
   /** 처음 나타날 자리(연출 끔이면 그대로 서 있을 자리): 씨앗 자리에서 가까운 빈 칸, 말풍선이 들어가는 곳 먼저 */
   function isoNarrStart(d, r, B) {
-    const c = isoNarrCells(d, r, false, B), V = zoom.box();
+    const c = isoNarrCells(d, r, false, B), V = S.phone ? isoNarrView() : zoom.box();
     const list = S.phone ? c.filter((p) => p[0] > V.left + 20 && p[0] < V.right - 20 && p[1] - 50 > V.top && p[1] < V.bottom) : c;
     // 나갈 길이 하나도 없는 칸에 서면 이웃이 비킬 때까지 꼼짝 못 한다: 걸어 나갈 곳이 있는 칸을 먼저(가까운 여섯 칸까지 본다)
     const can = S.motion ? list.slice(0, 6).filter((p) => isoNarrCells(d, p, true, B).length) : [], from = can.length ? can : list;
@@ -5983,24 +6104,32 @@
     const el = narrBuild(), strip = document.getElementById("pzNarrStrip");
     const L = (NR.cur && NR.cur.lines) || [], now = Date.now(), t = S.mode === "replay" ? S.rp.t : now;
     const elig = L.length ? narrEligible(t) : [];
-    const d = zoom.state().d, about = NR.cur ? NR.cur.about : null;
+    const view = zoom.state().d, about = NR.cur ? NR.cur.about : null, home = ISO ? narrHome(now) : null;
     if (!elig.length || !S.P) {
       const hear = S.P ? hearing() : null;   // 리플레이에서 첫 마디 시각 전이어도 듣는 중이면 띠로 읽는 마디를 보인다
       el.hidden = true; if (strip) strip.hidden = !hear;
       if (hear && strip) narrStrip(strip, hear.text, `${narrDay(about)} 이야기`, narrPicAt(Math.floor(now / NARR_SLOT_MS)), hear);
       NR.st = null;
       S.narr = { shown: false, about, eligible: elig.length, hearing: hear ? hear.i : null, text: hear ? hear.text : null };
+      narrMark(null);
       return;
     }
-    el.hidden = false;
-    const k = Math.floor(now / NARR_SLOT_MS), key = [S.mode, about, d, S.motion].join();
+    const k = Math.floor(now / NARR_SLOT_MS), d = ISO ? narrWhere(home, view, now, [S.mode, about].join()) : view;
+    if (d !== view) {
+      if (S.motion && NR.st && !NR.st.away && !el.hidden && document.getElementById("pzStage").classList.contains("pz-glide")) return;   // 화면이 옆 동네로 미끄러지는 동안은 그 자리에 둔다
+      return narrAway(el, strip, home, elig, about, k);
+    }
+    narrMark(ISO ? d : null);
+    if (!ISO) el.hidden = false;
+    const key = [S.mode, about, d, S.motion].join();
     let st = NR.st;
     // 입체의 연출 끔: 1분마다 새로 읽어도 서 있던 자리를 지킨다(이웃과 겹치게 됐을 때만 다시 고른다. 이웃 이름표가 이야기꾼을 비킨 뒤라 처음부터 고르면 다른 칸이 나온다). 폭이 바뀌면 다시 고른다
     const keep = ISO && !S.motion && force !== "fit" && st && st.key === key;
-    if ((force && !keep) || (st && st.key !== key)) st = null;
+    if ((force && !keep) || (st && st.key !== key)) { if (ISO && S.motion && st && !st.away && st.next) NR.keep = st; st = null; }   // 「지금」과 다시 보기를 오가도 걷던 자리에서 잇는다
     // 화면이 다른 동네로 미끄러지거나 따라가기 카메라가 움직이는 동안(.pz-glide)은 상자를 재지 않는다. 멈춘 뒤에 고른다
     const gliding = document.getElementById("pzStage").classList.contains("pz-glide");
     if (gliding && !st) return;
+    if (ISO) el.hidden = false;
     if (!S.motion) {
       // 연출 끔: 고정 자리(말풍선이 들어가는 첫 자리, 없으면 몸이 서는 첫 자리)에 첫 마디. 이웃이 바뀌어 겹치면 다시 고른다
       if (!st || force || now - st.checked > 500) {
@@ -6011,7 +6140,7 @@
           let to = free.find((i) => narrSide(sp[i], B));
           if (to === undefined) to = free.length ? free[0] : 0;
           st = { key, d, about, k: null, leg: 0, line: elig[0], notice: null, prevLine: null, to, b: sp[to], stuck: !free.length };
-          if (ISO) Object.assign(st, { to: -1, b: isoNarrStart(d, sp[0], B), stuck: false });
+          if (ISO) Object.assign(st, { to: -1, b: NR.keep && NR.keep.key === key && narrStands(NR.keep.b, B) ? NR.keep.b : isoNarrStart(d, sp[0], B), stuck: false });
         }
         st.side = narrSide(st.b, B); st.checked = now;
         NR.st = st;
@@ -6028,17 +6157,27 @@
       narrText(narrWords({ line, notice }));   // 말풍선 크기를 재려면 글이 먼저다
       if (prev) narrAdvance(prev, k * NARR_SLOT_MS);   // 앞 칸의 끝 자리는 그리던 때가 아니라 칸이 바뀌는 시각으로 셈한다
       let at = st && st.p;
+      const on = prev || (st && st.k === k ? st : null);
+      let open = null;
       if (!at) {   // 처음: 씨앗 자리에서 가까운 순으로, 말풍선까지 들어가는 자리 먼저(붐비는 중앙은 한쪽에만 있다), 없으면 몸이 서는 자리
         const sp = NARR_SPOTS[d], r = sp[narrRoot(about, d, k)], B = narrBoxes(), far = (x) => Math.hypot(x[0] - r[0], x[1] - r[1]);
         const all = sp.filter((p) => narrStands(p, B)).sort((x, y) => far(x) - far(y));
         // 나갈 길이 하나도 없는 자리에서 시작하면 이웃이 비켜날 때까지 내내 서 있는다(폰 중앙: 확대 단추가 오른쪽을 덮어 한 곳만 남을 때, 12-25)
         const ways = all.filter((p) => all.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) > 50 && narrPathClear(p, q, B))), can = ways.length ? ways : all;
         at = (can.find((p) => narrSide(p, B)) || can[0] || r).slice();
-        if (ISO) at = isoNarrStart(d, r, B);
+        if (ISO) { const q = NR.keep && NR.keep.d === d && NR.keep.from === home.from ? NR.keep.p.slice() : null; NR.trap = null; open = isoNarrOpen(home, d, r, B, k * NARR_SLOT_MS, now, q); at = open.p.slice(); }
       }
-      st = { key, d, about, k, line, notice, prevLine, leg: -1, p: at, via: prev && prev.slip && prev.walking ? [prev.b, ...(prev.via || [])] : null };
+      // 이웃을 돌아 걷는 길(slip·road)은 칸이 바뀌어도 이어 걷는다
+      const rest = on && (on.slip || on.road) ? [...(on.walking ? [on.b] : []), ...(on.via || [])] : null;
+      st = { key, d, about, k, line, notice, prevLine, leg: -1, p: at, via: rest && rest.length ? rest : null };
+      if (ISO) {
+        const h = on || home;   // 문까지 늦게 가는 중이면 앞 동네의 시간표를 그대로 들고 간다
+        Object.assign(st, { from: h.from, until: h.until, prev: h.prev, next: h.next, road: !!(on && on.road), leaving: !!(on && on.leaving) });
+        if (open) Object.assign(st, { via: open.via || null, road: !!open.road, leaving: !!open.leaving });
+        if (open && el.animate) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: "ease-out" });
+      }
       NR.st = st;
-      narrLeg(st, k * NARR_SLOT_MS);   // 칸 도중에 열어도 칸 시작부터 걸어온 셈으로
+      narrLeg(st, (open && open.at) || (ISO && !open && !prev && on ? now : k * NARR_SLOT_MS));   // 칸 도중에 열어도 칸 시작부터 걸어온 셈으로
     }
     if (!gliding) {
       narrAdvance(st, now);
@@ -6047,18 +6186,58 @@
         // 이웃 자리가 바뀌어(새 스냅샷·산책 칸·리플레이) 가는 곳이나 남은 길이 막히면 그 자리에서 다시 고르고,
         // 말풍선만 겹치면 접고 잠깐 섰다 걷는다(마디는 띠로 이어 읽힘)
         st.beat = beat;
-        if (ISO && S.phone && zoom.state().z <= 1.3) {   // 폰: 사람이 화면을 옮겨 이야기꾼이 밖에 남으면, 화면이 멈춘 뒤 보이는 곳에서 다시 시작한다
-          const V = zoom.box(), at = `${V.left.toFixed(0)},${V.top.toFixed(0)}`, out = st.p[0] < V.left || st.p[0] > V.right || st.p[1] - 40 < V.top || st.p[1] > V.bottom;
-          const still = NR.view === at;
-          NR.view = at;
-          if (out && still && NR.tried !== at) { NR.tried = at; const p = isoNarrStart(d, [(V.left + V.right) / 2, (V.top + V.bottom) / 2 + 40], narrBoxes()); if (p[0] > V.left && p[0] < V.right) { st.p = p; st.b = p.slice(); narrLeg(st, now); } }
+        if (ISO && !st.leaving && narrSpare(st, st.p, now) <= 0) narrLeave(st, now);   // 여기서 문까지 걸어갈 시간만 남았다
+        else if (ISO && st.road && st.via && st.via.length) {   // 가는 길에 이웃이 새로 섰으면 거기서 길을 다시 찾는다
+          const D = DISTRICTS.find((x) => x.id === st.d), goal = st.leaving ? isoNarrDoor(st.d, st.next)[1] : st.via[st.via.length - 1], was = NR.field && NR.field.sig, F = isoNarrField(D, goal);
+          if (was && F.sig !== was && Math.hypot(st.p[0] - goal[0], st.p[1] - goal[1]) > 30) { if (st.leaving) narrLeave(st, now); else { st.via = isoNarrRoad(D, st.p, goal).pts; narrLeg(st, now); } }
         }
         const B = narrBoxes();
         if (!st.stuck && (!narrStands(st.b, B) || (st.walking && !narrPathClear(st.p, st.b, B)))) narrLeg(st, now);
         else if (st.side && !narrFits(st.b, st.side, B, 1)) { st.side = null; st.said = true; st.arrived = now; }
       }
     }
+    NR.drawn = now;
     narrPaint(el, strip, st, st.p);
+  }
+  /** 이야기꾼이 지금 있는 동네. 시간표 그대로지만, 보고 있는 동네에서 문까지 가는 길이 늦어졌으면 다 걸어 나갈 때까지는 거기 있다(한참 늦고 화면 밖이면 넘긴다) */
+  function narrWhere(home, view, now, say) {
+    const st = NR.st;
+    if (st && !st.away && S.motion && now - (NR.drawn || 0) > NARR_GAP_MS) { NR.keep = st; NR.st = null; return home.d; }   // 뒤로 가 있던 탭
+    if (!st || st.away || st.d === home.d || st.d !== view || !st.next || !st.key.startsWith(say)) return home.d;
+    const V = zoom.box(), [door] = isoNarrDoor(st.d, st.next), gone = st.leaving && Math.hypot(st.p[0] - door[0], st.p[1] - door[1]) < 3;
+    const out = st.p[0] < V.left - 40 || st.p[0] > V.right + 40 || st.p[1] < V.top || st.p[1] - 90 > V.bottom;
+    return gone || (now - st.until > NARR_LATE_MS && out) ? home.d : st.d;
+  }
+  /** 이야기꾼이 다른 동네에 있다: 무대에는 없고, 띠의 마디·이야기 듣기는 어디서나 같다 */
+  function narrAway(el, strip, home, elig, about, k) {
+    const was = NR.st, key = [S.mode, about, S.motion, "away"].join();
+    if (was && !was.away) NR.keep = was;
+    let st = was && was.away && was.key === key ? was : null;
+    if (!S.motion) st = { key, away: true, about, k: null, line: elig[0], notice: null, prevLine: null };
+    else if (!st || st.k !== k || (st.notice === null && !elig.includes(st.line))) {
+      if (S.mode !== "replay" && NR.first === null) NR.first = k;
+      const same = was && was.about === about && was.k === k ? was : null, prev = was && was.about === about && was.k === k - 1 ? was : null, pick = narrPick(about, k, elig, NR.first);
+      const prevLine = same ? same.prevLine : prev ? prev.line : narrPick(about, k - 1, elig, NR.first).line;
+      if (pick.notice === null && pick.line === prevLine && elig.length > 1) pick.line = elig[(elig.indexOf(pick.line) + 1) % elig.length];
+      st = { key, away: true, about, k, ...pick, prevLine };
+    }
+    Object.assign(st, { d: home.d });
+    NR.st = st;
+    el.hidden = true;
+    narrMark(home.d);
+    narrText(narrWords(st));
+    const hear = hearing(), text = narrWords(st), day = narrDay(about), topic = st.notice === null ? `${day} 이야기` : NARR_NOTICE_HEAD, nk = el.querySelector(".pz-nk"), head = `📜 이야기꾼 · ${topic}`;
+    if (nk.textContent !== head) nk.textContent = head;
+    el.querySelector(".pz-nbubble").classList.remove("on");
+    S.narr = { shown: false, away: true, about, line: st.line, notice: st.notice, text: hear ? hear.text : text, hearing: hear ? hear.i : null, spot: null, district: home.d, slot: st.k, leg: null, talking: false, side: null,
+      day, mute: true, walking: false, stuck: false, pic: null, pos: null, prevLine: st.prevLine, eligible: elig.length };
+    if (strip) { strip.hidden = false; strip.classList.remove("echo"); narrStrip(strip, hear ? hear.text : text, hear ? `${day} 이야기` : topic, S.motion ? narrPicAt(k) : NARR_PICS.still, hear); }
+  }
+  /** 작은 지도의 두루마리 표시를 옮긴다 */
+  function narrMark(d) {
+    if (NR.where === d) return;
+    NR.where = d;
+    drawMap();
   }
   /** 시각 t 까지 걸음을 셈한다: 걷기 → 멈춤(말풍선 10초 또는 띠로 2.5초) → 다음 걷기. 그리는 간격과 상관없는 (칸 시작 자리, 시각)의 함수 */
   function narrAdvance(st, t) {
@@ -6067,18 +6246,20 @@
       st.p = [st.a[0] + (st.b[0] - st.a[0]) * f, st.a[1] + (st.b[1] - st.a[1]) * f];
       st.walking = f < 1;
       if (st.walking) return;
-      if (st.arrived === null) { st.arrived = st.start + walkMs; st.side = st.said || (st.via && st.via.length) ? null : narrSide(st.b, narrBoxes(), st.arrived); }
+      if (st.arrived === null) { st.arrived = st.start + walkMs; st.side = st.said || (st.via && st.via.length) || (ISO && narrSpare(st, st.b, st.arrived) < NARR_TALK_MS) ? null : narrSide(st.b, narrBoxes(), st.arrived); }
       const go = st.arrived + (st.side ? NARR_TALK_MS : st.via && st.via.length ? 0 : NARR_REST_MS);
       if (t < go) return;
-      if (ISO && (st.k + 1) * NARR_SLOT_MS - go < 800) return;   // 칸이 끝나기 직전이면 다음 칸에서 나선다(0.2초 걷다가 방향을 바꾸지 않게)
+      if (st.leaving && !(st.via && st.via.length)) return;   // 문을 나섰다: 시각이 되면 옆 동네에서 들어온다
+      if (ISO && !(st.via && st.via.length) && (st.k + 1) * NARR_SLOT_MS - go < 800) return;   // 칸이 끝나기 직전이면 다음 칸에서 나선다(0.2초 걷다가 방향을 바꾸지 않게)
+      if (ISO && !st.leaving && !(st.via && st.via.length) && narrSpare(st, st.p, go) < NARR_REST_MS) { narrLeave(st, go); continue; }   // 곧 나서야 하면 다른 데로 가다 돌아서지 않고 바로 문으로
       st.said = st.said || !!st.side;   // 다 말했거나 띠로 말할 땐 또 걷는다
       narrLeg(st, go);
     }
   }
   function narrLeg(st, now) {
     st.leg += 1;
-    const c = st.via && st.via.length ? { i: -1, p: st.via[0], stuck: true, slip: true, via: st.via.slice(1) } : narrChoose(st.about, st.d, st.k, st.leg, st.p, st.said, now);
-    Object.assign(st, { a: st.p.slice(), b: c.p.slice(), to: c.i, stuck: !!c.stuck, slip: !!c.slip, via: c.via || null, start: now, arrived: null, side: null, walking: c.i !== null });
+    const c = st.via && st.via.length ? { i: -1, p: st.via[0], stuck: true, slip: !st.road, road: st.road, via: st.via.slice(1) } : narrChoose(st.about, st.d, st.k, st.leg, st.p, st.said, now);
+    Object.assign(st, { a: st.p.slice(), b: c.p.slice(), to: c.i, stuck: !!c.stuck, slip: !!c.slip || (!!c.road && !narrPathClear(st.p, c.p, narrBoxes())), road: !!c.road, via: c.via || null, start: now, arrived: null, side: null, walking: c.i !== null });
     if (Math.abs(st.b[0] - st.a[0]) > 4) st.flip = st.b[0] < st.a[0];
   }
   function narrText(text) {
@@ -6146,7 +6327,11 @@
     el.dataset.line = st.notice === null ? String(st.line) : `notice${st.notice}`;
     el.dataset.side = st.side || "top";
     el.style.left = `${p[0].toFixed(1)}px`; el.style.top = `${p[1].toFixed(1)}px`;
-    if (ISO) el.style.setProperty("--z", String(isoDepth(p[0], p[1]))); else el.style.zIndex = String(Math.round(p[1]) + 2);
+    if (ISO) {
+      el.style.setProperty("--z", String(isoDepth(p[0], p[1])));
+      const near = Math.min(...DISTRICTS[distOf(p[0])].iso.doors.map((o) => { const q = o && isoAt(distOf(p[0]), o[0]); return q ? Math.hypot(p[0] - q[0], p[1] - q[1]) : 99; })), dim = near < 24 ? (near / 24).toFixed(2) : "";   // 문을 드나드는 0.5초
+      if (el.style.opacity !== dim) el.style.opacity = dim;
+    } else el.style.zIndex = String(Math.round(p[1]) + 2);
     const say = S.motion ? narrPicAt(st.k) : NARR_PICS.still, body = ISO ? isoNarr(el, st, p, say, talk) : narrPic(el.querySelector(".pz-nbody"), S.motion && st.walking ? NARR_PICS.walk : say, "stage");
     narrSize(p);
     el.classList.toggle("flip", !!st.flip);
@@ -6159,7 +6344,7 @@
     const nk = el.querySelector(".pz-nk");
     if (nk.textContent !== head) nk.textContent = head;
     el.querySelector(".pz-nbubble").classList.toggle("on", talk);
-    S.narr = { shown: true, about: st.about, line: st.line, notice: st.notice, text: hear ? hear.text : text, hearing: hear ? hear.i : null, spot: st.to, district: st.d, slot: st.k, leg: st.leg, talking: talk, side: st.side || null,
+    S.narr = { shown: true, away: false, leaving: !!st.leaving, road: !!st.road, about: st.about, line: st.line, notice: st.notice, text: hear ? hear.text : text, hearing: hear ? hear.i : null, spot: st.to, district: st.d, slot: st.k, leg: st.leg, talking: talk, side: st.side || null,
       day, mute: !talk && !st.walking, walking: !!st.walking, stuck: !!st.stuck, pic: body.dataset.pic || null, pos: p.slice(), prevLine: st.prevLine, eligible: narrEligible(S.mode === "replay" ? S.rp.t : Date.now()).length };
     if (strip) {
       // 무대 아래 띠: PC 에도 늘 둔다. 붐비는 「지금」 중앙엔 말풍선 자리가 없을 때가 많다. 무대 말풍선이 뜬 동안은 옅게(.echo)
@@ -6366,6 +6551,7 @@
   window.Plaza = {
     render, load,
     narrPickAt: (k, first) => (NR.cur ? narrPick(NR.cur.about, k, narrEligible(Date.now()), first === undefined ? -Infinity : first) : null),   // 시험 N15 가 하루치 칸을 센다. 읽기만
+    narrHome: (t) => (ISO ? narrHome(t) : null),   // 시험(iso_stage R1)이 하루치 시간표를 센다. 읽기만
     narrPicAt: (k) => narrPicAt(k),   // 시험(stroll_narrator N12)이 여러 날치 칸 번호로 되풀이를 센다. 읽기만
     fitDqCard,   // 시험(daily_question)이 질문 글을 바꿔 끼운 뒤 화면이 하는 대로 다시 맞추게(12-23 4차)
     // 3단계 판정 도구(server/tests/stage3_check.py)용. 읽기만 하고 아무것도 안 바꾼다

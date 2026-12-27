@@ -165,6 +165,8 @@ body {
 .pz-map [data-to=east] .pz-mm { background: #d6e4cd; }
 .pz-map .pz-mm i { position: absolute; width: 5px; height: 5px; border-radius: 50%; background: rgba(60, 50, 40, .55); transform: translate(-50%, -50%); }
 .pz-map .pz-mm i.t { width: 7px; height: 7px; background: #e0466b; }
+/* 이야기꾼이 있는 동네: 칸 왼쪽 위에 크림색 바탕의 두루마리(이웃 점은 둥근 점이라 헷갈리지 않는다) */
+.pz-map .pz-mnarr { position: absolute; left: 2px; top: 2px; z-index: 1; padding: 1px 2px; border: 1px solid #8a6a3a; border-radius: 5px; background: #fff6df; font-size: 11px; line-height: 1.15; text-decoration: none; }
 .pz-map button.hot .pz-mm { box-shadow: inset 0 0 0 2px #e0466b; }
 .pz-map.mo button.hot .pz-mm { animation: pzhot 1.2s ease-in-out infinite; }
 @keyframes pzhot { 50% { box-shadow: inset 0 0 0 2px rgba(224, 70, 107, .15); } }
@@ -401,6 +403,7 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
   .pz-map { right: 6px; top: 6px; gap: 4px; }
   .pz-map button { padding: 2px 3px 2px; border-radius: 7px; gap: 1px; }
   .pz-map .pz-mm { width: 44px; height: 25px; border-radius: 4px; }
+  .pz-map .pz-mnarr { left: 1px; top: 1px; padding: 0 1px; border-radius: 4px; font-size: 9px; }
   .pz-map b { font-size: 9.5px; }
   .pz-map em { display: none; }
   .pz-modechip button { font-size: 11px; padding: 2px 8px; }
