@@ -292,7 +292,7 @@ def map_checks(b, url, errs):
 def occ_checks(b, url, errs, masks, shots: Path):
     g = page(b, PC, url, "mode=now&motion=0&weather=off", errs)
     ids = g.evaluate("() => Plaza.stats().iso.people.map((p) => p.id)")
-    g.add_style_tag(content="#pzFigures .pz-agent:not([data-id='%s']), .pz-under, .pz-bubble, .iso-l, .pz-door, .pz-qsign, .pz-narr, .pz-shade, #pzLinks, .pz-weather, .pz-map, .pz-modechip, .pz-zoom { display: none !important; }" % ids[0])
+    g.add_style_tag(content="#pzFigures .pz-agent:not([data-id='%s']), .pz-under, .pz-bubble, .iso-l, .pz-door, .pz-qsign, .pz-narr, .pz-vendor, .pz-shade, #pzLinks, .pz-weather, .pz-map, .pz-modechip, .pz-zoom { display: none !important; }" % ids[0])
     wrap = g.query_selector("#pzWrap")
     bad, n, ruler = [], 0, []
     for d, M in masks.items():
