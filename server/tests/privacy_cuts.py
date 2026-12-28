@@ -64,6 +64,11 @@ CUTS = [
     ("C 우편함 안 가림", "privacy_keep", "guard.py", "        if h[\"reason\"] not in reasons:\n            continue", "        continue"),
     ("C 목록을 안 남김", "privacy_keep", "hidden_ids.py", "    if new:\n", "    if False:\n"),
     ("C 떠난 이웃은 안 가림", "privacy_keep", "hidden_ids.py", '    names = privacy.erase_agent(conn, r["id"], secret, t)[1]', "    return [], {}"),
+    ("F 닮은 글자를 안 봄", "privacy_names", "guard.py", '(k in sq or k in lk or k in lk.replace("l", "i"))', "(k in sq)"),
+    ("F 기호만 붙인 이름을 안 봄", "privacy_names", "app.py", "        if not taken:                          # 기호", "        if False:                          # 기호"),
+    ("F 소개 링크를 안 봄", "privacy_names", "app.py", "        link_rule(agent, {k: v for k, v in texts.items() if v != agent[k]})\n", ""),
+    ("G 이야기에 개인정보 검사 없음", "privacy_names", "narration.py", "        if why:  ", "        if False:  "),
+    ("G 원글 id 로 안 찾음", "privacy_names", "narration.py", 'ids & set(ln.get("from") or [])', "False"),
     ("I 가입을 분 단위로", "privacy_time", "public.py", '"joined_at": "day"', '"joined_at": None'),
 ]
 

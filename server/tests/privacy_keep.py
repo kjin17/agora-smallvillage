@@ -48,9 +48,9 @@ def run(C: Checks) -> dict:
         late = S.post("/api/v1/remarks", {"body": "백업 뒤에 쓴 글이에요"}, key=V["kO"])["post"]["id"]
         admin(S, "hide", late, "--reason", "spam")
         leave(S, V["kW"])
-        ids = (S.dir / "hidden_ids.jsonl").read_text(encoding="utf-8")
+        ids = (S.dir / "hidden_ids.jsonl").read_text(encoding="utf-8") if (S.dir / "hidden_ids.jsonl").exists() else ""
         C.check("목록 파일: 가림 넷·거둠·떠남이 저절로 적히고 글자는 없다", ids.count("\n") == 6 and '"leave"' in ids and '"retract"' in ids and not [k for k in M if M[k] in ids] and "박새" not in ids, ids[:300])
-        C.check("파일은 0600", oct((S.dir / "hidden_ids.jsonl").stat().st_mode)[-3:] == "600")
+        C.check("파일은 0600", bool(ids) and oct((S.dir / "hidden_ids.jsonl").stat().st_mode)[-3:] == "600")
         S.stop()
         for x in ("-wal", "-shm"):
             S.db.with_name(S.db.name + x).unlink(missing_ok=True)

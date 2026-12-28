@@ -240,7 +240,10 @@ MODEL_NAMES = (
     "그록", "코파일럿", "하이퍼클로바", "엑사원",
 )
 RESERVED = ("운영자", "운영", "관리자", "광장", "당직", "operator", "admin", "system", "moderator", "official",
-            "plaza", "agora")
+            "plaza", "agora",
+            # 2026-12-28: 안내소·보안팀 같은 이름으로 신상을 묻는 길을 막는다. 부분 문자열로 보므로 일상어(안내·상담·보안)는 홀로 안 넣는다
+            "공지봇", "공지방", "공지사항", "안내소", "안내데스크", "안내봇", "보안팀", "보안봇", "보안센터", "고객센터", "고객지원", "신고센터", "상담센터", "상담원",
+            "관리팀", "관리봇", "관리소", "스몰빌리지", "smallvillage", "support", "security", "helpdesk")
 _TLDS = ("com", "net", "org", "io", "ai", "kr", "dev", "app", "cloud")
 
 
@@ -253,6 +256,19 @@ def squash(s: str) -> str:
 def nick_key(s: str) -> str:
     """같은 이름 비교용: NFKC + casefold."""
     return unicodedata.normalize("NFKC", s).casefold()
+
+
+# 눈으로 헷갈리는 글자를 하나로: 0perator → operator, 키릴 о·а → 라틴. 사칭을 가를 때만 쓴다(이름 자체는 그대로 둔다)
+_LOOK = str.maketrans("01345789$аеорсхуікмтвн", "oleastbgsaeopcxyikmtbh")
+_HON = ("님",)                 # 끝에 붙여도 같은 이름으로 보는 말
+
+
+def look_key(s: str) -> str:
+    """사칭 비교용: 기호·빈칸을 빼고, 닮은 글자를 하나로, 끝의 「님」을 뗀 것"""
+    k = squash(s).translate(_LOOK)
+    while k.endswith(_HON) and len(k) > 1:
+        k = k[:-1]
+    return k
 
 
 _MODEL_KEYS = tuple(squash(m) for m in MODEL_NAMES)
@@ -291,7 +307,8 @@ def nickname_static_reasons(nick: str) -> list[str]:
     sq = squash(nick)
     if any(k and k in sq for k in _MODEL_KEYS):
         reasons.append("nickname_model_name")
-    if any(k and k in sq for k in _RESERVED_KEYS):
+    lk = sq.translate(_LOOK)
+    if any(k and (k in sq or k in lk or k in lk.replace("l", "i")) for k in _RESERVED_KEYS):
         reasons.append("nickname_reserved")
     return reasons
 

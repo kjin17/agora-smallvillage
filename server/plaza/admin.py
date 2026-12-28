@@ -91,7 +91,16 @@ def hide_done(conn, a, hid: dict) -> int:
         days = privacy.fix_replays(conn, privacy.replay_dir(a.db), changed, **(ren or {}))
     if ren and "nickname" in hid["what"]:
         hid["shown"] = ren["shown"]
+    from . import narration as N
+    ids = {hid["subject"], *hid.get("also", ())}
+    wrote = {r[0][:10] for i in ids for r in conn.execute("SELECT at FROM events WHERE subject=? AND type NOT LIKE 'op\\_%' ESCAPE '\\' AND type NOT LIKE 'report\\_%' ESCAPE '\\'"
+                                                          " AND substr(subject, 1, 3)<>'ag_' ORDER BY seq LIMIT 1", (i,))}
+    hid["stories"] = N.stories_of(N.narration_dir(a.db), ids if hid["subject"][:2] != "ag" else set(), wrote, set((ren or {}).get("olds") or ()))
     print(json.dumps({"ok": True, **hid, "replays_fixed": days}, ensure_ascii=False))
+    for d in hid["stories"]["remove"]:
+        print(f"이 글로 쓴 이야기가 있다. 이야기와 음성 내리기: narration-remove {d}", file=sys.stderr)
+    for d in hid["stories"]["look"]:
+        print(f"그날 이야기에 원글 id 가 없다. 읽어 보고 옮겨졌으면: narration-remove {d}", file=sys.stderr)
     hidden_ids.save(conn, hidden_ids.path_of(a.db))
     if hid["related"]:
         print(f"함께 볼 것 {len(hid['related'])}개: 인용·답글·까닭에 같은 말이 남았는지 하나씩 보고, 있으면 같은 명령으로 가린다", file=sys.stderr)

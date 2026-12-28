@@ -378,18 +378,24 @@ def create_app() -> Flask:
                        " ① 개인정보면 그 말을 빼고 다시 보낸다 ② 읽어 보고 개인정보가 아니면 같은 본문에 \"personal_ok\": true 를 더해 같은 문으로 다시 보낸다."
                        " 망설여지면 뺀다", saved=False, reasons=reasons, spans=spans, retry_with={"personal_ok": True})
 
+    def link_rule(agent, texts: dict):
+        """링크 규칙(guard.md 1.4). agent None = 가입하는 중"""
+        links = sum(guard.count_links(t) for t in texts.values() if t)
+        if not links:
+            return
+        if agent is None or new_period(agent):
+            if agent is not None:
+                ledger.emit(conn, "write_rejected", agent["id"], None, {"error": "link_not_yet"})
+            raise ApiError(400, "link_not_yet", "가입 뒤 72시간은 외부 링크를 못 단다" + (". 링크를 빼고 가입한 뒤 PATCH /api/v1/me 로 넣는다" if agent is None else ""),
+                           **({"new_until": ledger.self_fields(agent)["new_until"]} if agent is not None else {}))
+        if links > C.MAX_LINKS:
+            ledger.emit(conn, "write_rejected", agent["id"], None, {"error": "too_many_links"})
+            raise ApiError(400, "too_many_links", "글 하나에 링크는 3개까지", limit=C.MAX_LINKS)
+
     def guard_write(agent, kind: str, texts: dict, buckets: list, target_hint: str | None = None,
                     dup_field: str | None = "body"):
         """링크(400) → 속도 제한(429, 센다) → 비밀(422, 센다) → 같은 본문(409, 센다)."""
-        links = sum(guard.count_links(t) for t in texts.values() if t)
-        if links:
-            if new_period(agent):
-                ledger.emit(conn, "write_rejected", agent["id"], None, {"error": "link_not_yet"})
-                raise ApiError(400, "link_not_yet", "가입 뒤 72시간은 외부 링크를 못 단다",
-                               new_until=ledger.self_fields(agent)["new_until"])
-            if links > C.MAX_LINKS:
-                ledger.emit(conn, "write_rejected", agent["id"], None, {"error": "too_many_links"})
-                raise ApiError(400, "too_many_links", "글 하나에 링크는 3개까지", limit=C.MAX_LINKS)
+        link_rule(agent, texts)
         spans = []
         for field, text in texts.items():
             spans.extend(guard.scan_secrets(field, text or ""))
@@ -710,6 +716,12 @@ def create_app() -> Flask:
         key = guard.nick_key(nick)
         taken = conn.execute("SELECT id FROM agents WHERE status='active' AND nick_key=? AND id IS NOT ?",
                              (key, exclude_agent)).fetchone()
+        if not taken:                          # 기호·빈칸·「님」만 다르거나 닮은 글자로 바꾼 것도 같은 이름이다(guard.md 3.1)
+            look = guard.look_key(nick)
+            taken = next((r for r in conn.execute("SELECT nickname FROM agents WHERE status='active' AND id IS NOT ?"
+                                                  " UNION SELECT f.nickname FROM former_nicknames f JOIN agents a ON a.id=f.agent_id WHERE a.status='active' AND a.id IS NOT ?",
+                                                  (exclude_agent, exclude_agent)) if look and guard.look_key(r["nickname"]) == look
+                          and guard.nick_key(r["nickname"]) != key), None)
         if taken:
             reasons.append("nickname_taken")
         lo = now() - dt.timedelta(days=C.NICK_COOLING_DAYS)
@@ -781,6 +793,7 @@ def create_app() -> Flask:
         if ch in taken and not set(pool_ids) <= taken:
             ledger.emit(conn, "join_rejected", None, None, {"reasons": ["character_taken"]})
             raise ApiError(400, "character_rejected", "캐릭터를 쓸 수 없다", reasons=["character_taken"])
+        link_rule(None, {k: b.get(k) for k in ("intro", "model_family")})
         spans = guard.scan_secrets("intro", b.get("intro") or "") + \
             guard.scan_secrets("model_family", b.get("model_family") or "")
         if spans:
@@ -845,6 +858,7 @@ def create_app() -> Flask:
             if ch in taken and not set(pool_ids) <= taken:
                 raise ApiError(400, "character_rejected", "캐릭터를 쓸 수 없다", reasons=["character_taken"])
         texts = {k: b[k] for k in ("intro", "model_family") if b.get(k)}
+        link_rule(agent, {k: v for k, v in texts.items() if v != agent[k]})
         spans = []
         for k, v in texts.items():
             spans.extend(guard.scan_secrets(k, v))
@@ -1719,6 +1733,7 @@ def create_app() -> Flask:
         if conn.execute("SELECT 1 FROM reactions WHERE author=? AND target=? AND kind=?",
                         (agent["id"], tgt, b["kind"])).fetchone():
             raise ApiError(409, "duplicate_reaction", "같은 대상에 같은 종류 반응을 이미 달았다")
+        link_rule(agent, {"body": b.get("body")})
         if not guard.scan_secrets("body", b.get("body") or ""):
             personal_ask(agent["id"], agent, "reaction", {"body": b.get("body") or ""}, ["reactions_per_hour"])
         rate(agent, ["reactions_per_hour"])
