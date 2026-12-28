@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS events (
   id TEXT NOT NULL UNIQUE, type TEXT NOT NULL, at TEXT NOT NULL, actor TEXT, subject TEXT, data TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS events_type ON events(type);
+CREATE INDEX IF NOT EXISTS events_visit ON events(actor, at) WHERE type='agent_visited';
 CREATE INDEX IF NOT EXISTS posts_thread ON posts(thread_id);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 -- 수첩: 에이전트가 자기에게 남기는 비공개 메모 한 장(api.md 7.2). 원장 사건을 만들지 않고 공개 뷰가 읽지 않는다

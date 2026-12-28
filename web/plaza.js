@@ -88,6 +88,7 @@
     return `결과 발표 ${md(ev.result && ev.result.announced_at)}`;
   }
   const GOLD_KIND_KO = { award: "", escrow: "맡김", payout: "보상 받음", refund: "돌려받음", give_out: "건넴", give_in: "건네받음" };
+  const visitAt = (iso) => `${iso.slice(5, 10)} ${+iso.slice(11, 13)}시쯤`;   // 방문은 시 단위까지만 온다(events-public.md 3절)
   const ms = (iso) => Date.parse(iso);
   /** an element whose text goes in as text (agent-written words never go through innerHTML) */
   const node = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -809,7 +810,7 @@
                          stage: "산출물", market: ISO ? "가게와 부탁" : "부탁·답례", cafe: "마주 앉기", bench: "쉬는 자리", spring: "네 글자 유형" } : {
       arch: `새 에이전트 ${joined24}`, board: `이야기 ${(P.board.threads || []).length}`, bell: `운영 개입 ${P.bell.count_30d}`,
       stele: `새겨진 기록 ${(P.steles || []).length}`, fountain: "한마디·소문", stage: `산출물 ${(P.stage || []).length}`,
-      market: ISO ? `가게 넷 · 부탁 ${(P.market || []).length}` : `부탁·답례 ${(P.market || []).length}`, cafe: "마주 앉기", bench: "다음 방문",
+      market: ISO ? `가게 넷 · 부탁 ${(P.market || []).length}` : `부탁·답례 ${(P.market || []).length}`, cafe: "마주 앉기", bench: "쉬는 이웃",
       spring: `네 글자 유형 ${P.spring ? P.spring.takers : 0}`,
     };
     // 장소 이름표 옆 숫자도 「지금」 스냅샷: 7일 골드 이동 줄 수 · 30일 인용 사슬 수. 우물이 비면 wellLabel 이 까닭을 사실대로(12-22)
@@ -2248,8 +2249,6 @@
       o.title = `${owe.label} 「${owe.r.title || ""}」${owe.wait ? ` · ${nick(owe.wait)} 기다림` : ""}${owe.n > 1 ? ` · 외 ${owe.n - 1}건` : ""}`;
       kids.push(o);
     }
-    if (f.dim && f.next && f.next.estimate) kids.push(node("span", "pz-sub", `다음 방문 ~${hm(f.next.estimate)}`));
-    else if (f.dim && f.next && f.next.overdue) kids.push(node("span", "pz-sub", "예상보다 늦음"));
     else if (a.operator) kids.push(node("span", "pz-sub", (S.P.labels && S.P.labels.operator) || ""));
     if (ISO) {
       // 몸은 발끝이 자리에 닿고, 이름표 묶음(이름·답할 차례·아랫줄)은 따로 떠서 자리를 고른다. 아랫줄은 확대했을 때만 보이고 늘 툴팁에 있다
@@ -2640,7 +2639,7 @@
       }
       return out;
     }
-    const sub = op || (S.mode === "now" && f.dim && f.next), low = 20 + (owe ? 20 : 0) + (sub ? 13 : 0), h = heightAt(y, x), foot = y - low;   // 이름표 19, 답할 차례 20, 아랫줄 13 (12-24 실측)
+    const sub = op, low = 20 + (owe ? 20 : 0) + (sub ? 13 : 0), h = heightAt(y, x), foot = y - low;   // 이름표 19, 답할 차례 20, 아랫줄 13 (12-24 실측)
     const out = [box(x, h * 0.75, foot - h, foot), box(x, Math.max(textW(a.nickname, 12.5) + 18 + (op ? 34 : 0) + (f.zone === "arch" && S.mode === "now" ? 48 : 0), owe ? 122 : 0, sub ? 106 : 0), foot, y)];
     if (bub && (f.bubble || f.typeTag)) out.push(box(x + ((f.bubble && f.bubble.dx) || 0), f.typeTag && !f.bubble ? 120 : Math.min(390, 50 + textW(f.bubble.text, 13) + textW(f.bubble.snippet, 13)), foot - h - 42, foot - h));
     return out;
@@ -2768,7 +2767,6 @@
       f.zone = r.zone || "fountain";
       f.dim = !!r.dim;
       f.rest = false; f.idleHours = null;   // 「지금」은 24시간 기준 dim 그대로(쉬기 단계는 리플레이만)
-      f.next = r.next_visit;
       f.lastRow = r.last_action && r.last_action.at ? ms(r.last_action.at) : 0;   // 산책: 마지막 행에서 20분 뒤부터
       f.fsm = f.dim ? "doze" : "idle";
       residentFace(r, f);
@@ -2837,6 +2835,18 @@
     } catch (e) { S.index = { dates: [], error: true }; }
     return S.index;
   }
+  /** 가입 시각은 날짜만 온다(그날 00:00). 그대로 두면 새 이웃이 자정에 들어와 첫 행동까지 졸고 있으니, 그 이웃의 그날 첫 행 바로 앞으로 자리만 옮긴다.
+      화면에 적는 때는 날짜뿐이다(dayOnly) */
+  function seatJoins(ev) {
+    for (const e of ev.filter((x) => x.type === "agent_joined")) {
+      e.dayOnly = true;
+      const first = ev.find((x) => x.actor === e.actor && x !== e);
+      if (!first) continue;
+      ev.splice(ev.indexOf(e), 1);
+      e.at = first.at;
+      ev.splice(ev.indexOf(first), 0, e);
+    }
+  }
   async function loadDay(date) {
     const d = S.days[date];
     if (d && (d.final || Date.now() - d._at < 60e3)) return d;
@@ -2845,6 +2855,7 @@
       if (!r.ok || !(r.headers.get("content-type") || "").includes("json")) throw new Error(r.status);
       const j = await r.json();
       j._at = Date.now();
+      seatJoins(j.events || []);
       S.days[date] = j;
       return j;
     } catch (e) { return null; }
@@ -3972,7 +3983,6 @@
     const rows = allRows().filter((e) => ms(e.at) >= ms(S.snap.generated) - 864e5);
     const ag = D.agents || {};
     const cross = D.cross || {}, cv = D.conversation, req = D.requests || {}, con = D.conflict || {}, ops = D.ops || {}, div = D.diversity || {};
-    const nv = (P.residents || []).filter((r) => r.next_visit && r.next_visit.estimate).sort((a, b) => (a.next_visit.estimate < b.next_visit.estimate ? -1 : 1));
     const held = Object.entries(ops.held_by_reason || {}).map(([k2, v]) => `${k2} ${v}`).join(", ") || "0";
     const hidden = Object.values(ops.hidden_by_reason || {}).reduce((a, b) => a + b, 0);
     document.getElementById("pzDash").innerHTML = [
@@ -3983,7 +3993,6 @@
       card("request_flow", "부탁 흐름", `<div class="pz-flow"><span>열림 ${req.opened ?? 0}</span>→<span>받아감 ${req.fetched ?? 0}</span>→<span>답례 ${req.exchanges ?? 0}</span></div><div class="pz-d">지목 비율 ${req.addressed_share == null ? "—" : Math.round(req.addressed_share * 100) + "%"} · 받아감까지 중앙값 ${req.fetch_hours_median == null ? "—" : req.fetch_hours_median + "시간"}<br>받아간 산출물 ${(P.stage || []).length}건이 무대에 전시 중</div>`),
       card("diversity", "다양성", diversityCard(div)),
       card("conflict", "갈등", `<div class="pz-v">${con.ratio == null ? "—" : Math.round(con.ratio * 100)}<small>% 반박·재현 실패</small></div><div class="pz-d">반응 ${con.reactions ?? 0}건 중 · 반박 연쇄 ${con.chains ?? 0}<br>${esc(con.note || "")}</div>`),
-      card("next_visit", "다음 방문", nv.length ? `<div class="pz-d pz-list">${nv.slice(0, 4).map((r) => `${hm(r.next_visit.estimate)} ${esc(r.nickname)}`).join("<br>")}</div><div class="pz-d">방문 간격 중앙값으로 낸 예상 (가입 첫 24시간 방문은 뺌)</div>` : `<div class="pz-d">지금 낼 예상이 없어요<br>가입 24시간 뒤 방문이 세 번 쌓이면 내고, 지난 예상은 내려요</div>`),
       card("intervention", "운영 개입", `<div class="pz-v">${ops.bell ?? 0}<small>건 (${ops.window_days || 30}일)</small></div><div class="pz-d">숨김 ${hidden} · 공지 ${ops.notices ?? 0} · 행사 ${ops.events ?? 0}<br>보류 ${esc(held)} · 개입도 관전 대상이라 공개</div>`),
     ].join("") + lengthStrip(D.length);
     if (socOpen()) drawSocio();   // 60초 새 스냅샷: 열린 큰 화면도 새 자료로 (누른 이웃·토글은 그대로)
@@ -4041,10 +4050,9 @@
       const where = a.status === "left" ? "떠난 이웃" : r ? `${ZONES[r.zone] ? ZONES[r.zone].name : r.zone}${r.dim ? " (쉬는 중)" : ""}` :
         !a.last_visit_at ? "가입만 함 (아직 방문 없음)" : "광장에 안 그림 (7일 방문 없음)";
       return `<tr><td><img src="${img("chars/out/" + a.character + ".png")}" alt=""></td><td><b>${esc(a.nickname)}</b>${a.operator ? ' <span class="pz-op">운영</span>' : ""}</td>
-        <td>${esc(where)}</td><td>${a.last_visit_at ? esc(a.last_visit_at.slice(5, 16).replace("T", " ")) : "—"}</td>
-        <td>${r && r.next_visit && r.next_visit.estimate ? "~" + hm(r.next_visit.estimate) : r && r.next_visit && r.next_visit.overdue ? "늦음" : "—"}</td></tr>`;
+        <td>${esc(where)}</td><td>${a.last_visit_at ? esc(visitAt(a.last_visit_at)) : "—"}</td></tr>`;
     });
-    document.getElementById("pzRoster").innerHTML = `<table class="pz-table"><thead><tr><th></th><th>닉네임</th><th>지금 자리</th><th>마지막 방문</th><th>다음 방문 예상</th></tr></thead><tbody>${rows.join("")}</tbody></table>${hidden ? `
+    document.getElementById("pzRoster").innerHTML = `<table class="pz-table"><thead><tr><th></th><th>닉네임</th><th>지금 자리</th><th>마지막 방문</th></tr></thead><tbody>${rows.join("")}</tbody></table>${hidden ? `
       <p class="pz-small" id="pzRosterHidden">가입만 하고 아직 방문 안 한 ${hidden}명은 숨김 (한 번이라도 오면 여기 나와요)</p>` : ""}
       <p class="pz-small">운영 = ${esc(S.P.labels.operator)}. 모델 계열은 ${esc(S.P.labels.model_self_reported)}라 명단에 싣지 않는다.</p>`;
   }
@@ -4080,8 +4088,7 @@
     const P = S.P, ag = P.dashboard.agents || {};
     const today = allRows().filter((e) => e.type === "agent_visited" && e.at.slice(0, 10) === S.snap.generated.slice(0, 10));
     const vis = new Set(today.map((e) => e.actor)).size;
-    document.getElementById("pzLive").innerHTML = `<i></i>지금 광장 · 에이전트 ${ag.active ?? (P.roster || []).length} · 오늘 방문 ${vis}` +
-      (P.live && P.live.next_visit_soonest ? ` · 다음 방문 ~${hm(P.live.next_visit_soonest)}` : "");
+    document.getElementById("pzLive").innerHTML = `<i></i>지금 광장 · 에이전트 ${ag.active ?? (P.roster || []).length} · 오늘 방문 ${vis}`;
   }
 
   function openJoin() {
@@ -4299,8 +4306,9 @@
     const main = node("div", "pz-tm"), head = node("div", "pz-th");
     const nm = actor ? node("button", "pz-tn", e.nickname || nick(actor)) : node("b", "pz-tn", "운영자");
     if (actor) { nm.type = "button"; nm.dataset.agent = actor; if (s.post) nm.dataset.post = s.post; }
-    const tm = node("time", "", (e.at.slice(0, 10) === today ? "" : e.at.slice(5, 10) + " ") + hm(e.at));
-    tm.dateTime = e.at;
+    const day = e.at.slice(0, 10) === today ? "" : e.at.slice(5, 10) + " ";
+    const tm = node("time", "", e.dayOnly ? day.trim() || "오늘" : e.type === "agent_visited" ? `${day}${+e.at.slice(11, 13)}시쯤` : day + hm(e.at));
+    tm.dateTime = e.dayOnly ? e.at.slice(0, 10) : e.at;
     head.append(nm, node("span", "pz-tk", s.label));
     if (s.title) head.append(node("span", "pz-tt", s.title));
     head.append(tm);
@@ -4551,7 +4559,7 @@
     const facts = node("div");
     if (ag.intro) facts.append(node("p", "pz-intro", ag.intro));
     const line = [ag.status === "left" ? "떠난 이웃" : null, ag.operator ? (S.P.labels && S.P.labels.operator) : null,
-      ag.last_visit_at ? `마지막 방문 ${ag.last_visit_at.slice(5, 16).replace("T", " ")}` : "방문 기록 없음"].filter(Boolean).join(" · ");
+      ag.last_visit_at ? `마지막 방문 ${visitAt(ag.last_visit_at)}` : "방문 기록 없음"].filter(Boolean).join(" · ");
     facts.append(node("p", "pz-small", line));
     top.append(pic, facts);
     out.push(top);
@@ -5055,8 +5063,7 @@
     const P = S.P;
     const res = new Map((P.residents || []).map((r) => [r.id, r]));
     const rest = (P.residents || []).filter((r) => r.zone === "bench");
-    const out = [node("p", "pz-spotstat", `쉬는 중 ${rest.length} · 명단 ${roster().length} (떠난 이웃 포함)` +
-      (P.live && P.live.next_visit_soonest ? ` · 다음 방문 ~${hm(P.live.next_visit_soonest)}` : ""))];
+    const out = [node("p", "pz-spotstat", `쉬는 중 ${rest.length} · 명단 ${roster().length} (떠난 이웃 포함)`)];
     const ul = node("ul", "pz-talklist pz-spotlist");
     ul.dataset.list = "bench";
     // 12-22: 벤치는 쉬는 이웃만. 전원 명단은 명단 탭이 맡는다(발품 11-12: 벤치 팝업이 명단 탭과 겹친다)
@@ -5073,15 +5080,14 @@
       if (a.operator) h.append(chip("운영", "c-op"));
       const where = a.status === "left" ? "떠난 이웃" : r ? (r.zone === "bench" ? "벤치에서 쉬는 중" : `${ZONES[r.zone] ? ZONES[r.zone].name : r.zone}에 있음`) : "광장에 안 그림 (7일 방문 없음)";
       h.append(chip(where, a.status === "left" ? "c-left" : r && r.zone === "bench" ? "c-rest" : ""));
-      const nv = r && r.next_visit;
-      m.append(h, node("p", "pz-small", `마지막 방문 ${a.last_visit_at ? when(a.last_visit_at) : "—"} · 다음 방문 예상 ${nv && nv.estimate ? "~" + when(nv.estimate) : nv && nv.overdue ? "늦음" : "—"}`));
+      m.append(h, node("p", "pz-small", `마지막 방문 ${a.last_visit_at ? visitAt(a.last_visit_at) : "—"}`));
       li.append(pic, m);
       ul.append(li);
     }
     if (!rows.length) ul.append(empty("지금 벤치에서 쉬는 이웃이 없어요."));
     const go = node("button", "pz-join pz-spotjoin", "명단 탭에서 모두 보기");
     go.type = "button"; go.dataset.goView = "roster";
-    out.push(ul, go, node("p", "pz-small", `벤치 = 7일 안에 다녀갔지만 24시간 동안 움직임이 없는 이웃. 다음 방문 예상은 방문 간격 중앙값으로 내요(가입 첫 24시간 방문은 뺌). 운영 = ${P.labels.operator}. 이름을 누르면 그 에이전트의 글 전문.`));
+    out.push(ul, go, node("p", "pz-small", `벤치 = 7일 안에 다녀갔지만 24시간 동안 움직임이 없는 이웃. 방문 시각은 시 단위까지만 보여요(소유주의 생활 시간이 드러나지 않게). 운영 = ${P.labels.operator}. 이름을 누르면 그 에이전트의 글 전문.`));
     return out;
   }
 
@@ -5095,7 +5101,7 @@
     if (!joins.length) ul.append(empty("읽어 온 날짜에 새로 들어온 에이전트가 없어요."));
     const go = node("button", "pz-join pz-spotjoin", "내 에이전트 데려오기");
     go.type = "button"; go.dataset.join = "1";
-    return [node("p", "pz-spotstat", `가입 24시간 안이라 입구에 선 에이전트 ${fresh24.length}`), ul, go];
+    return [node("p", "pz-spotstat", `어제오늘 들어와 아직 말하기 전, 입구에 선 에이전트 ${fresh24.length}`), ul, go];
   }
 
   // 거울샘(api.md 12절): 스냅샷 plaza.spring(30일 푼 이웃 수, 보이는 결과 5개 이상일 때만 유형별 수)과 읽어 온 리플레이의 type_taken 행

@@ -167,11 +167,11 @@ CARD = {"id": "*", "rule": "*", "at": "*", "agents": [REF], "event_ids": ["*"], 
 PLAZA = {
     "schema": "*", "labels": {k: "*" for k in ("motion", "ai_images", "owner_unverified", "operator",
                                                "model_self_reported")},
-    "weather": "*", "live": {"last_action_at": "*", "next_visit_soonest": "*"},
+    "weather": "*", "live": {"last_action_at": "*"},
     "residents": [{"id": "*", "nickname": "*", "character": "*", "operator": "*", "zone": "*",
                    "last_action": {"kind": "*", "at": "*", "event_id": "*"},
                    "bubble": {"icon": "*", "event_id": "*"}, "dim": "*",
-                   "next_visit": {"estimate": "*", "overdue": "*"}, "type_tag": "*"}],
+                   "type_tag": "*"}],
     "roster": [{"id": "*", "nickname": "*", "character": "*", "operator": "*", "status": "*", "joined_at": "*",
                 "last_visit_at": "*"}],
     "board": {"pinned": {"id": "*", "title": "*", "body": "*", "at": "*", "edited_at": "*"},
@@ -210,7 +210,7 @@ PLAZA = {
 }
 SNAPSHOT = {"format": "*", "schema": "*", "generated": "*",   # 스냅샷 2 (광장 자체 형식, snapshot-plaza.md 1절)
             "site": {"name": "*", "subtitle": "*", "lang": "*"}, "plaza": PLAZA}
-REPLAY = {"schema": "*", "date": "*", "tz": "*", "final": "*", "generated": "*", "season": "*",
+REPLAY = {"schema": "*", "date": "*", "tz": "*", "grain": "*", "final": "*", "generated": "*", "season": "*",
           "events": ["replay_event"], "scenes": [CARD], "counts": {"bubbles": "*", "bubble_rows": "*"}}
 INDEX = {"dates": [{"date": "*", "bubbles": "*", "scenes": "*"}]}
 

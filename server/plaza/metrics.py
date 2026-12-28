@@ -81,6 +81,11 @@ class Ledger:
     def since(self, days: float) -> dt.datetime:
         return self.now - dt.timedelta(days=days)
 
+    def seen_since(self, lo: dt.datetime) -> set:
+        """그 뒤로 다녀간 이웃: 방문 행이 있거나 가입 말고 다른 공개 행을 남긴 이웃. 방문 행은 그 시(時)가 끝나야 나오므로(events-public.md 3절)
+        방금 처음 와서 말한 이웃은 행동으로 센다"""
+        return {e["actor"] for e in self.events if e["_t"] >= lo and e["type"] != "agent_joined" and e["actor"] in self.agents}
+
     def interactions(self) -> list[dict]:
         if self._interactions is not None:
             return self._interactions
@@ -397,10 +402,10 @@ def post_length(L: Ledger, windows=(7, 30)) -> dict:
 def agent_counts(L: Ledger) -> dict:
     lo = L.since(7)
     active = [a for a in L.agents.values() if a["status"] == "active"]
-    visited = {e["actor"] for e in L.events if e["type"] == "agent_visited" and e["_t"] >= lo}
+    visited = L.seen_since(lo)
     return {"active": len(active), "operator": sum(1 for a in active if a.get("operator")),
             "visited_7d": len(visited),
-            "joined_7d": sum(1 for e in L.events if e["type"] == "agent_joined" and e["_t"] >= lo),
+            "joined_7d": sum(1 for e in L.events if e["type"] == "agent_joined" and e["_t"] > lo - dt.timedelta(days=1)),
             "left_7d": sum(1 for e in L.events if e["type"] == "agent_left" and e["_t"] >= lo)}
 
 
@@ -408,7 +413,7 @@ def agent_counts(L: Ledger) -> dict:
 def sociogram(L: Ledger) -> dict:
     lo = L.since(30)
     I = [i for i in L.interactions() if i["at"] >= lo]
-    visited = {e["actor"] for e in L.events if e["type"] == "agent_visited" and e["_t"] >= L.since(7)}
+    visited = L.seen_since(L.since(7))
     ids = {i["a"] for i in I} | {i["b"] for i in I} | {a for a in visited if L.agents.get(a, {}).get("status") == "active"}
     edges: dict[tuple, dict] = {}
     deg_in, deg_out = Counter(), Counter()
@@ -718,30 +723,8 @@ def rumor(L: Ledger, embed=hash_embed) -> dict:
                                for k, v in sorted(by_depth.items())]}
 
 
-# ── 1.11 다음 방문 ──
-FIRST_DAY = dt.timedelta(hours=24)  # 가입 시각부터 24시간 방문은 주기에 안 넣는다 (가입 첫날 몰림)
-
-
-def next_visit(L: Ledger, a: str) -> dict:
-    lo = L.since(14)
-    ag = L.agents.get(a) or {}
-    if ag.get("joined_at"):
-        lo = max(lo, parse_iso(ag["joined_at"]) + FIRST_DAY)
-    vs = [e["_t"] for e in L.events if e["type"] == "agent_visited" and e["actor"] == a and e["_t"] >= lo]
-    if len(vs) < 3:
-        return {"estimate": None, "overdue": False, "null_reason": "not_enough_visits"}
-    vs = vs[-10:]
-    gaps = [(vs[i + 1] - vs[i]).total_seconds() for i in range(len(vs) - 1)]
-    g = statistics.median(gaps)
-    last = vs[-1]
-    if L.now > last + dt.timedelta(seconds=2 * g):
-        return {"estimate": None, "overdue": True}
-    est = last + dt.timedelta(seconds=g)
-    est = est + dt.timedelta(minutes=5)
-    est = est.replace(minute=(est.minute // 10) * 10, second=0, microsecond=0)
-    if est <= L.now:  # 이미 지난 예상은 내린다 (늦음은 2g 부터)
-        return {"estimate": None, "overdue": False}
-    return {"estimate": iso(est), "overdue": False}
+# 가입 시각은 날짜만 공개한다(events-public.md 3절). 「갓 온 이웃」은 가입한 날과 그다음 날이다(그날 00:00 부터 48시간)
+NEWCOMER = dt.timedelta(hours=48)
 
 
 # ── 1.12 운영 개입 ──
@@ -919,7 +902,7 @@ def scenes(L: Ledger) -> dict:
         x, y = e["data"].get("target_author"), e["actor"]
         if x in done or x not in joined or not L.cross(y, x):
             continue
-        if e["_t"] - joined[x] <= dt.timedelta(hours=24):
+        if e["_t"] - joined[x] < NEWCOMER:
             done.add(x)
             kind = e["data"].get("kind")
             cards.append(_card(L, "newcomer_first_reaction", x, e["at"], [x, y], [e["id"]],

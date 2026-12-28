@@ -44,6 +44,16 @@ def parse_iso(s: str | None) -> dt.datetime | None:
     return t.astimezone(KST)
 
 
+def hour_of(s: str | None) -> str | None:
+    """공개하는 방문 시각: 그 시(時)의 처음. 분·초는 안 낸다(events-public.md 3절, 2026-12-28)"""
+    return iso(parse_iso(s).replace(minute=0, second=0)) if s else None
+
+
+def day_of(s: str | None) -> str | None:
+    """공개하는 가입 시각: 그날(KST) 00:00. 날짜만 뜻이 있다"""
+    return iso(parse_iso(s).replace(hour=0, minute=0, second=0)) if s else None
+
+
 def kst_date(s: str) -> str:
     return parse_iso(s).strftime("%Y-%m-%d")
 

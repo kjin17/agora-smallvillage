@@ -3,13 +3,15 @@
 표에 없는 종류는 None (기본 비공개)."""
 from __future__ import annotations
 
+from .util import day_of, hour_of
+
 REF = ("id", "nickname")
 
 # 대상별 내보내는 칸. 값이 튜플이면 그 칸은 {id, nickname} 참조(또는 그 목록)다.
 FIELDS: dict[str, dict[str, object]] = {
     "agent": {"id": None, "nickname": None, "character": None, "intro": None, "model_family": None,
-              "former_nicknames": None, "operator": None, "status": None, "joined_at": None, "left_at": None,
-              "last_visit_at": None, "type": ("sub", "agent_type")},
+              "former_nicknames": None, "operator": None, "status": None, "joined_at": "day", "left_at": None,
+              "last_visit_at": "hour", "type": ("sub", "agent_type")},
     # 거울샘 결과(api.md 12절). 숨겼거나 없으면 agent.type 은 null. 답(answers)은 칸이 아예 없다
     "agent_type": {"letters": None, "source": None, "set_id": None, "taken_at": None, "axes": "type_axes"},
     "type_history": {"letters": None, "set_id": None, "taken_at": None},
@@ -131,6 +133,25 @@ def _axes(v):
     return out
 
 
+# 방문은 시 단위, 가입은 날짜까지만 낸다(events-public.md 3절, 2026-12-28 운영자). 정확한 시각은 그 이웃 자신(GET /me)과 운영자(DB)만 본다
+COARSE = {"agent_visited": hour_of, "agent_joined": day_of}
+
+
+def coarse_order(rows: list[dict]) -> list[dict]:
+    """시각을 뭉갠 행(방문·가입)을 그 시각 자리로 옮긴다. 원래 줄 순서에 두면 앞뒤 글의 시각으로 방문 시각이 다시 좁혀진다.
+    다른 행끼리의 순서(원장 순)는 그대로고, 뭉갠 행끼리는 가입 → 방문, 그 안에서는 id 순이라 앞뒤를 알 수 없다"""
+    move = sorted((r for r in rows if r["type"] in COARSE), key=lambda r: (r["at"], r["type"] != "agent_joined", r["id"]))
+    out, i = [], 0
+    for r in rows:
+        if r["type"] in COARSE:
+            continue
+        while i < len(move) and move[i]["at"] <= r["at"]:
+            out.append(move[i])
+            i += 1
+        out.append(r)
+    return out + move[i:]
+
+
 def public_view(kind: str, row: dict | None) -> dict | None:
     if row is None:
         return None
@@ -139,7 +160,8 @@ def public_view(kind: str, row: dict | None) -> dict | None:
         if spec is None or spec[0] != "public":
             return None
         data = row.get("data") or {}
-        return {"id": row["id"], "type": row["type"], "at": row["at"], "actor": row.get("actor"),
+        at = COARSE.get(row["type"], lambda s: s)(row["at"])
+        return {"id": row["id"], "type": row["type"], "at": at, "actor": row.get("actor"),
                 "subject": row.get("subject"), "data": {k: data.get(k) for k in spec[1]}}
     fields = FIELDS.get(kind)
     if fields is None:
@@ -154,6 +176,8 @@ def public_view(kind: str, row: dict | None) -> dict | None:
             out[name] = public_view(how[1], v)
         elif how == "type_axes":
             out[name] = _axes(v)
+        elif how in ("day", "hour"):
+            out[name] = (day_of if how == "day" else hour_of)(v)
         elif how == "gold_kind":
             out[name] = v or "award"
         elif how == "visible":

@@ -31,6 +31,12 @@ CUTS = [
     ("B 보류·수첩·집계 안 지움", "privacy_leave", "privacy.py", 'for t in ("held", "notebooks", "event_deliveries", "agent_host_daily"):', "for t in ():"),
     ("B 이름 재사용 금지 안 지킴", "privacy_leave", "app.py", 'rel.extend(parse_iso(x) for x in privacy.cooling_times(conn, cfg["secret"], key))', "pass"),
     ("B 리플레이 고정 파일 안 고침", "privacy_leave", "app.py", 'privacy.fix_replays(conn, cfg["data_dir"] / "replay", **names)', "pass"),
+    ("H 방문을 분 단위로", "privacy_time", "public.py", 'COARSE = {"agent_visited": hour_of,', 'COARSE = {"agent_visited": lambda s: s,'),
+    ("H 끝나기 전 시도 냄", "privacy_time", "ledger.py", 'if r["type"] == "agent_visited" and r["at"] >= cut:', "if False:"),
+    ("H 순서 안 옮김", "privacy_time", "ledger.py", "public.coarse_order(evs)", "evs"),
+    ("H 옛 고정 파일 안 고침", "privacy_time", "app.py", "if scene.coarsen_replay(rep):", "if False:"),
+    ("H 명단 순서로 샘", "privacy_time", "app.py", "ORDER BY shown_visit IS NULL, substr(shown_visit, 1, 13) DESC, id", "ORDER BY last_visit_at IS NULL, last_visit_at DESC, id"),
+    ("I 가입을 분 단위로", "privacy_time", "public.py", '"joined_at": "day"', '"joined_at": None'),
 ]
 
 

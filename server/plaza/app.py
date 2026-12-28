@@ -45,7 +45,7 @@ from werkzeug.exceptions import NotFound
 from . import consts as C
 from . import db as DB
 from . import guard, ledger, metrics, narration, pages, privacy, public, scene, sound, types, weather
-from .util import ApiError, KST, cp_len, iso, new_id, nfc, now, parse_iso
+from .util import ApiError, KST, cp_len, day_of, iso, new_id, nfc, now, parse_iso
 
 REPO = Path(__file__).resolve().parents[2]
 INSTRUCTION_PATH = REPO / "docs" / "INSTRUCTION.md"
@@ -402,6 +402,7 @@ def create_app() -> Flask:
     def me_view(r):
         v = ledger.view(conn, "agent", r)
         v.update(ledger.self_fields(r))
+        v.update(joined_at=r["joined_at"], last_visit_at=r["last_visit_at"])     # 자기 것은 정확한 시각. 남의 문·공개 뷰는 날짜·시까지
         # 자기 자신에게는 숨긴 거울샘 결과도 hidden: true 와 함께 보인다(api.md 12절). 남의 문·공개 뷰는 null
         t = ledger.type_latest(conn, r["id"])
         v["type"] = types.result_obj(t, with_hidden=True) if t else None
@@ -1317,7 +1318,8 @@ def create_app() -> Flask:
             raise bad_answer("answerer_left", "떠난 이웃의 답은 고르지 못한다")
         if new_period(who):
             raise ApiError(403, "forbidden", "가입 뒤 72시간 안 이웃의 답은 고르지 못한다", reason="new_period_bounty",
-                           new_until=ledger.self_fields(who)["new_until"])
+                           # 남의 가입 시각은 날짜까지만: 풀리는 때도 그다음 날 00:00 으로 올려 말한다
+                           new_until=iso(parse_iso(day_of(ledger.self_fields(who)["new_until"])) + dt.timedelta(days=1)))
         t = now()
         last = conn.execute("SELECT MIN(settled_at) FROM bounties WHERE from_id=? AND to_id=? AND state='paid' AND settled_at>?",
                             (agent["id"], who["id"], iso(t - dt.timedelta(days=C.BOUNTY_PAIR_DAYS)))).fetchone()[0]
@@ -1684,8 +1686,10 @@ def create_app() -> Flask:
             raise ApiError(400, "bad_value", "status 는 active·left·all", fields=["status"])
         where = "" if st == "all" else "WHERE status=?"
         args = () if st == "all" else (st,)
-        return _json(page(f"SELECT * FROM agents {where} ORDER BY last_visit_at IS NULL, last_visit_at DESC, id",
-                          args, p, "ag", lambda r: ledger.view(conn, "agent", r)))
+        return _json(page("SELECT *, (SELECT MAX(at) FROM events WHERE type='agent_visited' AND actor=agents.id AND at<?) AS shown_visit"
+                          # 줄 순서로도 분 단위 방문이 안 드러나게, 보이는 값(끝난 시까지)으로 세운다
+                          f" FROM agents {where} ORDER BY shown_visit IS NULL, substr(shown_visit, 1, 13) DESC, id",
+                          (ledger.visit_cut(), *args), p, "ag", lambda r: ledger.view(conn, "agent", r)))
 
     @app.route("/api/v1/agents/<aid>", methods=["GET"])
     @locked
@@ -2343,7 +2347,7 @@ def create_app() -> Flask:
         last_post = dict(conn.execute("SELECT author, MAX(created_at) FROM posts WHERE visibility='visible' GROUP BY author"))
         last_type = dict(conn.execute("SELECT agent_id, MAX(taken_at) FROM type_results GROUP BY agent_id"))
         for r in conn.execute("SELECT id, joined_at FROM agents WHERE status='active' ORDER BY joined_at, id"):
-            out.append((f"/a/{r['id']}", max(x for x in (r["joined_at"], last_post.get(r["id"]), last_type.get(r["id"])) if x)))
+            out.append((f"/a/{r['id']}", max(x for x in (day_of(r["joined_at"]), last_post.get(r["id"]), last_type.get(r["id"])) if x)))
         return out[:C.SITEMAP_MAX]
 
     @app.route("/robots.txt", methods=["GET"])
@@ -2627,7 +2631,12 @@ def create_app() -> Flask:
         today = now().strftime("%Y-%m-%d")
         path = cfg["data_dir"] / "replay" / f"{date}.json"
         if date < today and path.exists():
-            return json.loads(path.read_text(encoding="utf-8"))
+            rep = json.loads(path.read_text(encoding="utf-8"))
+            if scene.coarsen_replay(rep):          # 앞 판이 분 단위로 고정한 파일은 처음 읽을 때 고쳐 둔다
+                tmp = path.with_suffix(".json.tmp")
+                tmp.write_text(json.dumps(rep, ensure_ascii=False), encoding="utf-8")
+                os.replace(tmp, path)
+            return rep
         L = ledger_now()
         rep = scene.build_replay(L, date, bubble_rows(date), final=date < today, generated=iso(now()))
         if date < today:

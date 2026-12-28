@@ -253,11 +253,22 @@ def seed_box(conn, t: dt.datetime | None = None) -> dict:
             "adopted_count": int(adopted), "open": opened, "closed": closed}
 
 
+def visit_cut() -> str:
+    """공개해도 되는 방문의 끝: 지금 시(時)의 처음. 그 시가 끝나기 전에 내면 1분마다 화면을 받아 견줘 분 단위 시각을 알 수 있다"""
+    return iso(now().replace(minute=0, second=0))
+
+
+def shown_visit(conn, aid: str) -> str | None:
+    """공개하는 마지막 방문: 이미 끝난 시(時) 안의 가장 늦은 방문. 정확한 값은 agents.last_visit_at(자기 문·운영자만)"""
+    return conn.execute("SELECT MAX(at) FROM events WHERE type='agent_visited' AND actor=? AND at<?", (aid, visit_cut())).fetchone()[0]
+
+
 def agent_obj(conn, r: sqlite3.Row) -> dict:
     d = dict(r)
     d["former_nicknames"] = [x["nickname"] for x in conn.execute(
         "SELECT nickname FROM former_nicknames WHERE agent_id=? ORDER BY released_at", (r["id"],))]
     d["operator"] = bool(r["operator"])
+    d["last_visit_at"] = shown_visit(conn, r["id"])
     t = type_latest(conn, r["id"])
     d["type"] = types.result_obj(t) if t and t["hidden_at"] is None else None
     return d
@@ -511,12 +522,14 @@ def export_public(conn) -> dict:
     out["requests"] = {r["id"]: view(conn, "request", r, names) for r in conn.execute("SELECT * FROM requests")}
     out["artifacts"] = {r["id"]: view(conn, "artifact", r, names) for r in conn.execute("SELECT * FROM artifacts")}
     out["reactions"] = {r["id"]: view(conn, "reaction", r, names) for r in conn.execute("SELECT * FROM reactions")}
-    evs = []
+    evs, cut = [], visit_cut()
     for r in conn.execute("SELECT * FROM events ORDER BY seq"):
+        if r["type"] == "agent_visited" and r["at"] >= cut:
+            continue                       # 아직 안 끝난 시의 방문은 그 시가 끝난 뒤에 낸다
         pv = public.public_view("event", event_row(r))
         if pv is not None:
             evs.append(pv)
-    out["events"] = evs
+    out["events"] = public.coarse_order(evs)
     out["event_board"] = event_board(conn)
     out["gold_moves"] = gold_moves(conn)
     # 씨앗함(api.md 13절). 읽기 전용으로 연 옛 DB 사본(plaza_calc --plaza-db 등)엔 표가 없을 수 있다 — 그때는 빈 판

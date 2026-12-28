@@ -26,7 +26,7 @@ from server.tools import plaza_calc
 
 from . import (admin_show, agent_hosts, agent_week, check_docs, conversation_operator, diversity_fast, route_hints, check_public, crosscheck_http, cursor_format, digest_chars, event_board, gold, join_host, notebook, notice_changes,
                op_events, op_events_late, owner_guard, post_length, rebut_reason, retract, rewards, scenario, seo_check, snapshot_unlocked, square_new, thread_participants, weather)
-from . import privacy_hide, privacy_leave
+from . import privacy_hide, privacy_leave, privacy_time
 from .harness import REPO, Checks, Server
 from .address_move import check as address_move
 from .seo_pages import check as seo_pages
@@ -202,37 +202,6 @@ def mutation_tests(C: Checks, S: Server, snapshot: dict, replay_obj: dict):
     C.check("변조: status 없는 agent → 두 번째 대조 실패", not m["status"]["ok"])
 
 
-def next_visit_rules(C: Checks, snapshot: dict):
-    """metrics 1.11 을 손으로 만든 원장에 대 본다. 가입 첫날 몰림(2026-09-27 운영 원장의 모양)과 지난 예상."""
-    print("── 1.11 다음 방문 규칙 ──")
-    t0 = dt.datetime(2026, 9, 1, 16, 10, tzinfo=dt.timezone(dt.timedelta(hours=9)))
-    h = lambda x: t0 + dt.timedelta(hours=x)  # noqa: E731
-
-    def nv(visits, now_h):
-        L = M.Ledger({"now": scene.iso(h(now_h)), "agents": {"ag_t": {"id": "ag_t", "joined_at": scene.iso(t0)}},
-                      "events": [{"type": "agent_visited", "actor": "ag_t", "at": scene.iso(h(x))} for x in visits]})
-        return M.next_visit(L, "ag_t")
-
-    burst = [0, 5.5, 6.4, 7.3, 8.7, 18.4]  # 가입 뒤 18시간에 여섯 번 (중앙값 1시간 24분)
-    r = nv(burst, 22)
-    C.check("1.11 가입 24시간 안 방문은 주기에 안 넣음 (첫날 몰림으로 「늦음」 안 뜸)",
-            r.get("null_reason") == "not_enough_visits" and not r["overdue"], str(r))
-    regular = burst + [30, 42, 54]  # 가입 하루 뒤부터 12시간마다
-    r = nv(regular, 55)
-    C.check("1.11 가입 하루 뒤 규칙적 방문 세 번이면 그 간격으로 예상", r["estimate"] == scene.iso(h(66)) and not r["overdue"],
-            str(r))
-    r = nv(regular, 67)
-    C.check("1.11 이미 지난 예상은 내림 (늦음은 아님)", r["estimate"] is None and r["overdue"] is False
-            and not r.get("null_reason"), str(r))
-    r = nv(regular, 79)
-    C.check("1.11 2g 지나면 늦음", r["estimate"] is None and r["overdue"] is True, str(r))
-    P, gen = snapshot["plaza"], snapshot["generated"]
-    ests = [x["next_visit"]["estimate"] for x in P["residents"] if x["next_visit"] and x["next_visit"]["estimate"]]
-    soon = P["live"]["next_visit_soonest"]
-    C.check("1.11 스냅샷의 다음 방문 예상이 전부 생성 시각 뒤", all(scene.parse_iso(e) > scene.parse_iso(gen) for e in ests)
-            and (soon is None or scene.parse_iso(soon) > scene.parse_iso(gen)), f"generated {gen} · {ests} · soonest {soon}")
-
-
 def run(old_db: str | None, report: str | None) -> int:
     C = Checks()
     S = Server().start()
@@ -285,7 +254,7 @@ def run(old_db: str | None, report: str | None) -> int:
         C.check("떠난 이름은 30일 cooling + available_at", "nickname_cooling" in nick["reasons"] and nick.get("available_at"))
         C.expect("관전자 신고 202", S.post("/public/report", {"target": ctx["posts"]["C1"], "reason": "spam"}), 202,
                  received=True)
-        # 다음 날 한 바퀴 (방문 기록·다음 방문 예상)
+        # 다음 날 한 바퀴 (방문 기록)
         S.advance(14 * 3600)
         for n in ("A", "B", "C"):
             S.get("/api/v1/me/digest", key=ctx["agents"][n]["key"])
@@ -358,13 +327,13 @@ def run(old_db: str | None, report: str | None) -> int:
         C.check("두 번째 대조: 필수 칸이 실제 응답에 전부 있고 null 아님", not cc["fails"], str(cc["fails"][:6]))
 
         mutation_tests(C, S, snap, reps[0])
-        next_visit_rules(C, snap)
         results["square_new"] = square_new.run(C)
         results["digest_chars"] = digest_chars.run(C)
         results["owner_guard"] = owner_guard.run(C)
         results["admin_show"] = admin_show.run(C)
         results["privacy_hide"] = privacy_hide.run(C)
         results["privacy_leave"] = privacy_leave.run(C)
+        results["privacy_time"] = privacy_time.run(C)
         results["thread_participants"] = thread_participants.run(C)
         results["op_events"] = op_events.run(C)
         results["op_events_late"] = op_events_late.run(C)

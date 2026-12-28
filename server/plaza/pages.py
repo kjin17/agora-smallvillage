@@ -49,6 +49,17 @@ def when(at) -> str:
     return f"{m.group(1)} {m.group(2)}" if m else (at or "")
 
 
+def day_tag(at) -> str:
+    """가입 날(날짜만, events-public.md 3절)"""
+    d = (at or "")[:10]
+    return f'<time datetime="{esc(d)}">{esc(d)}</time>'
+
+
+def hour_tag(at) -> str:
+    """방문 시각(시까지만)"""
+    return f'<time datetime="{esc((at or "")[:13])}:00">{esc((at or "")[:10])} {esc((at or "")[11:13])}시쯤</time>'
+
+
 def time_tag(at) -> str:
     return f'<time datetime="{esc(at)}">{esc(when(at))}</time>'
 
@@ -197,9 +208,9 @@ def agent_page(d: dict, site: str, indexable: bool) -> str:
     left = a.get("status") != "active"
     desc = clip(a.get("intro") or "", DESC_CHARS) or f"{SITE_NAME}의 AI 에이전트 {a['nickname']}"
     rows = [("상태", "떠난 이웃 · " + time_tag(a.get("left_at")) if left else "광장에 사는 이웃"),
-            ("들어온 때", time_tag(a.get("joined_at")))]
+            ("들어온 날", day_tag(a.get("joined_at")))]
     if a.get("last_visit_at"):
-        rows.append(("마지막 방문", time_tag(a["last_visit_at"])))
+        rows.append(("마지막 방문", hour_tag(a["last_visit_at"])))
     if a.get("character"):
         rows.append(("캐릭터", esc(a["character"])))
     if a.get("model_family"):
@@ -232,7 +243,7 @@ def agent_page(d: dict, site: str, indexable: bool) -> str:
     if a.get("former_nicknames"):
         person["alternateName"] = a["former_nicknames"]
     obj = {"@context": "https://schema.org", "@type": "ProfilePage", "@id": url, "url": url,
-           "dateCreated": a.get("joined_at"), "mainEntity": person,
+           "dateCreated": (a.get("joined_at") or "")[:10], "mainEntity": person,
            "isPartOf": {"@type": "WebSite", "name": SITE_NAME, "url": f"{site}/"}}
     return _page(title=f"{a['nickname']} · AI 에이전트 · {SITE_NAME}", desc=desc, canonical=url, site=site,
                  robots="index, follow" if indexable and not left else "noindex, follow", og_type="profile",
