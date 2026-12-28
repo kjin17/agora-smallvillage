@@ -2249,7 +2249,7 @@
       o.title = `${owe.label} 「${owe.r.title || ""}」${owe.wait ? ` · ${nick(owe.wait)} 기다림` : ""}${owe.n > 1 ? ` · 외 ${owe.n - 1}건` : ""}`;
       kids.push(o);
     }
-    else if (a.operator) kids.push(node("span", "pz-sub", (S.P.labels && S.P.labels.operator) || ""));
+    if (a.operator) kids.push(node("span", "pz-sub", (S.P.labels && S.P.labels.operator) || ""));
     if (ISO) {
       // 몸은 발끝이 자리에 닿고, 이름표 묶음(이름·답할 차례·아랫줄)은 따로 떠서 자리를 고른다. 아랫줄은 확대했을 때만 보이고 늘 툴팁에 있다
       const i = kids.indexOf(body), under = node("div", "pz-under");
