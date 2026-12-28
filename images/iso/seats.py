@@ -306,10 +306,10 @@ def roam(d, G, grid, S, slots, rounds=5000):
 
     def weight(i):
         x, y = pts[i]
+        if hit(bs[i][0], under[0]):          # 이름표도 가리고 단추 밑이기도 하면 단추 밑으로 친다(더 뒤)
+            return 0
         if veil[i]:
             return 1
-        if hit(bs[i][0], under[0]):
-            return 0
         if low[i]:
             return 4
         return 3 if seen[i] and not lost[i] else 2
@@ -359,7 +359,7 @@ def lane(G, folk, cells):
 
 
 def yields(G, seats, cells):
-    """이야기꾼이 다닐 수가 남는 수(EASE)만큼 차례대로 찼을 때 길이 막히면(LANE 칸 미만), 길을 막는 자리들을 맨 끝(-1)으로 보낸다. 이름표를 덜 가리고 폰 화면에 많이 보이는 묶음 가운데 길이 가장 트인 것"""
+    """이야기꾼이 다닐 수가 남는 수(EASE)만큼 차례대로 찼을 때 길이 막히면(LANE 칸 미만), 길을 막는 자리들을 맨 끝(-1)으로 보낸다. 확대 단추 밑이 적고, 이름표를 덜 가리고, 폰 화면에 많이 보이는 묶음 가운데 길이 가장 트인 것"""
     n, line = EASE[G["id"]], sorted(seats, key=lambda p: -(2.5 if p[2] == 4 else p[2]))
     if len(seats) <= n or lane(G, [p[:2] for p in line[:n]], cells) >= LANE:
         return seats
@@ -367,7 +367,7 @@ def yields(G, seats, cells):
     for drop in itertools.combinations(range(len(seats)), len(seats) - n):
         keep = [p for i, p in enumerate(seats) if i not in drop]
         open_ = lane(G, [p[:2] for p in keep], cells)
-        rank = (open_ >= LANE, *((sum(p[2] >= 2 for p in keep), sum(p[2] >= 3 for p in keep)) if open_ >= LANE else (0, 0)), open_)
+        rank = (open_ >= LANE, *((sum(p[2] >= 1 for p in keep), sum(p[2] >= 2 for p in keep), sum(p[2] >= 3 for p in keep)) if open_ >= LANE else (0, 0, 0)), open_)
         if best is None or rank > best[0]:
             best = rank, drop
     return [[x, y, -1 if i in best[1] else w] for i, (x, y, w) in enumerate(seats)]

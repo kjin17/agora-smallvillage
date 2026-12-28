@@ -2672,10 +2672,10 @@ def look_checks(b, work, errs, masks):
     # K3
     def under(name, subs):
         out, seen = {}, 0
-        for tag, fn, d in (("게시판 열넷", crowd(10, "board", 14, 0), "center"), ("분수 여덟", crowd(0, "board", 8, 0), "center"), ("노점 여섯", crowd(6, "market", 6, 0), "west"), ("카페 넷", crowd(4, "cafe", 4, 0), "east"), ("거울샘 넷", crowd(4, "spring", 4, 0), "east"), *((f"나눠 선 서른 {d}", folk([("board", 5, 0)] * 30), d) for d in X0)):
+        for tag, fn, d in (("게시판 열넷", crowd(10, "board", 14, 0), "center"), ("분수 여덟", crowd(0, "board", 8, 0), "center"), ("노점 여섯", crowd(6, "market", 6, 0), "west"), ("카페 넷", crowd(4, "cafe", 4, 0), "east"), ("거울샘 넷", crowd(4, "spring", 4, 0), "east"), *((f"나눠 선 서른 {d} +{h}시간", folk([("board", 5, 0)] * 30), d) for d in X0 for h in (0, 4, 9))):
             url, srv = serve(cut(work, name, fn, ([] if "나눠" in tag else PACK) + list(subs)))
             for q in ("mode=now&motion=0", "mode=replay&motion=0") if not subs and d == "center" and "나눠" not in tag else ("mode=now&motion=0",):
-                g = page(b, PHONE, url, f"{q}&weather=off&district={d}", errs)
+                g = page(b, PHONE, url, f"{q}&weather=off&district={d}", errs, at=FOLK_AT + dt.timedelta(hours=int(tag.split("+")[1][:-2])) if "나눠" in tag else None)      # 나눠 선 자리는 시각마다 달라서 때를 정해 본다(12-28: 여는 시각에 따라 되다 안 되다 했다)
                 r = g.evaluate(BOX_JS)
                 ui = g.evaluate("() => { const w = document.getElementById('pzWrap').getBoundingClientRect(); return [...document.querySelectorAll('#pzZoom, .pz-wrap > [data-z=follow]')].map((e) => e.getBoundingClientRect()).filter((q) => q.width).map((q) => [q.left - w.left, q.top - w.top, q.right - w.left, q.bottom - w.top]); }")
                 seen += len(r["people"])
