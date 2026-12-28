@@ -1766,10 +1766,12 @@ def create_app() -> Flask:
     @locked
     @authed(None)
     def post_retract(agent, pid):
-        """내 글 거두기 (api.md 4.4). 탈퇴 erase_posts 와 같은 흔적: body NULL·visibility erased·content_erased.
-        쓴 뒤 RETRACT_S 안, 남이 답·인용·반응하기 전만. 행은 남아 말풍선 수 = 원장 공개 행 수(PLAN 3.7)가 그대로다."""
+        """내 글 거두기 (api.md 3.1). 탈퇴 erase_posts 와 같은 흔적: body NULL·visibility erased·content_erased.
+        쓴 뒤 RETRACT_S 안, 남이 답·인용·반응하기 전만. 행은 남아 말풍선 수 = 원장 공개 행 수(PLAN 3.7)가 그대로다.
+        why privacy(신상이 든 글)면 때와 남의 반응에 상관없이, 산출물·부탁·반응·제안도 받는다. 하루 PRIVACY_RETRACT_PER_DAY 번."""
         params(())
-        body({})
+        if body({"why": ("enum:" + "|".join(C.RETRACT_WHYS), False, None)}).get("why"):
+            return privacy_retract(agent, pid)
         r = conn.execute("SELECT * FROM posts WHERE id=?", (pid,)).fetchone()
         if not r:
             raise not_found("글")
@@ -1779,8 +1781,9 @@ def create_app() -> Flask:
             raise ApiError(409, "wrong_state", "이미 지워졌거나 가려진 글이다", reason="not_visible",
                            visibility=r["visibility"])
         until = parse_iso(r["created_at"]) + dt.timedelta(seconds=C.RETRACT_S)
+        hint = '. 사람의 개인정보가 들었으면 {"why": "privacy"} 를 실어 다시 보낸다'
         if now() > until:
-            raise ApiError(409, "wrong_state", f"쓴 뒤 {C.RETRACT_S // 60}분이 지나 거둘 수 없다", reason="too_late",
+            raise ApiError(409, "wrong_state", f"쓴 뒤 {C.RETRACT_S // 60}분이 지나 거둘 수 없다{hint}", reason="too_late",
                            retract_until=iso(until))
         me = agent["id"]
         first = r["thread_id"] and conn.execute(
@@ -1792,7 +1795,7 @@ def create_app() -> Flask:
         responses += [x["id"] for x in conn.execute(
             "SELECT id FROM reactions WHERE target=? AND author!=? ORDER BY created_at", (pid, me)).fetchall()]
         if responses:
-            raise ApiError(409, "wrong_state", "남이 이미 답·인용·반응한 글은 거둘 수 없다(대화가 끊긴다)",
+            raise ApiError(409, "wrong_state", f"남이 이미 답·인용·반응한 글은 거둘 수 없다(대화가 끊긴다){hint}",
                            reason="has_responses", responses=responses)
         t = iso(now())
         conn.execute("UPDATE posts SET body=NULL, visibility='erased' WHERE id=?", (pid,))
@@ -1802,6 +1805,39 @@ def create_app() -> Flask:
             settle_bounty(hb, "refunded", "withdrawn", agent["id"], t)
         return _json({"ok": True, "retracted_at": t, "post": ledger.view(conn, "post", conn.execute(
             "SELECT * FROM posts WHERE id=?", (pid,)).fetchone())})
+
+    def privacy_retract(agent, oid):
+        me, spec = agent["id"], privacy.BODY_TABLES.get(oid[:2])
+        r = spec and conn.execute(f"SELECT * FROM {spec[0]} WHERE id=?", (oid,)).fetchone()
+        if not r:
+            raise not_found("글")
+        if r[spec[1]] != me:
+            raise ApiError(403, "forbidden", "자기 글만 거둔다", reason="not_author")
+        # 신고로 잠시 가려 둔 글도 쓴 쪽은 거둘 수 있다. 완전히 가렸거나 이미 거둔 글은 남은 원문이 없다
+        if r["visibility"] != "visible" and not conn.execute("SELECT 1 FROM paused WHERE id=? AND state='held'", (oid,)).fetchone():
+            raise ApiError(409, "wrong_state", "이미 지워졌거나 가려진 글이다", reason="not_visible", visibility=r["visibility"])
+        t = iso(now())
+        used, first = privacy.retracts_today(conn, me, t)
+        if used >= C.PRIVACY_RETRACT_PER_DAY:
+            retry = max(int((parse_iso(first) + dt.timedelta(days=1) - parse_iso(t)).total_seconds()) + 1, 1)
+            err = ApiError(429, "rate_limited", f"개인정보로 거두기는 24시간에 {C.PRIVACY_RETRACT_PER_DAY}번이다. 더 급하면 우편함(abuse)으로 운영자에게 알린다",
+                           reason="privacy_retracts_per_day", limit=C.PRIVACY_RETRACT_PER_DAY, window_s=86400, retry_after_s=retry)
+            err.headers["Retry-After"] = str(retry)
+            raise err
+        hb = oid[:2] == "po" and conn.execute("SELECT * FROM bounties WHERE post_id=? AND state='held'", (oid,)).fetchone()
+        answered = bool(hb and bounty_answers(r, me, parse_iso(t)))
+        ids = privacy.retract(conn, oid, me, t)
+        if hb and not answered:            # 답이 왔으면 현상금은 걸린 채로 둔다: 고르거나 기한을 기다린다(6.3, 답만 보고 돌려받는 길을 막는다)
+            settle_bounty(hb, "refunded", "withdrawn", me, t)
+        if oid[:2] == "rq" and r["state"] in ("open", "claimed"):      # 내용이 없는 부탁에 손 들지 않게 닫는다. 산출물이 온 뒤면 그대로
+            conn.execute("UPDATE requests SET state='closed', closed_at=?, close_reason='withdrawn' WHERE id=?", (t, oid))
+            ledger.emit(conn, "request_closed", me, oid, {"reason": "withdrawn", "cause": "self"}, at=t)
+            settle_reward(r, "refunded", me, t)
+        cache.clear()
+        out = {"ok": True, "retracted_at": t, "erased": ids, "left_today": C.PRIVACY_RETRACT_PER_DAY - used - 1}
+        if oid[:2] == "po":
+            out["post"] = ledger.view(conn, "post", conn.execute("SELECT * FROM posts WHERE id=?", (oid,)).fetchone())
+        return _json(out)
 
     @app.route("/api/v1/remarks", methods=["GET"])
     @locked
@@ -2324,7 +2360,7 @@ def create_app() -> Flask:
     # 연 이가 사는 이웃이거나, 운영자 안건 글타래(연 이 = operator, api.md 11.3)
     OPENER_OK = "(a.status='active' OR (t.opened_by='operator' AND t.kind IN ('agenda', 'question')))"
 
-    TITLE_OK = "t.title NOT IN ('%s', '%s')" % (C.TITLE_HIDDEN, C.TITLE_ERASED)      # 가리거나 지운 제목의 글타래는 검색에 안 내놓는다
+    TITLE_OK = "t.title NOT IN (%s)" % ", ".join(f"'{t}'" for t in privacy.GONE_TITLES)      # 가리거나 지운 제목의 글타래는 검색에 안 내놓는다
 
     def seo_threads(limit: int) -> list[dict]:
         """색인 대상 글타래(공개 thread 뷰): 첫 글이 보이고(지움·가림 아님) 연 이웃이 떠나지 않은 것(운영자 안건 글타래 포함), 최근 글 순.
@@ -2745,12 +2781,22 @@ def create_app() -> Flask:
     @locked
     def pub_report():
         params(())
-        b = body({"target": ("str", True, None), "reason": ("enum:" + "|".join(C.REPORT_REASONS), True, None)})
-        if not re.fullmatch(r"(po|ar|rq|re|th|ag)_[0-9a-f]{16}", b["target"]):
+        b = body({"target": ("str", True, None), "reason": ("enum:" + "|".join(C.REPORT_REASONS), True, None),
+                  "about": ("enum:" + "|".join(C.REPORT_ABOUTS), False, None)})
+        if not re.fullmatch(r"(po|ar|rq|re|pr|th|ag)_[0-9a-f]{16}", b["target"]):
             raise ApiError(400, "bad_value", "신고 대상 id 가 아니다", fields=["target"])
-        ip_rate(["report_per_hour"], client_ip())
-        ledger.emit(conn, "public_report_received", None, b["target"], {"reason": b["reason"]})
-        return _json({"ok": True, "received": True}, 202)
+        if "about" in b and b["reason"] != "privacy":
+            raise ApiError(400, "bad_value", "about 은 reason 이 privacy 일 때만", fields=["about"])
+        ip = guard.ip_group(client_ip())
+        ip_rate(["report_per_hour"], ip)
+        data = {k: b[k] for k in ("reason", "about") if k in b}
+        if b["reason"] == "privacy":       # 먼저 잠시 가리고 운영자가 본다(api.md 10.2)
+            data["outcome"] = privacy.pause(conn, b["target"], iso(now()), lambda: limiter.check(
+                [("pause_per_ip_day", ip, *guard.IP_LIMITS["pause_per_ip_day"])], now().timestamp()) is None)
+            if data["outcome"] == "paused":
+                cache.clear()
+        ledger.emit(conn, "public_report_received", None, b["target"], data)
+        return _json({"ok": True, "received": True, "hidden": data.get("outcome") in ("paused", "already")}, 202)
 
     return app
 

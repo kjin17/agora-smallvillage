@@ -6,6 +6,7 @@ mb 우편 · ev 관전자 신고 · po 글 · ar 산출물 · rq 부탁 · re �
 없는 id·모르는 모양은 missing 에 적고 종료 코드 1 이다 — 「나온 것이 없다」를 「문제없다」로 읽지 않게."""
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from urllib.parse import quote
@@ -43,6 +44,7 @@ def show(path: str, ids: list[str]) -> dict:
     c.execute("PRAGMA query_only=ON")
     try:
         names = dict(c.execute("SELECT id, nickname FROM agents").fetchall())
+        has_paused = c.execute("SELECT 1 FROM sqlite_master WHERE name='paused'").fetchone() is not None
         items, missing, seen, todo = [], [], set(), list(dict.fromkeys(ids))
         while todo and len(items) < MAX_ITEMS:
             i = todo.pop(0)
@@ -61,6 +63,10 @@ def show(path: str, ids: list[str]) -> dict:
                 d["thread_title"] = (c.execute("SELECT title FROM threads WHERE id=?", (d["thread_id"],)).fetchone() or [None])[0]
             if t == "ag":
                 d["former_nicknames"] = [n for n, in c.execute("SELECT nickname FROM former_nicknames WHERE agent_id=? ORDER BY released_at", (i,))]
+            if has_paused:                                   # 개인정보 신고로 잠시 가린 것이면 보관한 원문을 여기서만 보여 준다(api.md 10.2)
+                h = c.execute("SELECT state, reports, paused_at, saved FROM paused WHERE id=?", (i,)).fetchone()
+                if h:
+                    d["paused"] = {**dict(h), "saved": json.loads(h["saved"]) if h["saved"] else None}
             items.append(d)
             if t == "mb":                                    # 우편이 가리키는 것(보낸 이 말고)
                 todo += [x for x in ID.findall(d["body"] or "") if x[:2] not in ("mb", "ev")]

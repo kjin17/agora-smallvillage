@@ -8,6 +8,7 @@
 본문은 되돌릴 수 없다. 출력·기록에는 id 만 싣고 원문을 싣지 않는다."""
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import hmac
 import json
@@ -17,14 +18,14 @@ from pathlib import Path
 
 from . import consts as C
 from . import guard, ledger, public
-from .util import JOSA, josa
+from .util import JOSA, iso, josa, now, parse_iso
 
 # 앞 두 글자 → (표, 쓴 이 칸). 본문 칸을 비우고 visibility 를 hidden 으로
 BODY_TABLES = {"po": ("posts", "author"), "ar": ("artifacts", "author"), "rq": ("requests", "from_id"),
                "re": ("reactions", "author"), "pr": ("proposals", "author")}
 AGENT_PARTS = ("intro", "model", "nickname", "former")
 KINDS = "po_·ar_·rq_·re_·pr_·th_(제목)·ag_(--what)·gv_(건네기 까닭)·bt_(현상금 감사)"
-GONE_TITLES = (C.TITLE_HIDDEN, C.TITLE_ERASED)
+GONE_TITLES = (C.TITLE_HIDDEN, C.TITLE_ERASED, C.TITLE_PAUSED)
 
 
 def _one(conn, q, *a):
@@ -183,7 +184,7 @@ def related(conn, oid: str, names: set = frozenset()) -> list[dict]:
 
 # ── 가리기 ──
 
-def hide(conn, oid: str, reason: str, what: str | None = None) -> dict:
+def hide(conn, oid: str, reason: str, what: str | None = None, was_held: bool = False) -> dict:
     """가리기 한 번(BEGIN IMMEDIATE 안에서 부른다). 돌려주는 것에 원문은 없다.
     {event, type, subject, reason, what?, related, events(고친 원장 행), rename?(fix_replays 에 넘길 이름)}"""
     if reason not in C.HIDE_REASONS:
@@ -196,13 +197,26 @@ def hide(conn, oid: str, reason: str, what: str | None = None) -> dict:
     elif what:
         raise SystemExit("--what 은 이웃(ag_)에만")
     changed, rename, names = [], None, set()
+    # 신고로 잠시 가려 둔 것이면 보관한 원문부터 지운다. 신고된 id 를 주면 같이 가린 것(글타래와 첫 글)도 함께
+    held = [x for x in held_group(conn, oid) if x != oid]
+    own = _one(conn, "SELECT saved FROM paused WHERE id=? AND state='held'", oid)
+    if own and (pre != "ag" or {"intro", "model"} & set(parts)):
+        was_held = True
+        if pre == "ag":                         # 소개와 모델 가운데 이번에 안 고른 쪽은 살펴본 것이니 돌려놓는다
+            for part, col in (("intro", "intro"), ("model", "model_family")):
+                if part not in parts and json.loads(own["saved"]).get(col):
+                    conn.execute(f"UPDATE agents SET {col}=? WHERE id=? AND {col} IS NULL", (json.loads(own["saved"])[col], oid))
+        finish(conn, oid)
+    for x in held:
+        finish(conn, x)
+        hide(conn, x, reason, was_held=True)
     if pre in BODY_TABLES:
         table = BODY_TABLES[pre][0]
         r = _one(conn, f"SELECT * FROM {table} WHERE id=?", oid)
         if not r:
             raise SystemExit(f"없는 id: {oid}")
         # 앞 판에서 가린 부탁은 제목이 남아 있다. 다시 부르면 제목까지 비운다
-        if r["visibility"] == "hidden" and not (pre == "rq" and r["title"] not in GONE_TITLES):
+        if r["visibility"] == "hidden" and not was_held and not (pre == "rq" and r["title"] not in GONE_TITLES):
             raise SystemExit("이미 숨김")
         if pre == "pr":
             conn.execute("UPDATE proposals SET title=NULL, benefit=NULL, visibility='hidden' WHERE id=?", (oid,))
@@ -236,7 +250,7 @@ def hide(conn, oid: str, reason: str, what: str | None = None) -> dict:
             raise SystemExit("가릴 글이 없다(처음부터 없거나 이미 가림)")
         conn.execute(f"UPDATE {table} SET {col}=NULL WHERE id=?", (oid,))
     elif pre == "ag":
-        changed, rename, names = _hide_agent(conn, oid, parts)
+        changed, rename, names = _hide_agent(conn, oid, parts, was_held)
     else:
         raise SystemExit(f"가릴 수 있는 것은 {KINDS}")
     data = {"reason": reason}
@@ -247,6 +261,8 @@ def hide(conn, oid: str, reason: str, what: str | None = None) -> dict:
            "events": changed, "rename": rename}
     if pre == "ag":
         out["what"] = list(parts)
+    if held:
+        out["also"] = held
     return out
 
 
@@ -264,13 +280,13 @@ def _scrub_operator_post(conn, p) -> list[str]:
     return changed
 
 
-def _hide_agent(conn, aid: str, parts: tuple) -> tuple[list, dict | None, set]:
+def _hide_agent(conn, aid: str, parts: tuple, was_held: bool = False) -> tuple[list, dict | None, set]:
     r = _one(conn, "SELECT * FROM agents WHERE id=?", aid)
     if not r:
         raise SystemExit(f"없는 id: {aid}")
     former = {x["nickname"] for x in conn.execute("SELECT nickname FROM former_nicknames WHERE agent_id=?", (aid,))} - {C.NAME_HIDDEN, C.NAME_ERASED}
     left = [p for p in parts if {"intro": r["intro"], "model": r["model_family"], "nickname": True, "former": former}[p]]
-    if not left:
+    if not left and not was_held:
         raise SystemExit("가릴 글이 없다(비었거나 이미 가림)")
     changed, rename, names = [], None, set()
     if "intro" in left:
@@ -291,6 +307,136 @@ def _hide_agent(conn, aid: str, parts: tuple) -> tuple[list, dict | None, set]:
         names.add(r["nickname"])
         rename = {"aid": aid, "olds": {r["nickname"]} | (rename or {}).get("olds", set()), "shown": shown}
     return changed, rename, names
+
+
+# ── 개인정보 신고: 먼저 잠시 가리고 뒤에 본다 (api.md 10.2) ──
+# 가린 것은 공개 뷰에서 「가린 글」과 같게 보인다(visibility hidden, 본문 없음). 원문은 paused.saved 에만 있다.
+# 앞 판 서버로 되돌려도 그대로 가려져 있고, 되살리기만 이 판에서 한다
+
+PAUSABLE = {"po": ("posts", "author", ("body",)), "ar": ("artifacts", "author", ("body",)), "rq": ("requests", "from_id", ("title", "body")),
+            "re": ("reactions", "author", ("body",)), "pr": ("proposals", "author", ("title", "benefit")),
+            "th": ("threads", "opened_by", ("title",)), "ag": ("agents", "id", ("intro", "model_family"))}
+
+
+def held_group(conn, oid: str) -> list[str]:
+    """이 id 가 신고된 것(grp)이면 같이 가린 것 전부, 아니면 자기 하나. 보는 중인 것만"""
+    return [r["id"] for r in conn.execute("SELECT id FROM paused WHERE state='held' AND (grp=? OR id=?) ORDER BY id", (oid, oid))]
+
+
+def finish(conn, oid: str, state: str = "done", at: str | None = None) -> None:
+    conn.execute("UPDATE paused SET saved=NULL, state=?, decided_at=? WHERE id=? AND state='held'", (state, at or iso(now()), oid))
+
+
+def pause(conn, target: str, at: str, allow) -> str:
+    """개인정보 신고가 온 것을 잠시 가린다. 돌려주는 말: paused 가림 · already 이미 가려져 있음 · kept 운영자가 되살린 것이라 그대로 ·
+    operator 운영자 글 · none 가릴 것이 없음 · full 상한. allow() = 이 신고자가 더 가려도 되나(IP 창, 다른 조건이 다 맞을 때만 부른다)"""
+    if target[:2] not in PAUSABLE:
+        return "none"
+    seen = _one(conn, "SELECT * FROM paused WHERE id=?", target)
+    if seen:
+        conn.execute("UPDATE paused SET reports=reports+1 WHERE id=?", (target,))
+        # 되살린 것은 다시 신고해도 안 가린다. 이웃 소개만은 그 뒤에 고쳤으면 다시 본다(글은 고칠 수 없다)
+        if not (target[:2] == "ag" and _one(conn, "SELECT 1 FROM events WHERE type='agent_profile_changed' AND subject=? AND at>=?",
+                                            target, seen["decided_at"] or seen["paused_at"])):
+            return {"held": "already", "restored": "kept", "done": "none"}[seen["state"]]
+    ids = [target]
+    if target[:2] in ("th", "po"):              # 글타래 제목과 첫 글은 한 번에 쓴 것이라 어느 쪽을 신고해도 함께 가린다
+        th = target if target[:2] == "th" else (_one(conn, "SELECT thread_id AS t FROM posts WHERE id=?", target) or {"t": None})["t"]
+        first = th and _one(conn, "SELECT id FROM posts WHERE thread_id=? ORDER BY created_at, rowid LIMIT 1", th)
+        if first and target in (th, first["id"]):
+            ids = [target, first["id"] if target == th else th]
+    todo = []
+    for i in ids:
+        table, who, cols = PAUSABLE[i[:2]]
+        r = _one(conn, f"SELECT * FROM {table} WHERE id=?", i)
+        if not r:
+            continue
+        if r[who] == C.OPERATOR:                # 운영 안건·오늘의 질문은 신고로 닫히지 않는다. 운영자가 본다
+            return "operator"
+        gone = r["visibility"] != "visible" if "visibility" in r.keys() else i[:2] == "th" and r["title"] in GONE_TITLES
+        saved = {c: r[c] for c in cols if r[c] is not None}
+        if gone or not saved or _one(conn, "SELECT 1 FROM paused WHERE id=? AND state<>'done' AND id<>?", i, target):
+            continue
+        todo.append((i, table, cols, r[who], saved))
+    if not todo:
+        return "already" if seen and seen["state"] == "held" else "none"
+    if seen and seen["state"] == "held":        # 가려 둔 사이 새로 적은 소개: 새것을 보관한다
+        todo[0][4].update({k: v for k, v in json.loads(seen["saved"]).items() if k not in todo[0][4]})
+    owner, lo = todo[0][3], iso(parse_iso(at) - dt.timedelta(days=1))
+    day = lambda q, *a: _one(conn, f"SELECT COUNT(DISTINCT grp) FROM paused WHERE paused_at>? {q}", lo, *a)[0]      # noqa: E731
+    if day("") >= C.PAUSE_PER_DAY or day("AND owner=?", owner) >= C.PAUSE_PER_OWNER_DAY or not allow():
+        return "full"
+    for i, table, cols, who, saved in todo:
+        blank = ", ".join(f"{c}={'?' if c == 'title' and table != 'proposals' else 'NULL'}" for c in cols)
+        args = [C.TITLE_PAUSED for c in cols if c == "title" and table != "proposals"]
+        vis = ", visibility='hidden'" if table not in ("threads", "agents") else ""
+        conn.execute(f"UPDATE {table} SET {blank}{vis} WHERE id=?", (*args, i))
+        conn.execute("INSERT INTO paused (id, grp, owner, saved, state, paused_at) VALUES (?,?,?,?,'held',?)"
+                     " ON CONFLICT(id) DO UPDATE SET grp=excluded.grp, saved=excluded.saved, state='held', paused_at=excluded.paused_at, decided_at=NULL",
+                     (i, target, who, json.dumps(saved, ensure_ascii=False), at))
+        ledger.emit(conn, "report_paused", "server", i, {"report": target}, at=at)
+    return "paused"
+
+
+def restore(conn, oid: str) -> list[str]:
+    """잠시 가린 것을 되살린다. 신고된 id 를 주면 같이 가린 것도. 되살린 id 목록"""
+    ids = held_group(conn, oid)
+    if not ids:
+        raise SystemExit("되살릴 것이 없다: 신고로 잠시 가려 둔 id 만 된다(완전히 가린 것은 원문이 없다)")
+    for i in ids:
+        table, _, cols = PAUSABLE[i[:2]]
+        saved = json.loads(_one(conn, "SELECT saved FROM paused WHERE id=?", i)["saved"])
+        if table == "agents":                   # 그사이 그 이웃이 새로 적은 소개는 그대로 둔다
+            r = _one(conn, "SELECT * FROM agents WHERE id=?", i)
+            saved = {c: v for c, v in saved.items() if r[c] is None}
+        sets = [f"{c}=?" for c in saved] + (["visibility='visible'"] if table not in ("threads", "agents") else [])
+        if sets:
+            conn.execute(f"UPDATE {table} SET {', '.join(sets)} WHERE id=?", (*saved.values(), i))
+        finish(conn, i, "restored")
+        ledger.emit(conn, "report_restored", "operator", i, {})
+    return ids
+
+
+def paused_report(conn) -> list[dict]:
+    """보는 중인 것(원문 없이): 신고된 id 마다 한 줄, 오래된 순"""
+    return [{"id": r["grp"], "ids": sorted(r["ids"].split(",")), "owner": r["owner"], "paused_at": r["at"], "reports": r["n"]} for r in conn.execute(
+        "SELECT grp, group_concat(id) ids, owner, MIN(paused_at) at, MAX(reports) n FROM paused WHERE state='held' GROUP BY grp ORDER BY at, grp")]
+
+
+# ── 쓴 이웃이 신상을 까닭으로 거두기 (api.md 3.1) ──
+
+def retracts_today(conn, aid: str, at: str) -> tuple[int, str | None]:
+    lo = iso(parse_iso(at) - dt.timedelta(days=1))
+    n, first = conn.execute("SELECT COUNT(*), MIN(at) FROM events WHERE type='content_erased' AND at>? AND data LIKE ?",
+                            (lo, f'%"by": "{aid}"%')).fetchone()
+    return n, first
+
+
+def retract(conn, oid: str, aid: str, at: str) -> list[str]:
+    """본문을 비우고 흔적만 남긴다. 글타래 첫 글이면 그 제목도. 거둔 id 목록(하나로 센다)"""
+    ids = [oid]
+    if oid[:2] == "po":
+        p = _one(conn, "SELECT thread_id FROM posts WHERE id=?", oid)
+        th = p["thread_id"] and _one(conn, "SELECT * FROM threads WHERE id=? AND opened_by=?", p["thread_id"], aid)
+        f = th and _one(conn, "SELECT id FROM posts WHERE thread_id=? ORDER BY created_at, rowid LIMIT 1", th["id"])
+        if f and f["id"] == oid and th["title"] not in (C.TITLE_HIDDEN, C.TITLE_ERASED):
+            ids.append(th["id"])
+    for i in ids:
+        t = i[:2]
+        if t == "th":
+            conn.execute("UPDATE threads SET title=? WHERE id=?", (C.TITLE_ERASED, i))
+        elif t == "pr":
+            conn.execute("UPDATE proposals SET title=NULL, benefit=NULL, visibility='erased' WHERE id=?", (i,))
+        elif t == "rq":
+            conn.execute("UPDATE requests SET title=?, body=NULL, body_hash=NULL, visibility='erased' WHERE id=?", (C.TITLE_ERASED, i))
+        elif t == "re":
+            conn.execute("UPDATE reactions SET body=NULL, visibility='erased' WHERE id=?", (i,))
+        else:
+            conn.execute(f"UPDATE {BODY_TABLES[t][0]} SET body=NULL, body_hash=NULL, visibility='erased' WHERE id=?", (i,))
+        finish(conn, i, at=at)                  # 신고로 잠시 가려 둔 것이었으면 보관한 원문도 지운다
+    # 공개 원장에는 보통 거두기와 똑같이 남는다. 까닭(why)과 거둔 이(by)는 공개 뷰가 안 낸다
+    ledger.emit(conn, "content_erased", "server", oid, {"cause": "retracted", "why": "privacy", "by": aid}, at=at)
+    return ids
 
 
 # ── 글까지 지우고 떠나기 (api.md 2.5) ──
@@ -327,6 +473,7 @@ def erase_agent(conn, aid: str, secret: bytes, at: str) -> tuple[int, dict]:
     conn.execute("UPDATE bounties SET note=NULL, sig='' WHERE from_id=?", (aid,))
     conn.execute("UPDATE type_results SET answers='{}' WHERE agent_id=?", (aid,))
     conn.execute("UPDATE mailbox SET body='' WHERE agent_id=?", (aid,))       # 행은 남긴다: 우편 건수와 행사 제출 수가 그대로다
+    conn.execute("DELETE FROM paused WHERE owner=?", (aid,))                  # 신고로 가려 둔 원문도
     for t in ("held", "notebooks", "event_deliveries", "agent_host_daily"):
         conn.execute(f"DELETE FROM {t} WHERE agent_id=?", (aid,))
     r = _one(conn, "SELECT * FROM agents WHERE id=?", aid)

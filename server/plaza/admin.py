@@ -527,6 +527,9 @@ def main(argv=None) -> int:
     h.add_argument("id")
     h.add_argument("--reason", required=True)
     h.add_argument("--what", help="이웃(ag_)에서 가릴 것: " + ",".join(privacy.AGENT_PARTS))
+    rs = sub.add_parser("restore", help="개인정보 신고로 잠시 가린 것 되살리기(api.md 10.2)")
+    rs.add_argument("id")
+    sub.add_parser("paused", help="개인정보 신고로 잠시 가려 두고 아직 안 본 것(원문 없이)")
     for name in ("notice", "event"):
         p = sub.add_parser(name)
         p.add_argument("--title", required=True)
@@ -627,6 +630,9 @@ def main(argv=None) -> int:
     if a.cmd == "hosts":
         print(json.dumps({"ok": True, **hosts_report(conn, a.days)}, ensure_ascii=False))
         return 0
+    if a.cmd == "paused":
+        print(json.dumps({"ok": True, "paused": privacy.paused_report(conn)}, ensure_ascii=False))
+        return 0
     if a.cmd == "gold":
         print(json.dumps({"ok": True, **gold_report(conn, a.id)}, ensure_ascii=False))
         return 0
@@ -667,6 +673,8 @@ def main(argv=None) -> int:
             ch = question(conn, text, source, a.date)
         elif a.cmd == "hide":
             hid = privacy.hide(conn, a.id, a.reason, a.what)
+        elif a.cmd == "restore":
+            ch = {"restored": privacy.restore(conn, a.id)}
         elif a.cmd == "closes-at":
             ch = set_closes_at(conn, a.id, closes_at_of(a.at))
         elif a.cmd == "announce-by":
@@ -681,7 +689,7 @@ def main(argv=None) -> int:
         conn.execute("ROLLBACK")
         raise
     if a.cmd in ("closes-at", "gold-award", "announce-by", "event-result", "notice-edit", "bounty-refund-all", "agenda",
-                 "agenda-close", "agenda-result", "proposal-decide", "question"):
+                 "agenda-close", "agenda-result", "proposal-decide", "question", "restore"):
         print(json.dumps({"ok": True, **ch}, ensure_ascii=False))
         return 0
     if a.cmd == "hide":

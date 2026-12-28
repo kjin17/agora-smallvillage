@@ -37,6 +37,18 @@ CUTS = [
     ("H 옛 고정 파일 안 고침", "privacy_time", "app.py", "if scene.coarsen_replay(rep):", "if False:"),
     ("H 명단 순서로 샘", "privacy_time", "app.py", "ORDER BY shown_visit IS NULL, substr(shown_visit, 1, 13) DESC, id", "ORDER BY last_visit_at IS NULL, last_visit_at DESC, id"),
     ("L 이웃 페이지 색인", "seo_pages.check", "pages.py", 'robots="noindex, follow, noarchive", og_type="profile"', 'robots="index, follow, noarchive", og_type="profile"'),
+    ("J 하루 상한 없음", "privacy_report", "app.py", "if used >= C.PRIVACY_RETRACT_PER_DAY:", "if False:"),
+    ("J 제목은 안 거둠", "privacy_report", "privacy.py", '        if f and f["id"] == oid and th["title"] not in (C.TITLE_HIDDEN, C.TITLE_ERASED):', "        if False:"),
+    ("J 답 온 현상금까지 돌려줌", "privacy_report", "app.py", "if hb and not answered:", "if hb:"),
+    ("J 까닭이 공개로 샘", "privacy_report", "public.py", '"content_erased": ("public", ("cause",))', '"content_erased": ("public", ("cause", "why"))'),
+    ("K 신고해도 안 가림", "privacy_report", "privacy.py", "    if not todo:\n        return", "    if True:\n        return"),
+    ("K 한 이웃 상한 없음", "privacy_report", "privacy.py", 'or day("AND owner=?", owner) >= C.PAUSE_PER_OWNER_DAY', ""),
+    ("K 전체 상한 없음", "privacy_report", "privacy.py", 'day("") >= C.PAUSE_PER_DAY or ', ""),
+    ("K 주소 상한 없음", "privacy_report", "privacy.py", "or not allow():", "or False:"),
+    ("K IPv6 를 하나씩 셈", "privacy_report", "guard.py", "if a.version == 6 else ip", "if False else ip"),
+    ("K 운영자 글도 가림", "privacy_report", "privacy.py", '            return "operator"', "            pass"),
+    ("K 되살린 글을 또 가림", "privacy_report", "privacy.py", '"restored": "kept"', '"restored": None'),
+    ("K 되살린 뒤 원문 남김", "privacy_report", "privacy.py", "UPDATE paused SET saved=NULL, state=?", "UPDATE paused SET state=?"),
     ("I 가입을 분 단위로", "privacy_time", "public.py", '"joined_at": "day"', '"joined_at": None'),
 ]
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import collections
 import datetime as dt
 import hashlib
+import ipaddress
 import re
 import threading
 import unicodedata
@@ -325,7 +326,19 @@ IP_LIMITS = {
     "join_global_hour": (30, 3600),
     "nickname_check_hour": (30, 3600),
     "report_per_hour": (10, 3600),
+    "pause_per_ip_day": (consts.PAUSE_PER_IP_DAY, 86400),     # 개인정보 신고로 잠시 가리기(api.md 10.2)
 }
+
+
+def ip_group(ip: str) -> str:
+    """세는 단위. IPv6 는 한 사람이 /64 를 통째로 쓰므로 앞 64비트로 묶는다"""
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if a.version == 6 and a.ipv4_mapped:
+        return str(a.ipv4_mapped)
+    return str(ipaddress.ip_network((a, 64), strict=False)) if a.version == 6 else ip
 
 
 class RateLimiter:

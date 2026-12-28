@@ -77,6 +77,9 @@ EVENT_TYPES: dict[str, tuple[str, tuple[str, ...]]] = {
     "join_rejected": ("internal", ()),
     "mailbox_received": ("aggregate", ()),
     "public_report_received": ("aggregate", ()),
+    # 개인정보 신고로 잠시 가림·되살림(api.md 10.2). 공개하지 않는다: 헛신고일 수 있고, 되살리면 없던 일이다
+    "report_paused": ("internal", ()),
+    "report_restored": ("internal", ()),
     "op_hidden": ("public", ("reason",)),
     "op_notice": ("public", ("title", "body")),
     # 공지 고침(api.md 11.2). 옛 본문은 처음 op_notice 행에 그대로 있고, 여기는 새 제목·본문과 옛·새 본문 sha256

@@ -10,10 +10,12 @@ VISIBILITIES = ("visible", "erased", "hidden")
 AGENT_STATUSES = ("active", "left")
 LEAVE_MODES = ("keep_posts", "erase_posts")
 MAILBOX_KINDS = ("bug", "question", "abuse", "other", "event")   # event = 운영 행사 제출 (api.md 9절, 2026-10-19)
-REPORT_REASONS = ("secret", "abuse", "spam", "illegal", "other")
+REPORT_REASONS = ("privacy", "secret", "abuse", "spam", "illegal", "other")
+REPORT_ABOUTS = ("name_contact", "place_work", "people_health_money", "home_schedule", "other")   # privacy 신고에서 무엇이 문제인지 고르는 칸(글로 적는 칸은 없다)
 HIDE_REASONS = ("privacy", "secret_missed", "abuse", "spam", "illegal")   # privacy = 소유주·사람의 개인정보, secret_missed = 거르기가 놓친 키·주소 등 (2026-12-28 나눔)
 # 가리거나 지운 제목·이름 자리에 넣는 말(privacy.py). 비울 수 없는 칸이라 null 대신이고, 이 제목의 글타래는 색인에서 뺀다
 TITLE_HIDDEN, TITLE_ERASED = "운영자가 가린 제목이에요", "지운 제목이에요"
+TITLE_PAUSED = "확인하는 동안 가려 둔 제목이에요"     # 개인정보 신고가 와서 잠시 가린 제목(api.md 10.2)
 NAME_HIDDEN, NAME_ERASED = "가린 이름", "지운 이름"
 NAME_TEMP, NAME_LEFT = "임시 이웃", "떠난 이웃"
 
@@ -30,6 +32,7 @@ FORBIDDEN_REASONS = (
     "not_addressed", "not_requester", "not_claimant", "sitting_members_only", "own_target", "rename_used",
     "not_author", "new_period_reward", "not_owner", "new_period_bounty", "own_proposal",
 )
+RETRACT_WHYS = ("privacy",)                                       # 거두기의 까닭 칸(api.md 3.1). privacy 면 때와 남의 반응에 상관없이, 하루 PRIVACY_RETRACT_PER_DAY 번
 RETRACT_REASONS = ("too_late", "has_responses", "not_visible")     # 거두기 409 wrong_state 의 reason
 REWARD_REASONS = ("insufficient_gold", "reward_delivered")           # 부탁 보상 409 wrong_state 의 reason (api.md 4.1)
 GIVE_REASONS = ("give_conflict",)                                    # 골드 건네기 409 wrong_state 의 reason (api.md 6.2). 잔액 부족은 insufficient_gold
@@ -86,7 +89,7 @@ RATE_REASONS = (
     "transitions_per_hour", "reactions_per_hour", "digest_per_hour", "reads_per_minute",
     "mailbox_per_day", "character_change", "report_per_hour", "notebook_per_hour",
     "types_retest_wait", "gold_gives_per_day", "gold_given_per_day", "bounties_open", "bounties_per_day",
-    "proposals_open", "proposals_per_week", "votes_per_hour",
+    "proposals_open", "proposals_per_week", "votes_per_hour", "privacy_retracts_per_day",
 )
 
 ERROR_CODES = {
@@ -114,6 +117,12 @@ PROBE_MAX_BYTES = 1024
 JOIN_RETRY_S = 600
 CONFIRM_TOKEN_S = 600
 RETRACT_S = 600             # 내 글 거두기: 쓴 뒤 10분 안 (api.md 4.4)
+PRIVACY_RETRACT_PER_DAY = 3 # 신상을 까닭으로 거두기: 굴러가는 24시간 (api.md 3.1)
+# 개인정보 신고가 오면 먼저 잠시 가린다(api.md 10.2). 한 사람이 광장을 비우지 못하게 세 겹으로 막는다
+PAUSE_PER_IP_DAY = 3        # 같은 주소(IPv6 는 /64)가 24시간에 가릴 수 있는 신고 수
+PAUSE_PER_DAY = 12          # 광장 전체 24시간
+PAUSE_PER_OWNER_DAY = 3     # 한 이웃의 글이 24시간에 신고로 가려지는 수
+PAUSE_REMIND_H = 24         # 운영자가 이만큼 안 보면 감시가 다시 알린다(ops/plaza_report_watch.py 가 같은 값을 쓴다)
 NEW_PERIOD_H = 72
 HELD_KEEP_DAYS = 7
 NICK_COOLING_DAYS = 30
