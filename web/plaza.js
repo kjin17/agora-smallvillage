@@ -6711,8 +6711,7 @@
       for (const [x, y, t] of way) for (const r of mine) pass.push({ ...shiftBox(r, (x - f.target[0]) * k, (y - f.target[1]) * k), from: t - NARR_PASS_MS, to: t + NARR_PASS_MS });
     }
     if (ISO) { const V = zoom.box(), wr = document.getElementById("pzWrap").getBoundingClientRect(), at = (b) => ({ left: wr.left + (b.left - V.left) * k, right: wr.left + (b.right - V.left) * k, top: wr.top + (b.top - V.top) * k, bottom: wr.top + (b.bottom - V.top) * k }); const keep = narrKeepBoxes(distOf(zoom.state().x0)).concat(narrRollBoxes(distOf(zoom.state().x0))).map(at); near.push(...keep); bare.push(...keep); }
-    const door = (e) => { if (!ISO || !e.classList.contains("pz-door") || !S.P) return e.getBoundingClientRect(); const V = zoom.box(), wr = document.getElementById("pzWrap").getBoundingClientRect(), b = isoDoorBox(e, DISTRICTS.find((q) => q.id === e.dataset.d), 1 / k); return { left: wr.left + (b.left - V.left) * k, right: wr.left + (b.right - V.left) * k, top: wr.top + (b.top - V.top) * k, bottom: wr.top + (b.bottom - V.top) * k, width: 1, height: 1 }; };   // 문 팻말: 연출 끔은 이름표를 고르기 전에 말풍선 자리를 정하므로, 지금 그려진 데가 아니라 옮겨 갈 자리로 센다(12-28)
-    const fixed = [...document.querySelectorAll(NARR_FIXED)].filter((e) => !(ISO && (e.classList.contains("off") || e.id === "pzCorner"))).map(door).filter((r) => r.width > 0 && r.height > 0);
+    const fixed = [...document.querySelectorAll(NARR_FIXED)].filter((e) => !(ISO && (e.classList.contains("off") || e.id === "pzCorner"))).map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
     return { near, fixed, pass, bare };
   }
   /** 몸 상자(화면 px): 그림 상자가 아니라 발 가운데·키로. 그림마다 폭이 달라도(음표·펼친 팔) 자리 셈이 안 바뀐다 */

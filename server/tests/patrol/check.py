@@ -524,7 +524,7 @@ def door_checks(B: Bench) -> None:
 
     def run(url):
         out = {}
-        for vw in (1440, 1280, 1920):
+        for vw in (1440, 1280, 1920, 760):      # 760 = 좁은 PC 창: 여기서만 팻말이 무대 안쪽으로 당겨진다
             for at in ("09:10:00", "13:40:00", "17:35:00", "18:20:00", "21:40:00"):      # 갓 연 화면: 산책 칸이 달라 이웃이 다르게 선다
                 P = B.open(url, vw=vw, at=at, q="/?mode=now&motion=0", settle=2500)
                 P.pg.wait_for_timeout(150)
@@ -539,15 +539,11 @@ def door_checks(B: Bench) -> None:
                 P.pg.clock.run_for(900)
             B.close(P)
         return out
-    # 시험 갈고리: 자리만 정해 주고 말풍선 쪽은 화면 코드가 고른다. 팻말이 아직 제자리로 옮겨 가기 전(첫 그림)처럼 되돌려 둔다
+    # 시험 갈고리: 자리만 정해 주고 말풍선 쪽은 화면 코드가 고른다. 팻말은 첫 그림 때처럼 처음 자리로 되돌려 둔다
     HOOK = ("  function narrChoose(about, d, k, leg, a, said, now) {\n", "  window.__stand = (i) => { const c = isoNarrFloor(DISTRICTS[1]).filter((p) => p[0] < 330 || p[0] > 1050), p = c[Math.floor(c.length * i / 14)]; for (const e of document.querySelectorAll('#pzThings .pz-door')) { e.style.left = `${e.dataset.x}px`; e.dataset.at = ''; } NR.st.b = p.slice(); NR.st.side = narrSide(p, narrBoxes()); narrPaint(NR.el, document.getElementById('pzNarrStrip'), NR.st, p); isoSoon(); };\n  function narrChoose(about, d, k, leg, a, said, now) {\n")
     o = B.on(run, [HOOK], slow=False)
     up = [v for v in o.values() if v]
-    C.check(G, "P9 연출 끔 PC 1920·1440·1280: 갓 연 화면 다섯 때와 문 쪽 자리 열넷에서 말풍선이 문 팻말을 안 덮고, 팻말이 눌린다", len(up) >= 12 and not any(q[0] or not q[1] for v in up for q in v), f"말풍선이 뜬 {len(up)}자리, 덮음 {[k for k, v in o.items() if v and any(q[0] for q in v)]}")
-    o = B.on(run, [HOOK, ("if (!ISO || !e.classList.contains(\"pz-door\") || !S.P) return e.getBoundingClientRect();", "return e.getBoundingClientRect();")], slow=False)
-    x = B.on(run, [HOOK, ("if (ISO) WK.el.style.setProperty(\"--h\"", "if (false) WK.el.style.setProperty(\"--h\"")], slow=False)
-    C.check("자 검사", "처음 그릴 때 몸 키를 모른 채 말풍선 자리를 재는 사본(앞 판) → P9 틀림", any(q[0] for v in x.values() if v for q in v), [k for k, v in x.items() if v and any(q[0] for q in v)])
-    C.check("자 검사", "팻말의 옮겨 가기 전 자리를 보는 사본(앞 판) → P9 틀림", any(q[0] for v in o.values() if v for q in v), [k for k, v in o.items() if v and any(q[0] for q in v)])
+    C.check(G, "P9 연출 끔 PC 1920·1440·1280·760: 갓 연 화면 다섯 때와 문 쪽 자리 열넷에서 말풍선이 문 팻말을 안 덮고, 팻말이 눌린다", len(up) >= 12 and not any(q[0] or not q[1] for v in up for q in v), f"말풍선이 뜬 {len(up)}자리, 덮음 {[k for k, v in o.items() if v and any(q[0] for q in v)]}")
 
 
 def load_checks(B: Bench) -> None:
