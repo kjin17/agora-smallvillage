@@ -4,7 +4,7 @@
   python3 images/iso/build.py --umb <우산 조각 폴더> [더할 …]   비 오는 날 우산 든 모습(선 모습 한 칸, 걷기 여덟 칸)만. 뒤에 준 폴더의 같은 이름이 앞 것을 대신한다. 지도 줄과 다른 그림은 안 건드린다
   python3 images/iso/build.py --snack <물건 조각 폴더>       빵 가게 간식 셋(쿠키·붕어빵·조각 케이크)만 작은 그림으로. 지도 줄은 안 건드린다
   python3 images/iso/build.py --vendor <상인 조각 폴더>      노점 상인과 자리표(seats.json)만 새로 넣는다. 배경과 이웃 그림은 안 건드린다
-  python3 images/iso/build.py --patrol <순찰대원 조각 폴더>    순찰대원만 새로 넣는다(선 모습, 걷기 여덟 칸, 동작 넷). 다른 그림과 자리표는 안 건드린다
+  python3 images/iso/build.py --patrol <순찰대원 조각 폴더>    순찰대원만 새로 넣는다(선 모습, 걷기 여덟 칸, 동작 넷. --final 이면 다 있어야 한다). 다른 그림과 자리표는 안 건드린다
   python3 images/iso/build.py --seats                     자리표(seats.json)만 새로 넣는다. 그림은 하나도 안 건드린다
 
 들어오는 것
@@ -207,20 +207,25 @@ VENDOR_ACTS = ["call", "show", "doze"]
 PATROL_ACTS = ["salute", "write", "look", "nod"]
 
 
-def patrol(cut):
-    """순찰대원: 상인처럼 이웃의 칸 줄과 따로 제 칸을 들고 있다. 조각이 하나라도 모자라면 멈춘다"""
+def patrol(cut, final):
+    """순찰대원: 상인처럼 이웃의 칸 줄과 따로 제 칸을 들고 있다. 아직 없는 걷기나 동작은 빼고 묶는다(화면은 선 모습으로 대신한다). --final 이면 하나라도 모자랄 때 멈춘다"""
     M = {k: {**v, "path": cut / v.get("file", f"{k}.png")} for k, v in json.loads((cut / "MANIFEST.json").read_text(encoding="utf-8"))["pieces"].items()}
     walk = [(f"{k}_{i}", f"{k}_patrol_{i}") for k in ("walkf", "walkb") for i in range(4)]
     acts = {a: [(f"{a}_{i}", f"act_{a}_patrol_{i}") for i in (0, 1)] for a in PATROL_ACTS}
-    if miss := [n for n in ["stand_patrol"] + [n for _, n in walk] + [n for v in acts.values() for _, n in v] if n not in M or not M[n]["path"].exists()]:
+    miss = [n for n in ["stand_patrol"] + [n for _, n in walk] + [n for v in acts.values() for _, n in v] if n not in M or not M[n]["path"].exists()]
+    if miss and (final or "stand_patrol" in miss):
         sys.exit(f"순찰대원 조각이 모자람: {miss}")
+    print("아직 없는 조각:", miss or "없음")
     for f in (OUT / "chars").glob("patrol_*.webp"):
         f.unlink()
     sizes, e = {}, {"a": {"f": {}, "p": {}}}
     e["s"], sizes["s"], tall = sheet(M, [("stand", "stand_patrol")], OUT / "chars" / "patrol_s.webp", 86)
     e["tall"] = round(tall, 3)
-    e["w"], sizes["w"], _ = sheet(M, walk, OUT / "chars" / "patrol_w.webp", 84)
+    if not any(n in miss for _, n in walk):
+        e["w"], sizes["w"], _ = sheet(M, walk, OUT / "chars" / "patrol_w.webp", 84)
     for a, names in acts.items():
+        if any(n in miss for _, n in names):
+            continue
         sh, sizes[f"a_{a}"], _ = sheet(M, names, OUT / "chars" / f"patrol_a_{a}.webp", 84)
         e["a"]["p"].update(sh["p"])
     return pack_vendor(e), sizes
@@ -348,7 +353,7 @@ def main():
     seats = json.loads((geo.HERE / "layout" / "seats.json").read_text(encoding="utf-8"))
     was = read_map()
     if a.patrol:
-        was["patrol"], sz = patrol(a.patrol)
+        was["patrol"], sz = patrol(a.patrol, a.final)
         print("순찰대원 KB:", {k: round(v / 1000, 1) for k, v in sz.items()}, "합", round(sum(sz.values()) / 1000, 1), "· 지도", write_map(was), "B")
         return
     if a.seats:

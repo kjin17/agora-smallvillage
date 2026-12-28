@@ -3078,7 +3078,7 @@ def spread_checks(b, work, errs):
     C.check("Z11", "연출 끔·움직임 줄이기(PC 둘 × 열 때): 이야기꾼이 물건 이름표와 행사 안내를 덮은 것 0, 보이는 이름표를 누르면 모두 맞는 창", o["말풍선"] > 0 and o["누름"] > 60 and not o["덮임"] and not o["안 맞는 창"], str(short(o)))
     o = cover(quiet, modes=(("연출 켬", "motion=1", None),), hours=(0, 3, 6))
     C.check("Z11", "연출 켬(20초씩): 덮은 것 0, 말풍선은 뜬다", o["말풍선"] > 0 and not o["덮임"], str(short(o)))
-    x = cover(quiet, [("}, homes, 3); }) || (S.motion ? fit[0] : null);", "}, [], 3); });"), ("if (!nar && mine && NR.el && !NR.el.hidden", "if (false && mine && NR.el && !NR.el.hidden")])
+    x = cover(quiet, [("}, homes, 3); }) || (S.motion ? fit[0] : null);", "}, [], 3); });"), ("if (!nar && mine && N.el && !N.el.hidden", "if (false && mine && NR.el && !NR.el.hidden")])
     C.check("Z11", "자 검사: 연출 끔에서 이름표와 말풍선이 서로 안 비키는 사본(앞 판)은 걸린다", len(x["덮임"]) > 0 and len(x["안 맞는 창"]) > 0, str(short(x)))
 
 

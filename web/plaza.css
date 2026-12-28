@@ -916,12 +916,11 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-phone .pz-pat.open .pz-patrole { display: none; }
 .pz-pat:focus { outline: none; }
 .pz-pat:focus-visible .pz-ntag { outline: 2px solid var(--pz-blue); outline-offset: 2px; }
-.pz-patpic { position: relative; flex: none; width: 60px; height: 58px; overflow: hidden; border-radius: 12px; background: #e6edf8; }   /* 얼굴이 보이게 발은 칸 아래로 */
-.pz-patpic .pz-spr { transform: translate(30px, 92px); }
+.pz-patpic { position: relative; flex: none; width: 64px; height: 64px; overflow: hidden; border-radius: 12px; background: #e6edf8; }   /* 얼굴이 보이게 발은 칸 아래로 */
+.pz-patpic .pz-spr { transform: translate(32px, 105px); }
 .pz-patline { display: flex; align-items: center; gap: 10px; margin: -4px 0 10px; font-weight: 700; }
 .pz-pattop { display: flex; gap: 12px; }
 .pz-pattop p { margin: 0 0 4px; }
-.pz-patsheet h4 { margin: 12px 0 4px; }
 .pz-patsheet h4 small { font-weight: 400; color: var(--pz-ink2); }
 /* 음표·반짝이(그림에 없는 것): 머리 옆에서 떠오르며 사라진다 */
 .pz-iso .pz-nfx { position: absolute; left: calc(var(--h) * .3); top: calc(var(--h) * -.95); z-index: 906; width: 0; height: 0; font: 700 17px/1 system-ui, sans-serif; color: #b4762f; pointer-events: none; }

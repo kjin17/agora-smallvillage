@@ -2051,6 +2051,11 @@ M1_MASK_JS = """([ids, zones, world]) => {
   document.querySelectorAll('#pzMap, #pzThings .pz-door, #pzModeChip, #pzWeather, #pzCorner, #pzZoom').forEach(deep);
   out.push([Math.floor(w.right + scrollX) - 2, Math.floor(w.top + scrollY), Math.ceil(w.right + scrollX) + 1, Math.ceil(w.bottom + scrollY)]);
   out.push([Math.floor(w.left + scrollX) - 1, Math.floor(w.top + scrollY), Math.ceil(w.left + scrollX) + 2, Math.ceil(w.bottom + scrollY)]);
+  // 12-28 머리줄의 「 · 다음 방문 ~HH:MM」을 뺐다(방문 예상은 이제 안 낸다). 앞 판에만 있는 그 글자 상자만 가린다: 줄의 나머지는 그대로 견준다
+  const live = document.getElementById('pzLive'), tw = live && document.createTreeWalker(live, NodeFilter.SHOW_TEXT);
+  for (let n = tw && tw.nextNode(); n; n = tw.nextNode()) { const i = n.data.search(/ · 다음 방문/); if (i < 0) continue;
+    const g = document.createRange(); g.setStart(n, i); g.setEnd(live, live.childNodes.length); const r = g.getBoundingClientRect();
+    out.push([Math.floor(r.left + scrollX), Math.floor(r.top + scrollY), Math.ceil(r.right + scrollX), Math.ceil(r.bottom + scrollY)]); break; }
   const faces = {};   // 사람마다 몸 그림 src 와 상자(표정이 바뀐 사람만 파이썬에서 골라 가린다)
   document.querySelectorAll('#pzFigures .pz-agent .pz-body').forEach((b) => { const r = b.getBoundingClientRect();
     if (r.right > w.left && r.left < w.right && r.bottom > w.top && r.top < w.bottom)

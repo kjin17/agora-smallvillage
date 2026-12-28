@@ -1872,7 +1872,7 @@ def pose_checks(C, browser, work: Path) -> None:
         "그리는 때마다 무작위로 고르는 사본": ([("return NARR_PICS.talk[cyclePerm(n, \"pic\", c)[k - c * n]];", "return NARR_PICS.talk[Math.floor(Math.random() * n)];")], "칸 안"),
         "되풀이를 안 피하는 사본(칸마다 씨앗으로 따로 뽑기)": ([("return NARR_PICS.talk[cyclePerm(n, \"pic\", c)[k - c * n]];", "return NARR_PICS.talk[Math.floor(rng(`pic~${k}`)() * n)];")], "되풀이"),
         "여백을 안 뺀 사본(그림 상자 = 몸 키)": ([("const NARR_CANVAS = 360, NARR_PAD = 12", "const NARR_CANVAS = 360, NARR_PAD = 0")], "자리"),
-        "옆 말풍선 기준 키를 처음 한 번만 정하는 사본": ([("if (NR.nh !== h) {", "if (NR.nh === undefined) {")], "자리"),
+        "옆 말풍선 기준 키를 처음 한 번만 정하는 사본": ([("if (WK.nh !== h) {", "if (NR.nh === undefined) {")], "자리"),
         "그림 주소가 틀린 사본": ([("img(`narrator/${name}.webp`)", "img(`narrator/${name}_x.webp`)")], "표"),
     }
     for i, (name, (sub, want)) in enumerate(js.items()):

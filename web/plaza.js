@@ -1959,7 +1959,7 @@
         figs.push({ f, x, y, h, t, roof: f.umb ? umbRoof(f, x, y) : null, face: isoFace(f, x, y), go: (!!f.walking && !f.pace) || (!!f.roll && f.roll.phase !== "come"), w: f.um[0] * tu, th: f.um[1] * tu });
       }
       const nar = N.el && !N.el.hidden && N.st && N.st.d === d.id ? N.st.p : null, faces = figs.filter((q) => !q.go);
-      const nface = nar ? { left: nar[0] - 28, right: nar[0] + 28, top: nar[1] - heightAt(0, nar[0]), bottom: nar[1] - 26 } : null;
+      const nface = nar ? { left: nar[0] - 28, right: nar[0] + 28, top: nar[1] - npcH(nar[0], N), bottom: nar[1] - 26 } : null;
       let ntag = nar && !(N.st.slip && N.st.walking) ? { left: nar[0] - tw * tu, right: nar[0] + tw * tu, top: nar[1] + 4, bottom: nar[1] + 4 + 20 * tu } : null;
       const shops = d.i === 0 ? SHOPS.filter((v) => v.el && !v.el.hidden) : [], sfaces = shops.map(shopFace), sheads = sfaces.map((t) => ({ left: t.left - 10 * u, right: t.right + 10 * u, top: t.top - 24 * tu, bottom: t.bottom }));   // 노점 상인의 얼굴도 이웃 얼굴처럼 비킨다. 말풍선은 머리 둘레와 머리 위 이름표까지
       let lift = null;
@@ -2099,7 +2099,7 @@
       let nstill = null;
       if (!nar && mine && N.el && !N.el.hidden && N.st && N.st.d === d.id && N.st.b) {
         const [nx, ny] = N.st.b, e = N.el.querySelector(".pz-nbubble.on"), r = e && e.getBoundingClientRect();
-        nstill = { left: nx - 28, right: nx + 28, top: ny - heightAt(0, nx), bottom: ny - 26 };
+        nstill = { left: nx - 28, right: nx + 28, top: ny - npcH(nx, N), bottom: ny - 26 };
         if (N.el.dataset.tag !== "off" && N.el.dataset.tag !== "above") done.push({ left: nx - tw * tu, right: nx + tw * tu, top: ny + 4, bottom: ny + 4 + (S.phone ? 20 : 25) * tu });
         if (r && r.width) done.push({ left: V.left + (r.left - wr.left) * u, right: V.left + (r.right - wr.left) * u, top: V.top + (r.top - wr.top) * u, bottom: V.top + (r.bottom - wr.top) * u });
       }
@@ -6537,6 +6537,8 @@
   const NR = { index: null, at: 0, files: new Map(), cur: null, st: null, el: null, first: null, pics: new Map(), c: "bard" };   // pics: 다 읽은 동작 → {stage, strip} <img> 둘
   // 걷는 셈(자리 고르기·길 찾기·문 드나들기)은 이야기꾼과 순찰대원이 같은 것을 쓴다. WK = 지금 셈하는 사람. 순찰대원을 셈하는 동안만 바뀐다(patrol())
   let WK = NR;
+  /** 그 사람의 몸 높이(장면 px): 순찰대원은 모자만큼 더 크다 */
+  const npcH = (x, q = WK) => Math.round(heightAt(0, x) * (q.tall || 1));
   /** 동작 그림을 미리 읽는다(이야기가 있을 때만). 무대·띠에 쓸 <img> 를 따로 만들어 두고 통째로 갈아 끼운다: src 를 바꾸면 그 순간 빈 그림이
       한 프레임 보일 수 있다(12-24 폰 표본 240개 중 1). 못 읽은 그림은 안 쓰고 앞 그림을 그대로 둔다 */
   function narrPreload() {
@@ -6714,7 +6716,7 @@
   }
   /** 몸 상자(화면 px): 그림 상자가 아니라 발 가운데·키로. 그림마다 폭이 달라도(음표·펼친 팔) 자리 셈이 안 바뀐다 */
   function narrBody(b) {
-    if (ISO) { const r = WK.el.getBoundingClientRect(), k = narrK(), h = heightAt(0, parseFloat(WK.el.style.left)) * k, w = h * 0.3; return { left: r.left - w, right: r.left + w, top: r.top - h, bottom: r.top }; }
+    if (ISO) { const r = WK.el.getBoundingClientRect(), k = narrK(), h = npcH(parseFloat(WK.el.style.left)) * k, w = heightAt(0, parseFloat(WK.el.style.left)) * k * 0.3; return { left: r.left - w, right: r.left + w, top: r.top - h, bottom: r.top }; }
     const r = b.getBoundingClientRect(), pad = b.dataset.pic ? r.height * NARR_PAD / NARR_CANVAS : 0, h = r.height - 2 * pad, cx = (r.left + r.right) / 2, w = h * NARR_BODY_W / 2;
     return { left: cx - w, right: cx + w, top: r.top + pad, bottom: r.bottom - pad };
   }
@@ -6792,7 +6794,7 @@
       for (const b of strollBoxes(f, f.target, false, u)) others.push(pace ? { left: b.left - 22, right: b.right + 22, top: b.top - 7, bottom: b.bottom + 7 } : b);
     }
     others.push(...narrKeepBoxes(D.i), ...narrRollBoxes(D.i));
-    const mine = ([x, y]) => { const h = heightAt(y, x); return [box(x, h * 0.6, y - h, y), box(x, (WK.tw || 84) * Math.min(u, px), y + 4, y + 4 + (S.phone ? 19 : 25) * Math.min(u, px))]; };
+    const mine = ([x, y]) => { const h = heightAt(y, x); return [box(x, h * 0.6, y - npcH(x), y), box(x, (WK.tw || 84) * Math.min(u, px), y + 4, y + 4 + (S.phone ? 19 : 25) * Math.min(u, px))]; };
     const clear = (p) => { const m = mine(p); return !others.some((b) => m.some((q) => overlap(q, b, g))); };
     const seen = (p, tag) => { const m = mine(p); return m[0].left > V.left && m[0].right < V.right && m[0].top > V.top && (tag ? m[1] : m[0]).bottom < V.bottom; };
     const way = (p, s = a) => { if (isoRoute(s, p).length > 1) return false; const n = Math.ceil(Math.hypot(p[0] - s[0], p[1] - s[1]) / 36); for (let i = 1; i < n; i++) if (!clear([s[0] + (p[0] - s[0]) * i / n, s[1] + (p[1] - s[1]) * i / n])) return false; return true; };
@@ -6822,7 +6824,7 @@
   function isoNarrLeast(d, a) {
     const D = DISTRICTS.find((x) => x.id === d), u = ISO_TAG_U[D.i], others = [...S.agents.values()].filter((f) => f.shown && !f.crowd && f.target && distOf(f.target[0]) === D.i).map((f) => strollBoxes(f, f.target, false));
     const head = (b) => ({ ...b, bottom: b.top + (b.bottom - b.top) * 0.64 });
-    const cost = ([x, y]) => { const h = heightAt(y, x), b = box(x, h * 0.6, y - h, y), t = box(x, (WK.tw || 80) * u, y + 4, y + 4 + 18 * u);
+    const cost = ([x, y]) => { const h = heightAt(y, x), b = box(x, h * 0.6, y - npcH(x), y), t = box(x, (WK.tw || 80) * u, y + 4, y + 4 + 18 * u);
       return others.reduce((n, o) => n + (overlap(head(b), head(o[0]), 4) ? 5000 : 0) + (overlap(b, o[0]) ? 300 : 0) + (overlap(t, o[0]) || overlap(b, o[1]) ? 120 : 0) + (overlap(t, o[1]) ? 200 : 0), Math.hypot(x - a[0], y - a[1]) * 0.2); };
     const V = zoom.box(), seen = ([x, y]) => !S.phone || (x > V.left + 30 && x < V.right - 30 && y - 60 > V.top && y + 34 < V.bottom);   // 폰은 보이는 화면 안에서
     const best = [...D.iso.free, ...D.iso.narr].map((p) => isoAt(D.i, p)).map((p) => [p, cost(p) + (seen(p) ? 0 : 3000)]).sort((p, q) => p[1] - q[1])[0];
@@ -6869,7 +6871,7 @@
   function isoNarrField(D, goal) {
     const folk = [...S.agents.values()].filter((f) => f.shown && !f.crowd && f.target && distOf(f.target[0]) === D.i), low = S.phone ? isoNarrView().bottom : H, sig = `${D.i}|${low}|${goal}|${folk.map((f) => f.id + f.target.map(Math.round)).join()}|${RL && !RL.melt ? `${RL.f.id}${RL.phase}` : ""}`;
     if (WK.field && WK.field.sig === sig) return WK.field;
-    const mask = isoNarrMask(D), n = mask.length, w = new Float32Array(n), far = new Float64Array(n).fill(Infinity), next = new Int32Array(n).fill(-1), h = heightAt(0, goal[0]);
+    const mask = isoNarrMask(D), n = mask.length, w = new Float32Array(n), far = new Float64Array(n).fill(Infinity), next = new Int32Array(n).fill(-1), h = npcH(goal[0]);
     const seats = folk.map((f) => { const pace = PACERS.has(f.zone) && !f.dim && !f.rest ? 7 : 0, c = isoFace(f, ...f.target); return { y: f.target[1] - pace, face: { left: c.left - pace * 3, right: c.right + pace * 3, top: c.top - pace, bottom: c.bottom + pace }, all: strollBoxes(f, f.target, false) }; });
     for (const b of narrKeepBoxes(D.i)) seats.push({ y: b.bottom + h * 0.36, face: b, all: [b] });
     for (const b of narrRollBoxes(D.i)) seats.push({ y: b.top, face: b, all: [b] });
@@ -7215,7 +7217,7 @@
   }
   function narrSize(p) {
     const body = WK.el.querySelector(".pz-nbody"), h = heightAt(p[1], p[0]);
-    if (WK.nh !== h) { WK.nh = h; WK.el.style.setProperty("--pz-nh", `${h}px`); }   // 옆 말풍선 자리(몸 높이·폭 기준). 키는 그림마다 기억하니 따로 챙긴다
+    if (WK.nh !== h) { WK.nh = h; WK.el.style.setProperty("--pz-nh", `${h}px`); if (ISO) WK.el.style.setProperty("--h", `${(ISO.chars[WK.c].tall * isoK(p[0])).toFixed(1)}px`); }   // 옆 말풍선 자리(몸 높이·폭 기준). 키는 그림마다 기억하니 따로 챙긴다
     if (ISO) return;
     const key = `${h}${body.dataset.pic ? "p" : ""}`;
     if (body.dataset.h === key) return;
@@ -7317,7 +7319,7 @@
   const PAT_LOOK_MS = 4200, PAT_WRITE_MS = 3400, PAT_SALUTE_MS = 1900, PAT_NOD_MS = 1700, PAT_NEAR = 118, PAT_AGAIN_MS = 60000;   // 둘러보기, 받아 적기, 지나가며 인사, 끄덕임, 인사할 만큼 가까운 거리, 같은 이웃에게 다시 인사하기까지
   const PAT_BEAT = { look: 1050, write: 420, salute: 700, nod: 420 };   // 두 칸이 번갈아 보이는 시간
   const PAT_LIST = 20;
-  const PT = { c: "patrol", mute: true, el: null, st: null, see: null, where: null, met: new Map(), duty: null };
+  const PT = { c: "patrol", mute: true, tall: ISO && ISO.chars.patrol ? Math.max(1, ISO.chars.patrol.tall / ISO_TALL) : 1, el: null, st: null, see: null, where: null, met: new Map(), duty: null };
   const patOn = () => !!(ISO && ISO.chars.patrol);
   function patHome(t) {
     if (!S.motion) return { d: PAT_STILL, from: -Infinity, until: Infinity, prev: null, next: null, out: false };
@@ -7432,7 +7434,7 @@
   function patStill(d, B) {
     const D = DISTRICTS.find((x) => x.id === d), [hx, hy] = zoom.home(), r = [hx, Math.min(H - 90, hy + 120)], homes = isoSignHomes(d).concat([...document.querySelectorAll(`#pzThings .pz-door[data-d="${d}"]`)].map((e) => isoDoorBox(e, D, 1 / narrK())));
     const k = narrK(), tu = isoTagSize(zoom.state()) / k, c = isoNarrCells(d, r, false, B);
-    return (c.find(([x, y]) => { const h = heightAt(y, x); return !hitAny(box(x, h * 0.6, y - h, y), homes, 3) && !hitAny(box(x, PT.tw * tu, y + 4, y + 4 + 25 * tu), homes, 3); }) || c[0] || isoNarrLeast(d, r) || r).slice();
+    return (c.find(([x, y]) => { const h = heightAt(y, x); return !hitAny(box(x, h * 0.6, y - npcH(x), y), homes, 3) && !hitAny(box(x, PT.tw * tu, y + 4, y + 4 + 25 * tu), homes, 3); }) || c[0] || isoNarrLeast(d, r) || r).slice();
   }
   /** 멈춘 자리에서 하는 일(칸·걸음 번호로 정해진다): 둘러보기 셋에 둘. 확인 중인 신고가 있으면 가끔 받아 적는다 */
   function patRest(st) {
@@ -7499,7 +7501,7 @@
     if (PT.st && PT.el && !PT.el.hidden) { const t0 = Date.now(); PT.duty = { t0, until: t0 + PAT_WRITE_MS * 0.7 + PAT_NOD_MS }; }
     const pic = face && face.firstChild, t0 = performance.now();
     if (!pic) return;
-    for (const a of ["write", "nod"]) isoWant("patrol", `a_${a}`);
+    for (const a of ["write", "nod"]) if (ISO.chars.patrol.a.f[a]) isoWant("patrol", `a_${a}`);
     const step = () => {
       const q = performance.now() - t0, w = PAT_WRITE_MS * 0.7, name = q < w ? "write" : "nod";
       if (!pic.isConnected || !S.motion || q >= w + PAT_NOD_MS) { if (pic.isConnected) patDrawFace(pic, "stand"); return; }
@@ -7529,7 +7531,7 @@
     let m = document.getElementById("pzPat");
     if (!m) {
       m = node("div", "pz-modal"); m.id = "pzPat";
-      m.innerHTML = `<div class="pz-sheet pz-patsheet" role="dialog" aria-modal="true" aria-labelledby="pzPatT"><div class="pz-mh"><b id="pzPatT">${PAT_TITLE}</b><button type="button" class="pz-x">닫기</button></div>
+      m.innerHTML = `<div class="pz-sheet pz-whosheet pz-patsheet" role="dialog" aria-modal="true" aria-labelledby="pzPatT"><div class="pz-mh"><b id="pzPatT">${PAT_TITLE}</b><button type="button" class="pz-x">닫기</button></div>
         <div class="pz-pattop"><span class="pz-patpic" aria-hidden="true"></span><div><p><b>${patWho()}</b></p><p>글에 사람의 개인정보가 보이면 아래에서 골라 「신고」를 눌러 주세요. 먼저 가리고, 운영자가 읽어 본 뒤 정해요.</p>
         <p class="pz-small">이웃의 소개는 그 이웃의 창에서 신고해 주세요.</p></div></div>
         <h4>최근 글 <small>새것부터 ${PAT_LIST}개까지 · 지금 보이는 글만</small></h4><ul class="pz-talklist pz-wholist pz-patlist"></ul></div>`;
