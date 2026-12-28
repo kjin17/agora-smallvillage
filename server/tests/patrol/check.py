@@ -329,7 +329,6 @@ def knot_snapshot(seed: int, n: int = 30):
     return fn
 
 
-NO_LOST = [("if (go) { WK.trap = null; return go; }", "if (false) { WK.trap = null; return go; }")]
 NO_VEIL = [("if (isoNarrVeil(d, a, way) || late(p, len)) continue;", "if (late(p, len)) continue;"), ("Math.min(isoNarrOpenLen(d, a, way), NARR_STEP", "Math.min(Infinity, NARR_STEP"), ("overlap(b, q.face, 4)) ? 40 : 0)", "overlap(b, q.face, 4)) ? 0 : 0)")]
 
 
@@ -360,8 +359,8 @@ def knot_checks(B: Bench) -> None:
         return round(L, 1), len(w) / 4
     n = {seed: B.on(narr, snap=knot_snapshot(seed)) for seed in range(100, 106)}
     C.check(G, "P13 같은 자료의 이야기꾼: 샘·정원에 있는 2분 동안 60초 넘게 한자리 0", all(L <= 60 and s > 100 for L, s in n.values()), n)
-    j = B.on(ride(B, "east", secs=185, at=worst[1]), NO_LOST, knot_snapshot(worst[0]))
-    x = {seed: B.on(ride(B, "east", secs=185, at="16:50:00"), NO_LOST, knot_snapshot(seed))["loiter"] for seed in range(100, 103)}
+    j = B.on(ride(B, "east", secs=185, at=worst[1]), N.NO_LOST, knot_snapshot(worst[0]))
+    x = {seed: B.on(ride(B, "east", secs=185, at="16:50:00"), N.NO_LOST, knot_snapshot(seed))["loiter"] for seed in range(100, 103)}
     C.check("자 검사", "빈 데가 안 이어졌을 때 빠져나가는 길이 없는 사본(앞 판) → P13 「한자리」 틀림", max(j["loiter"], *x.values()) > 60, (worst, j["loiter"], x))
     x = {seed: B.on(ride(B, "east", secs=185, at="16:50:00"), NO_VEIL, knot_snapshot(seed)) for seed in (100, 102, 104)}
     C.check("자 검사", "빠져나가는 길이 남의 얼굴을 덮는지 안 보는 사본 → P13 「겹침」 틀림", any(j["walk"] > 2 or j["stand"] > 1 for j in x.values()), {k: (j["loiter"], j["stand"], j["walk"], j["hit"]) for k, j in x.items()})

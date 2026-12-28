@@ -50,7 +50,7 @@
   N14 서성이던(28px/s) 이웃도 산책에 나서면 보통 걸음(110px/s)으로 걷는다. 잔걸음이 남으면 몇 배 오래 걷고 N13 의 어림에서도 빠진다. 자 검사: 안 푸는 사본
   N17 꽉 찬 중앙(입체, --only packed): 게시판 열셋 + 분수 하나가 말풍선 없이 모인 「지금」, PC 1920·1440·1280 에서 여는 때를 셋씩 달리해 3분:
      60초 넘게 한자리(반경 40px, 말하는 때 빼고)에 머문 것 0, 걷는 거리가 같은 자료 앞 판(?view=flat)의 절반 넘음, 이웃 몸·이름표와 겹침 0. 이웃 셋 사이 틈에 세워 두면 1분 안에 빠져나온다.
-     자 검사: 이야기꾼만 걷는 테두리 길을 뺀 사본, 갇혀도 안 빠져나오는 사본
+     자 검사: 이야기꾼만 걷는 테두리 길과 이웃을 돌아 빠져나가는 길을 뺀 사본, 갇혀도 안 빠져나오는 사본
   N25 나눠 선 열넷·서른 명 사이에서도 세 동네 어디서나 안 갇힌다(12-27, --only packed)
   N18~N23 한 명이 세 동네를 돈다(12-27, 입체만, --only tour): 24시간 표본에서 다섯 화면(동네 셋·폰·다시 보기)이 모두 시간표의 한 동네, 지도의 두루마리 = 실제,
      문으로 걸어 나가 문으로 걸어 들어옴(순간 이동 0, 머문 시간 = 시간표), 게시판 열셋과 문이 막힌 자료, 연출 끔은 중앙에만, 칸 도중에 열면 문이 아닌 자리, 폰에서 화면을 옮겨도 걸어서 옴. 자 검사 여덟
@@ -2336,6 +2336,7 @@ NOOK_AT, NOOK_RING = [700, 665], [[555, 648], [845, 648], [700, 490]]      # 이
 NOOK_HOOK = [("  function narrChoose(about, d, k, leg, a, said, now) {\n", "  window.__nook = (p) => { const st = NR.st; st.p = p.slice(); st.b = p.slice(); st.via = null; st.road = false; NR.trap = null; narrLeg(st, Date.now()); };\n  function narrChoose(about, d, k, leg, a, said, now) {\n"),
              ("const REFRESH_MS = 60_000;", "const REFRESH_MS = 6e6;")]                 # 스냅샷을 새로 읽으면 세워 둔 이웃이 제자리로 돌아간다
 NO_SLIP = [("const NARR_TRAP_MS = 12000,", "const NARR_TRAP_MS = Infinity,")]
+NO_LOST = [("if (go) { WK.trap = null; return go; }", "if (false) { WK.trap = null; return go; }")]      # 이어진 빈 데가 없을 때 이웃을 돌아 빠져나가는 길(12-29). 이것이 있으면 테두리 길이 없어도 안 갇힌다
 
 
 # 오래 보는 판이라 그리는 고리를 50ms 로 늦춘다(이야기꾼 걸음은 그리는 간격과 상관없는 시각의 함수다)
@@ -2370,8 +2371,8 @@ def packed_checks(C, browser, work: Path) -> None:
             all(j["loiter"] <= 60 and j["walked"] > f[k]["walked"] / 2 for k, j in a.items()), f"(머문 초, 걸은 px) {show(a)} · 앞 판 {show(f)}")
     C.check(G, "N17 꽉 찬 중앙: 이웃 몸·이름표 겹침 0, 말풍선 겹침 0, 마디가 늘 보임, 순간 이동 0", all(not (j["touch"] or j["bub"] or j["unread"] or j["jumps"] or j["err"] or j["hidden"]) for j in a.values()),
             {k: (j["touch"][:1], j["bub"][:1], j["jumps"], j["hidden"]) for k, j in a.items() if j["touch"] or j["bub"] or j["jumps"] or j["hidden"]})
-    m = run("m_verge", NO_VERGE, sizes, lates)
-    C.check("이야기꾼 (자 검사)", "테두리 길을 뺀 사본: N17 이 폭마다 잡는다", all(any(m[k]["loiter"] > 60 or m[k]["walked"] <= f[k]["walked"] / 2 for k in m if k[0] == vw) for vw, _ in sizes), show(m))
+    m = run("m_verge", NO_VERGE + NO_LOST, sizes, lates)
+    C.check("이야기꾼 (자 검사)", "테두리 길도, 이웃을 돌아 빠져나가는 길도 뺀 사본: N17 이 폭마다 잡는다", all(any(m[k]["loiter"] > 60 or m[k]["walked"] <= f[k]["walked"] / 2 for k in m if k[0] == vw) for vw, _ in sizes), show(m))
 
     # N25 나눠 선 서른 명(12-27, 6.9): 세 동네에 열씩. 이야기꾼을 동네마다 붙여 두고 잰다
     def among(d, n):
@@ -2705,7 +2706,7 @@ def low_checks(C, browser, work: Path) -> None:
     phone = lambda name, keys, sub=(): {(k, 390, at): ride(name, *PH[k], 390, at, sub) for k in keys for at in AT["west"]}
     x = phone("low_ph", PH)
     C.check(G, "N24 폰 시장(이웃 둘·눈 밤, 이웃 일곱, 나눠 선 스물): 몸의 반이 화면 아래로 내려간 것 한 번에 3초 안, 순간 이동 0, 문에서만, 시간표대로", len(x) == 6 and all(j["secs"] <= 3 and not (j["jump"] or j["odd"] or j["off"] > 3 or not j["stay"] or j["wrong"]) for j in x.values()), show(x))
-    x = phone("low_ph_m", ("시장 둘·눈 밤",), [("low = S.phone ? isoNarrView().bottom : H", "low = S.phone ? Infinity : H"), ("if (S.phone && from !== null) { const up = pick(", "if (false) { const up = pick(")])
+    x = phone("low_ph_m", ("시장 둘·눈 밤",), [("isoNarrLow = () => (S.phone ? isoNarrView().bottom : H)", "isoNarrLow = () => (S.phone ? Infinity : H)"), ("if (S.phone && from !== null) { const up = pick(", "if (false) { const up = pick(")])
     C.check(GM, "폰에서 아래를 안 따지는 사본(앞 판) → 폰 판정 틀림", any(j["secs"] > 3 for j in x.values()), show(x))
     # 이야기꾼이 안에 있는데 이웃 열넷이 문 앞을 바닥 위 끝에서 화면 끝까지 막아 섰다: 남의 얼굴을 안 덮는 길은 화면 아래뿐이다
     BLOCK = "() => Plaza.stats().iso.people.forEach((q, i) => Plaza.place(q.id, -300, 484 + i * 21))"
