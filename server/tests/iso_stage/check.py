@@ -58,7 +58,7 @@
  X1 간식·눈덩이·이야기꾼이 한 화면에: 공이 간식을 안 덮고, 간식이 이야기꾼 이름표를 안 덮고, 이야기꾼이 안 갇힌다. 자 검사: 서로를 안 보는 사본
  Z1~Z11 나눠 세우기(6.9): Z1 세 동네에 고르게, Z2 세 시간 앞뒤, Z3 누가 봐도 같은 자리, Z4 새 이웃 하나에 옮기는 앞사람 둘 안, Z5 붐비면 오래된 이웃부터(말풍선 이웃은 그대로), Z6 문으로 걸어서,
     Z7 40명까지 겹침 0(자리는 배치에서 따로 셈), Z8 툴팁·창·작은 지도, Z9 하루 두세 번 저마다 다른 때·밤에는 0,
-    Z10 나눠 선 이웃 때문에 꺼지는 물건 이름표 0(자리표의 이름표 네모는 화면과 견줌). Z11 이야기꾼의 말풍선·몸이 물건 이름표와 행사 안내를 덮은 것 0, 누르면 맞는 창(연출 끔·움직임 줄이기·연출 켬). 자 검사: 이름표를 가리는 자리부터 쓰는 사본, 연출 끔에서 서로 안 비키는 사본, 나누기 끔, 창마다 다른 자리, 하나 늘면 모두 옮김, 말풍선 이웃도 옮김, 순간 이동, 안 비킴, 같은 때 옮김
+    Z10 나눠 선 이웃 때문에 꺼지는 물건 이름표 0(자리표의 이름표 네모는 화면과 견줌). Z11 이야기꾼의 말풍선·몸이 물건 이름표와 행사 안내를 덮은 것 0, 누르면 맞는 창(연출 끔·움직임 줄이기·연출 켬. 켬은 이어진 시간으로). 자 검사: 이름표를 가리는 자리부터 쓰는 사본, 연출 끔에서 서로 안 비키는 사본, 나누기 끔, 창마다 다른 자리, 하나 늘면 모두 옮김, 말풍선 이웃도 옮김, 순간 이동, 안 비킴, 같은 때 옮김
  P1 구역 열·장소 여섯 모두 그림과 이름표 어느 쪽을 눌러도 창이 열린다(PC), 폰은 확대해서 그림을 두드려
  U1~U12 비 오는 날 우산(6.6): U1 그림과 지도, U2 날씨마다 맞는 모습·맑은 날 청한 그림 0, U3 앞걸음과 뒷걸음, U4 글자는 우산 위로, U5 우산이 남의 얼굴을 덮은 것 0, U6 누르는 자리는 몸 그대로, U7 그림을 못 받으면 지금 걷기로,
     U8 비가 오고 그칠 때는 걸음을 떼며, U9 연출 끔은 선 우산 한 칸, U10 폰이 받는 양 +150 KB 안, U11 우산 든 동안 개성 동작 0, U12 간식 든 이웃·다시 보기·납작한 무대. 묶음마다 자 검사
@@ -3036,6 +3036,8 @@ def spread_checks(b, work, errs):
       const on = (r, b) => !!b && b.width > 4 && Math.min(r.right, b.right) - Math.max(r.left, b.left) > 1 && Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top) > 1; out.talk = B && B.width > 4 ? 1 : 0;
       for (const q of document.querySelectorAll('#pzThings .iso-l[data-d="center"]:not(.off)')) { const z = q.dataset.zone || q.dataset.place || (q.classList.contains('pz-eventsign') ? '행사 안내' : null), r = q.getBoundingClientRect(); if (!z) continue; if (on(r, B)) out.hit.push(z); if (on(r, T)) out.hit.push(z + '(이야기꾼 이름표)'); if (z !== '행사 안내') out.tap.push([z, (r.left + r.right) / 2, (r.top + r.bottom) / 2]); } return out; }"""
 
+    COVER_S = .25      # 이보다 오래 이어지면 덮은 것(0.1초 표본 셋째부터). 이름표는 0.16초마다 자리를 고른다(LB_MS)
+
     def event(rows):
         def fn(s):
             folk(rows)(s)
@@ -3044,18 +3046,22 @@ def spread_checks(b, work, errs):
 
     def cover(rows, subs=(), modes=(("연출 끔", "motion=0", None), ("움직임 줄이기", "", "reduce")), hours=range(0, 10)):
         """하루 열 때(이야기가 있는 그날 안)에 새로 연 화면의 중앙: 말풍선이 뜬 수, 덮인 이름표, 눌러서 다른 창이 열렸거나 안 열린 것"""
-        out = {"말풍선": 0, "덮임": [], "누름": 0, "안 맞는 창": []}
+        out = {"말풍선": 0, "덮임": [], "스침": 0, "누름": 0, "안 맞는 창": []}
         n_site[0] += 1
         url, srv = serve(narrate(cut(work, f"z{n_site[0]}", event(rows), subs)))
         for nm, dv in views[:2]:
             for md, q, rm in modes:
                 for h in hours:
                     g = page(b, dv, url, f"mode=now&weather=clear-day&district=center&{q}", errs, wait=100, at=FOLK_AT + dt.timedelta(hours=h, seconds=30), rm=rm)
-                    for i in range(20 if "켬" in md else 1):
-                        g.clock.run_for(1000)
+                    live, run, long = "켬" in md, {}, {}      # 연출 켬은 0.1초마다 이어 봐서, 한 번에 이어진 시간으로 잰다: 말풍선이 막 뜨는 순간의 스침(이름표는 다음 그리기에 비킨다)과 덮고 있는 것을 가른다
+                    for i in range(200 if live else 1):
+                        g.clock.run_for(100 if live else 1000)
                         v = g.evaluate(COVER_JS)
                         out["말풍선"] += v["talk"]
-                        out["덮임"] += [(nm, md, h, z) for z in v["hit"]]
+                        run = {z: run.get(z, 0) + .1 for z in v["hit"]}
+                        long.update({z: max(long.get(z, 0), s) for z, s in run.items()})
+                    out["덮임"] += [(nm, md, h, z) for z in long] if not live else [(nm, md, h, z, round(s, 1)) for z, s in long.items() if s > COVER_S]
+                    out["스침"] = max(out["스침"], *(round(s, 1) for s in long.values()), 0) if live else out["스침"]
                     if "끔" in md:
                         for z, x, y in v["tap"]:
                             g.mouse.click(x, y)
@@ -3073,11 +3079,13 @@ def spread_checks(b, work, errs):
                     g.context.close()
         srv.shutdown()
         return out
-    short = lambda v: {k: (q if isinstance(q, int) else (len(q), q[:4])) for k, q in v.items()}
+    short = lambda v: {k: (q if isinstance(q, (int, float)) else (len(q), q[:4])) for k, q in v.items()}
     o = cover(quiet)
     C.check("Z11", "연출 끔·움직임 줄이기(PC 둘 × 열 때): 이야기꾼이 물건 이름표와 행사 안내를 덮은 것 0, 보이는 이름표를 누르면 모두 맞는 창", o["말풍선"] > 0 and o["누름"] > 60 and not o["덮임"] and not o["안 맞는 창"], str(short(o)))
     o = cover(quiet, modes=(("연출 켬", "motion=1", None),), hours=(0, 3, 6))
-    C.check("Z11", "연출 켬(20초씩): 덮은 것 0, 말풍선은 뜬다", o["말풍선"] > 0 and not o["덮임"], str(short(o)))
+    C.check("Z11", "연출 켬(20초씩, 0.1초마다): 한 번에 0.2초 넘게 이어서 덮은 것 0, 말풍선은 뜬다", o["말풍선"] > 0 and not o["덮임"], str(short(o)))
+    x = cover(quiet, [("}, homes, 3); }) || (S.motion ? fit[0] : null);", "}, [], 3); });"), ("if (r && r.width && mine) done.push(", "if (false) done.push(")], modes=(("연출 켬", "motion=1", None),), hours=(0, 3, 6))
+    C.check("Z11", "자 검사: 연출 켬에서 이름표와 말풍선이 서로 안 비키는 사본은 걸린다", len(x["덮임"]) > 0, str(short(x)))
     x = cover(quiet, [("}, homes, 3); }) || (S.motion ? fit[0] : null);", "}, [], 3); });"), ("if (!nar && mine && N.el && !N.el.hidden", "if (false && mine && NR.el && !NR.el.hidden")])
     C.check("Z11", "자 검사: 연출 끔에서 이름표와 말풍선이 서로 안 비키는 사본(앞 판)은 걸린다", len(x["덮임"]) > 0 and len(x["안 맞는 창"]) > 0, str(short(x)))
 

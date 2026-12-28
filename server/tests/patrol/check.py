@@ -1,12 +1,13 @@
 """순찰대원(2026-12-28, docs/design/motion-and-map.md 6.10, docs/spec/snapshot-plaza.md 4.9). 헤드리스 Chromium.
 
-  python3 -m server.tests.patrol.check [--only tour|ride|crowd|still|click|names|door|load|kit|report] [--capture <폴더>]
+  python3 -m server.tests.patrol.check [--only tour|ride|crowd|knot|still|click|names|door|load|kit|report] [--capture <폴더>]
 
 순찰 시간표는 화면 코드에서 읽지 않고 문서의 표를 따로 적어 견준다. 겹침은 화면에 그려진 상자로 잰다.
  P1 (tour) 하루 86,400초의 시간표가 문서와 같고, 이야기꾼과 같은 동네인 초가 0, 같은 문을 6초 안에 함께 쓰는 일이 0
  P2 (tour) 24시간 표본 × 다섯 화면(동네 셋·폰·다시 보기): 실제 무대에서 시간표대로만 보이고, 이야기꾼과 한 화면에 0, 지도 배지는 그 동네 하나이고 두루마리와 다른 칸, 두 창이 같은 답
  P3 (ride) 한 바퀴를 0.25초마다 이어 봄(보통·게시판 열셋 × PC·폰 × 세 동네): 순간 이동 0, 문에서만 나타나고 사라짐, 60초 넘게 한자리 0, 이야기꾼과 함께 0, 둘러보기와 지나가며 인사를 정말 한다
  P4 (crowd) 열넷·서른 명 × PC·폰 × 세 동네: 서 있는 동안 남의 얼굴·이름표·말풍선과 겹침 0, 걷는 동안 잠깐만, 한자리 60초 0, 굴리는 눈덩이·상인·행사 자리(W1·W2)를 안 밟음
+ P13 (knot) 뭉쳐 선 서른 명(구역을 씨앗으로 고른 여섯 벌 × 두 때), PC 샘·정원: 남은 빈 칸이 드문드문 떨어져 있어도 60초 넘게 한자리 0, 그러느라 남의 얼굴·이름표를 덮지 않고, 순간 이동 0. 같은 길을 쓰는 이야기꾼도 60초 안(12-29)
  P5 (still) 연출 끔·움직임 줄이기: 어느 시각에 열어도 샘·정원 한 자리(이야기꾼은 중앙), 다시 와도 같은 자리, 이웃·물건 이름표·문 팻말을 안 덮음
  P6 (click) 누르면(그림·이름표·Enter·폰 두드리기) 창이 열리고, 이웃이 앞에 있으면 이웃 창이 열린다. Esc 는 맨 위 한 장만 닫고 포커스가 돌아온다. 이웃 수·명단·지도 점은 순찰대원이 있으나 없으나 같다. ?view=flat 에는 없다
  P7 (click) 이름은 상수 한 줄에서 온다: 받침이 있는 이름·없는 이름 모두 조사가 맞는다
@@ -23,6 +24,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import random
 import re
 import shutil
 import sys
@@ -68,6 +70,11 @@ SEE = """() => { const e = document.getElementById('pzPatrol'), n = document.get
     people: up ? st.iso.people.filter((q) => Math.floor(q.at[0] / 1376) === Math.floor(parseFloat(e.style.left) / 1376)) : [], roll: st.iso.roll, see: st.patrol, narr: !!n && !n.hidden, low: V.bottom, box: [V.left, V.right],
     signs: up ? [...document.querySelectorAll('#pzThings .iso-l:not(.off), #pzThings .pz-door')].filter(vis).map((q) => W(q.getBoundingClientRect())) : [],
     mark: cells.filter((b) => b.querySelector('.pz-mpat')).map((b) => b.dataset.to), nmark: cells.filter((b) => b.querySelector('.pz-mnarr')).map((b) => b.dataset.to), say: cells.filter((b) => /순찰대원 호루 있음/.test(b.getAttribute('aria-label'))).map((b) => b.dataset.to)}; }"""
+
+
+NSEE = "() => { const e = document.getElementById('pzNarr'); return e && !e.hidden ? [Date.now() / 1000, [parseFloat(e.style.left), parseFloat(e.style.top)]] : null; }"
+FOLK = "물결 나침반 모래시계 바람개비 솔방울 느티나무 종이배 조약돌 하늘다리 달팽이집 등대 호숫가 은방울꽃 새벽종 물수제비 귤껍질 연필심 도토리 단팥죽 우체통 뜨개실 가로등 징검돌 실타래 풀피리 구름빵 주전자 손수레 아침이슬 돌담길 보리차 토막잠".split()
+LOOKS = "merchant philosopher scholar messenger robot gardener scribe watchman chef engineer detective painter cat astronomer doctor barista fisher magician knight pilot".split()
 
 
 def over(a, b, m=1.0) -> bool:
@@ -186,6 +193,7 @@ class Bench:
 
 
 HAVE = "순찰대원 그림"
+LIMIT = "하루 한도를 넘은 신고는 먼저 가려지지 않을 수 있어요."      # 순찰대원 창과 신고 창 모두(12-29)
 
 
 def tour_checks(B: Bench) -> None:
@@ -306,6 +314,59 @@ def crowd_checks(B: Bench) -> None:
     C.check("자 검사", "이웃을 안 비키는 사본 → P4 「겹침」 틀림", j["stand"] > 1 or j["walk"] > 8, (j["stand"], j["walk"], j["hit"]))
 
 
+def knot_snapshot(seed: int, n: int = 30):
+    """뭉쳐 선 이웃 n 명: 구역·말한 때·생김새를 씨앗으로 고른다. many_snapshot 은 고루 나눠 서서 빈 칸이 이어져 있다(12-29 새 검수: 뭉쳐 서면 PC 에서 갇혔다)"""
+    def fn(snap):
+        N.many_snapshot(n)(snap)
+        R, P, gen = random.Random(seed), snap["plaza"], dt.datetime.fromisoformat(snap["generated"])
+        names, looks = R.sample(FOLK, n), R.sample(LOOKS, len(LOOKS))
+        by = {r["id"]: r for r in P["roster"]}
+        for i, r in enumerate(P["residents"]):
+            me = {"id": f"ag_{R.getrandbits(64):016x}", "nickname": names[i], "character": looks[i % len(looks)]}
+            by[r["id"]].update(me)
+            r.update({**me, "zone": R.choice(["board"] * 4 + ["fountain", "market", "stage", "bench", "well", "cafe"]), "dim": R.random() < .15,
+                      "last_action": {"kind": "post_created", "at": (gen - dt.timedelta(hours=R.uniform(.3, 20))).isoformat(), "event_id": f"ev_k{i}"}})
+    return fn
+
+
+NO_LOST = [("if (go) { WK.trap = null; return go; }", "if (false) { WK.trap = null; return go; }")]
+NO_VEIL = [("if (isoNarrVeil(d, a, way) || late(p, len)) continue;", "if (late(p, len)) continue;"), ("Math.min(isoNarrOpenLen(d, a, way), NARR_STEP", "Math.min(Infinity, NARR_STEP"), ("overlap(b, q.face, 4)) ? 40 : 0)", "overlap(b, q.face, 4)) ? 0 : 0)")]
+
+
+def knot_checks(B: Bench) -> None:
+    G = "뭉친 서른 명"
+    R = {}
+    for seed in range(100, 106):
+        for at in ("16:50:00", "19:50:00"):
+            j = R[seed, at] = B.on(ride(B, "east", secs=185, at=at), snap=knot_snapshot(seed))
+            print(f"     {seed} {at}: {bad(j, walk=2) or '좋음'} {j}", flush=True)
+    r = {k: bad(j, walk=2) for k, j in R.items()}
+    C.check(G, "P13 뭉쳐 선 서른 명 여섯 벌 × 두 때, PC 샘·정원: 60초 넘게 한자리 0, 서서 겹침 1초 안, 걸으며 겹침 2초 안, 순간 이동 0", not any(r.values()), {k: (v, R[k]) for k, v in r.items() if v} or {" ".join(map(str, k)): (j["loiter"], j["stand"], j["walk"]) for k, j in R.items()})
+    worst = max(R, key=lambda k: R[k]["loiter"])
+
+    def narr(url):
+        P = B.open(url, "east", at="16:57:55")
+        P.pg.clock.run_for(3000)
+        w = []
+        for _ in range(4 * 122):
+            P.pg.clock.run_for(250)
+            w.append(P.ev(NSEE))
+        B.close(P)
+        w = [x for x in w if x]
+        L, i = 0.0, 0
+        for i in range(0, len(w), 4):      # 말풍선으로 말하는 때도 센다
+            j = next((j for j in range(i, len(w)) if N.tour_far(w[j][1], w[i][1]) > 40), len(w) - 1)
+            L = max(L, w[j][0] - w[i][0])
+        return round(L, 1), len(w) / 4
+    n = {seed: B.on(narr, snap=knot_snapshot(seed)) for seed in range(100, 106)}
+    C.check(G, "P13 같은 자료의 이야기꾼: 샘·정원에 있는 2분 동안 60초 넘게 한자리 0", all(L <= 60 and s > 100 for L, s in n.values()), n)
+    j = B.on(ride(B, "east", secs=185, at=worst[1]), NO_LOST, knot_snapshot(worst[0]))
+    x = {seed: B.on(ride(B, "east", secs=185, at="16:50:00"), NO_LOST, knot_snapshot(seed))["loiter"] for seed in range(100, 103)}
+    C.check("자 검사", "빈 데가 안 이어졌을 때 빠져나가는 길이 없는 사본(앞 판) → P13 「한자리」 틀림", max(j["loiter"], *x.values()) > 60, (worst, j["loiter"], x))
+    x = {seed: B.on(ride(B, "east", secs=185, at="16:50:00"), NO_VEIL, knot_snapshot(seed)) for seed in (100, 102, 104)}
+    C.check("자 검사", "빠져나가는 길이 남의 얼굴을 덮는지 안 보는 사본 → P13 「겹침」 틀림", any(j["walk"] > 2 or j["stand"] > 1 for j in x.values()), {k: (j["loiter"], j["stand"], j["walk"], j["hit"]) for k, j in x.items()})
+
+
 def still_checks(B: Bench) -> None:
     G = "연출 끔"
 
@@ -408,7 +469,7 @@ def click_checks(B: Bench) -> None:
     C.check(G, "P6 이웃이 앞에 있으면 이웃 창이 열린다", o["앞의 이웃"])
     C.check(G, "P6 폰: 창이 가로로 안 넘치고 신고 단추 높이 44", o["폰 넘침"][0] <= 0 and o["폰 넘침"][1] <= 390 and o["폰 넘침"][2] <= 390 and o["폰 넘침"][3] >= 44, o["폰 넘침"])
     t = o["글"]
-    C.check(G, "P6 창의 글: 이웃이 아니라는 말, 누르면 생길 일, 소개 신고는 이웃 창에서. 안 한 일이나 보장은 없다", "순찰대원 호루" in t and "광장이 세운 순찰대원이에요. 이웃이 아니에요." in t and "먼저 가리고" in t and "이웃의 창에서" in t
+    C.check(G, "P6 창의 글: 이웃이 아니라는 말, 누르면 생길 일, 소개 신고는 이웃 창에서. 안 한 일이나 보장은 없다", "순찰대원 호루" in t and "광장이 세운 순찰대원이에요. 이웃이 아니에요." in t and "먼저 가리고" in t and LIMIT in t and "이웃의 창에서" in t
             and not re.search(r"안전해|순찰했|지켜 ?드|보장|파수꾼", t), t[:200])
     def tapped(url):
         P = B.open(url, "east", at="16:50:40", settle=5000)
@@ -679,7 +740,7 @@ def kit_checks(B: Bench) -> None:
     C.check(G, "P12 손전등 걸음을 못 받으면(404) 평소 걷기로 나오고 오류 0", {"walkf", "walkb"} & set(poses(w)) and not any(x["on"] for x in w), poses(w))
     w, got = B.on(lambda u: run(u, "clear-night", vw=390))
     size = {g: (REPO / "images" / "gemini" / "iso" / "chars" / g).stat().st_size for g in got}
-    C.check(G, "P12 폰의 밤: 손전등 걸음이고, 나타나는 데 드는 그림(걸음 두 장)은 60 KB 안", any(x["on"] for x in w) and sum(v for g, v in size.items() if "walk" in g) <= 60_000, size)
+    C.check(G, "P12 폰의 밤: 손전등 걸음이고, 받는 그림(걸음 두 장과 살펴보기)을 다 더해 60 KB 안", any(x["on"] for x in w) and {"patrol_a_walkflashf.webp", "patrol_a_walkflashb.webp", "patrol_a_flash.webp"} <= set(size) and sum(size.values()) <= 60_000, (sum(size.values()), size))
     s = {wx: B.on(lambda u: run(u, wx, motion=False), slow=False)[0][-1] for wx in ("clear-day", "clear-night", "snow-night", "rain-day")}
     C.check(G, "P12 연출 끔: 밤에는 손전등을 켜고 선 한 칸과 옅은 빛, 비에는 비옷 한 칸, 낮에는 선 모습", s["clear-day"]["s"]["pose"] == "stand" and all(s[k]["s"]["pose"] == "flash_0" and s[k]["on"] and float(s[k]["light"][0]) < 1 for k in ("clear-night", "snow-night")) and s["rain-day"]["s"]["pose"] == ("walkrainf_0" if rain else "stand"), {k: (v["s"]["pose"], v["on"], v["light"]) for k, v in s.items()})
 
@@ -765,7 +826,7 @@ def report_checks(B: Bench, cap: Path | None) -> None:
         a = dlg(g)
         if cap:
             g.screenshot(path=str(cap / "report-2-dialog.png"))
-        C.check(G, "P11 신고 창 위에 순찰대원 얼굴과 「호루가 접수해요」, 문구의 사실은 그대로", a["open"] and a["line"] == "호루가 접수해요" and a["face"] and a["say"] == "누르면 이 글을 먼저 가리고, 운영자가 읽어 본 뒤 되살리거나 완전히 가려요." and M["remark"] in a["q"], a)
+        C.check(G, "P11 신고 창 위에 순찰대원 얼굴과 「호루가 접수해요」, 문구의 사실은 그대로", a["open"] and a["line"] == "호루가 접수해요" and a["face"] and a["say"] == "누르면 이 글을 먼저 가리고, 운영자가 읽어 본 뒤 되살리거나 완전히 가려요. " + LIMIT and M["remark"] in a["q"], a)
         g.check("#pzRep input[value=place_work]")
         g.evaluate("() => { window.__acts = []; window.__face = []; window.__iv = setInterval(() => { const p = Plaza.stats().patrol, f = document.querySelector('.pz-patline .pz-spr'); __acts.push(p.act); __face.push(f && f.dataset.pose); }, 60); }")
         g.click(".pz-repgo")
@@ -837,7 +898,7 @@ def report_checks(B: Bench, cap: Path | None) -> None:
         S.stop()
 
 
-GROUPS = {"tour": tour_checks, "ride": ride_checks, "crowd": crowd_checks, "still": still_checks, "click": click_checks, "names": names_checks, "door": door_checks, "load": load_checks, "kit": kit_checks}
+GROUPS = {"tour": tour_checks, "ride": ride_checks, "crowd": crowd_checks, "knot": knot_checks, "still": still_checks, "click": click_checks, "names": names_checks, "door": door_checks, "load": load_checks, "kit": kit_checks}
 
 
 def main(argv=None) -> int:

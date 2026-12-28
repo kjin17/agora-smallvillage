@@ -84,6 +84,7 @@ def run(C: Checks, capture: Path | None = None) -> None:
                 text: d.querySelectorAll('textarea, input:not([type=radio])').length, say: document.getElementById('pzRepSay').textContent }; }""")
             C.check("창에 어느 글인지 보인다", M["remark"] in pg.text_content(".pz-repq") and pg.text_content(".pz-repq").startswith(M["nick"]), pg.text_content(".pz-repq"))
             C.check("창: 고르는 칸 다섯, 글로 적는 칸 0, 생길 일 한 줄", form["open"] and form["radios"] == 5 and form["text"] == 0 and form["say"].startswith("누르면 이 글을 먼저 가리고"), str(form))
+            C.check("창: 하루 한도를 넘으면 먼저 가려지지 않을 수 있다고 누르기 전에 말한다", form["say"].endswith("하루 한도를 넘은 신고는 먼저 가려지지 않을 수 있어요."), form["say"])
             shot(pg, "pc-2-dialog")
             pg.click(".pz-repgo")
             C.check("안 고르고 누르면 안 보내진다", not [c for c in calls if c[0] == "POST"])

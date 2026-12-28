@@ -4830,6 +4830,7 @@
     b.setAttribute("aria-label", `${repWhat(id)}${josa(repWhat(id), "을/를")} 개인정보로 신고`);
     return b;
   }
+  const REP_LIMIT = "하루 한도를 넘은 신고는 먼저 가려지지 않을 수 있어요.";   // 한도는 api.md 10.2. 넘은 신고도 받고 운영자가 본다
   function openReport(id, from) {
     let d = document.getElementById("pzRep");
     if (!d) {
@@ -4855,7 +4856,7 @@
     const go = node("button", "pz-repgo", "신고하기");
     go.type = "submit";
     say1.id = "pzRepSay"; say1.setAttribute("role", "status");
-    say1.textContent = `누르면 ${repWhat(id)}${josa(repWhat(id), "을/를")} 먼저 가리고, 운영자가 읽어 본 뒤 되살리거나 완전히 가려요.`;
+    say1.textContent = `누르면 ${repWhat(id)}${josa(repWhat(id), "을/를")} 먼저 가리고, 운영자가 읽어 본 뒤 되살리거나 완전히 가려요. ${REP_LIMIT}`;
     form.append(set, say1, go);
     form.onsubmit = async (e) => {
       e.preventDefault();
@@ -6832,21 +6833,24 @@
     const best = [...D.iso.free, ...D.iso.narr].map((p) => isoAt(D.i, p)).filter((p) => !patLot(p) && (!ok || ok(p))).map((p) => [p, cost(p) + (seen(p) ? 0 : ok ? 200 : 3000)]).sort((p, q) => p[1] - q[1])[0];
     return best && best[1] < 5000 ? best[0] : null;
   }
-  /** 갇힌 자리 a 에서 b 까지 물건을 돌아가는 길(점들). 가며 남의 얼굴을 덮으면 null: 이웃 뒤로 지나거나 발치로 지나는 길은 괜찮다(이웃끼리 지나칠 때와 같다. 이름표는 늘 몸 위층이라 안 가린다) */
-  function isoNarrSlip(d, a, b) {
-    const i = DISTRICTS.findIndex((x) => x.id === d), h = heightAt(0, a[0]), way = isoRoute(a, b), mine = [];
-    let at = a;
+  /** a 에서 way 를 따라 남의 얼굴을 덮지 않고(행사 자리도 안 밟고) 걸을 수 있는 거리. 끝까지 괜찮으면 Infinity. 이웃 뒤로 지나거나 발치로 지나는 것은 괜찮다(이웃끼리 지나칠 때와 같다. 이름표는 늘 몸 위층이라 안 가린다) */
+  function isoNarrOpenLen(d, a, way) {
+    const i = DISTRICTS.findIndex((x) => x.id === d), h = heightAt(0, a[0]), tall = npcH(a[0]), faces = [];
+    for (const f of S.agents.values()) if (f.shown && !f.crowd && f.target && distOf(f.target[0]) === i) { const pace = PACERS.has(f.zone) && !f.dim && !f.rest ? 7 : 0; faces.push([f.target[1] - pace, isoFace(f, ...f.target), pace * 3]); }
+    let at = a, len = 0;
     for (const p of way) {
-      const n = Math.ceil(Math.hypot(p[0] - at[0], p[1] - at[1]) / 12);
-      for (let j = 1; j <= n; j++) { const x = at[0] + (p[0] - at[0]) * j / n, y = at[1] + (p[1] - at[1]) * j / n; if (patLot([x, y])) return null; mine.push([box(x, h * 0.6, y - h, y), y]); }
-      at = p;
+      const m = Math.hypot(p[0] - at[0], p[1] - at[1]), n = Math.ceil(m / 12);
+      for (let j = 1; j <= n; j++) {
+        const x = at[0] + (p[0] - at[0]) * j / n, y = at[1] + (p[1] - at[1]) * j / n, me = box(x, h * 0.6, y - tall, y);
+        if (patLot([x, y]) || faces.some(([fy, c, g]) => y > fy && overlap(me, c, g))) return len + m * (j - 1) / n;
+      }
+      at = p; len += m;
     }
-    for (const f of S.agents.values()) if (f.shown && !f.crowd && f.target && distOf(f.target[0]) === i) {
-      const pace = PACERS.has(f.zone) && !f.dim && !f.rest ? 7 : 0, c = isoFace(f, ...f.target);
-      if (mine.some(([m, y]) => y > f.target[1] - pace && overlap(m, c, pace * 3))) return null;
-    }
-    return way;
+    return Infinity;
   }
+  const isoNarrVeil = (d, a, way) => isoNarrOpenLen(d, a, way) < Infinity;
+  /** 갇힌 자리 a 에서 b 까지 물건을 돌아가는 길(점들). 가며 남의 얼굴을 덮으면 null */
+  function isoNarrSlip(d, a, b) { const way = isoRoute(a, b); return isoNarrVeil(d, a, way) ? null : way; }
   // 문까지 가는 길: 바닥을 칸(16×10)으로 나눠 목적지에서 거꾸로 가장 싼 길을 셈한다. 남의 얼굴을 덮는 칸은 아주 비싸고(다른 길이 없을 때만), 몸·이름표에 닿는 칸은 다섯 배쯤 비싸다(돌아갈 데가 없으면 이웃 뒤나 발치로 지난다).
   // 곧은 길(isoNarrCells)만으로는 붐비는 중앙에서 문에 못 닿는다.
   // 발이 화면 아래 끝을 넘는 칸도 비싸다(NARR_LOW): 시장 바닥은 화면 밑으로 더 이어진다(PC 는 그림 끝, 폰은 보고 있는 화면 끝). 남의 얼굴을 덮을 바에야 잠깐 내려간다
@@ -6869,9 +6873,12 @@
     for (let i = 0; i < m.length; i++) if (m[i]) { const [x, y] = narrSpot(D, i); if (solid.some((it) => inside(it.foot, x, y) || gap(it.foot, x, y) < 12)) m[i] = 0; }
     return (NARR_MASK[D.i] = m);
   }
+  const isoNarrFolk = (D) => [...S.agents.values()].filter((f) => f.shown && !f.crowd && f.target && distOf(f.target[0]) === D.i), isoNarrLow = () => (S.phone ? isoNarrView().bottom : H);
+  /** 길을 다시 찾아야 하나를 견줄 글자: 이웃의 정해진 자리, 굴리는 눈덩이, 화면 아래 끝. 어디로 가는 길인지는 안 든다(문까지의 셈과 섞이면 이웃이 그대로인데도 걷던 길을 버린다) */
+  const isoNarrSig = (D) => `${D.i}|${isoNarrLow()}|${isoNarrFolk(D).map((f) => f.id + f.target.map(Math.round)).join()}|${RL && !RL.melt ? `${RL.f.id}${RL.phase}` : ""}`;
   /** goal 까지의 길 셈판. 이웃의 정해진 자리가 그대로면 앞에 셈한 것을 쓴다 */
   function isoNarrField(D, goal) {
-    const folk = [...S.agents.values()].filter((f) => f.shown && !f.crowd && f.target && distOf(f.target[0]) === D.i), low = S.phone ? isoNarrView().bottom : H, sig = `${D.i}|${low}|${goal}|${folk.map((f) => f.id + f.target.map(Math.round)).join()}|${RL && !RL.melt ? `${RL.f.id}${RL.phase}` : ""}`;
+    const folk = isoNarrFolk(D), low = isoNarrLow(), sig = `${goal}|${isoNarrSig(D)}`;
     if (WK.field && WK.field.sig === sig) return WK.field;
     const mask = isoNarrMask(D), n = mask.length, w = new Float32Array(n), far = new Float64Array(n).fill(Infinity), next = new Int32Array(n).fill(-1), h = npcH(goal[0]);
     const seats = folk.map((f) => { const pace = PACERS.has(f.zone) && !f.dim && !f.rest ? 7 : 0, c = isoFace(f, ...f.target); return { y: f.target[1] - pace, face: { left: c.left - pace * 3, right: c.right + pace * 3, top: c.top - pace, bottom: c.bottom + pace }, all: strollBoxes(f, f.target, false) }; });
@@ -6946,6 +6953,11 @@
     const m = narrProbe(p), k = narrK(), n = Math.hypot(b[0] - p[0], b[1] - p[1]) || 1, near = { near: B.near, fixed: [] };
     return [0, 14, 28, 42].some((q) => narrBodyHit(m, near, (b[0] - p[0]) * Math.min(1, q / n) * k, (b[1] - p[1]) * Math.min(1, q / n) * k));
   }
+  /** 이웃을 돌아 걷는 동안 제 이름표를 숨긴다. 다시 보이는 순간에는 다른 이름표들이 바로 비키게 한다(다음에 고를 때까지 0.16초를 겹쳐 있지 않게) */
+  function npcSlip(el, on) {
+    if (el.classList.contains("slip") && !on) LB.at = 0;
+    el.classList.toggle("slip", on);
+  }
   /** 폰에서 이야기꾼이 되도록 있을 네모: 보이는 화면(많이 키운 채면 시작 화면) */
   function isoNarrView() {
     if (zoom.state().z <= 1.3) return zoom.box();
@@ -6953,6 +6965,37 @@
     return { left: x - w / 2, right: x + w / 2, top: y - h / 2, bottom: y + h / 2 };
   }
   const NARR_TRAP_MS = 12000, NARR_NOOK_MS = 25000;
+  /** a 에서 이웃을 돌아 걸어서(isoNarrRoad) p 로 가는 걸음. 거기까지 갔다가는 제때 문에 못 닿으면 null */
+  function isoNarrVia(D, a, p, now) {
+    const { pts, len } = isoNarrRoad(D, a, p);
+    return WK.st && narrSpare(WK.st, p, now + len / NARR_SPEED * 1000) < 0 ? null : { i: -1, p: pts[0], via: pts.slice(1), stuck: true, road: true };
+  }
+  /** PC 에서 이어진 빈 데가 한 곳도 없을 때(서른 명: 남은 빈 칸이 드문드문 떨어져 있다) 갈 걸음. 폰의 lost 처럼 이웃을 돌아 걸어서 떨어진 빈 칸으로 간다.
+      그런 칸이 없거나 가는 길이 남의 얼굴을 덮으면, 얼굴을 덮기 전까지만 갔다가 제자리로 돌아온다(덮는 자리에는 안 선다). 그마저 없으면 null */
+  function isoNarrLost(d, seed, a, now, B) {
+    const D = DISTRICTS.find((x) => x.id === d), R = rng(seed), floor = isoNarrFloor(D, true).filter((p) => Math.hypot(p[0] - a[0], p[1] - a[1]) >= NARR_STEP), away = floor[Math.floor(R() * floor.length)];
+    const back = (p) => isoNarrRoad(D, p, a), late = (p, len) => WK.st && narrSpare(WK.st, p, now + len / NARR_SPEED * 1000) < 0, out = (p, pts) => [...pts.slice(0, -1).reverse(), p];   // 길은 a 에서 한 번 셈한 판으로 모두 본다(오가는 값이 같다)
+    for (const p of isoNarrCells(d, away, null, B)) {
+      if (Math.hypot(p[0] - a[0], p[1] - a[1]) < NARR_STEP) continue;
+      const { pts, len } = back(p), way = out(p, pts);
+      if (isoNarrVeil(d, a, way) || late(p, len)) continue;
+      return { i: -1, p: way[0], via: way.slice(1), stuck: true, road: true };
+    }
+    // 돌아올 길: 어디로 가는 길이든 얼굴을 덮기 전까지만(길어야 NARR_STEP 세 번) 갔다가 온 길로 돌아온다
+    for (let i = 0; i < 60 && floor.length; i++) {
+      const p = floor[Math.floor(R() * floor.length)], way = out(p, back(p).pts), max = Math.min(isoNarrOpenLen(d, a, way), NARR_STEP * (1.5 + 1.5 * R())), go = [];
+      let at = a, left = max;
+      for (const q of way) {
+        const m = Math.hypot(q[0] - at[0], q[1] - at[1]), u = Math.min(1, left / (m || 1));
+        go.push([at[0] + (q[0] - at[0]) * u, at[1] + (q[1] - at[1]) * u]); left -= m; at = q;
+        if (left <= 0) break;
+      }
+      const end = go[go.length - 1];
+      if (max < NARR_STEP || Math.hypot(end[0] - a[0], end[1] - a[1]) < NARR_STEP * 0.7 || late(a, max * 2)) continue;
+      return { i: -1, p: go[0], via: [...go.slice(1), ...go.slice(0, -1).reverse(), a.slice()], stuck: true, road: true };
+    }
+    return null;
+  }
   function isoNarrChoose(about, d, k, leg, a, said, now, B) {
     let open = isoNarrCells(d, a, true, B);
     if (WK.st && WK.st.d === d && WK.st.next && WK.st.until - now < NARR_LOOK_MS) {   // 곧 나갈 때다: 갔다가도 제때 문에 닿는 칸만(문 쪽 칸이 남는다)
@@ -6969,18 +7012,22 @@
       // 그래도 없으면(열 명 넘게 선 폰: 남은 빈 칸이 무대 단추 밑뿐이다) 단추 밑이라도, 그것도 없으면 남의 얼굴을 안 덮는 칸으로. 한자리에 내내 서 있지 않게(12-28)
       const lost = () => { const far = (p) => Math.hypot(p[0] - a[0], p[1] - a[1]) >= NARR_STEP, q = isoNarrLeast(d, away, far); return isoNarrCells(d, away, null, { ...B, near: B.bare, fixed: [] }).find(far) || q; };
       const to = (c.seen && c.find((p) => Math.hypot(p[0] - a[0], p[1] - a[1]) >= NARR_STEP)) || (!near ? null : isoNarrCells(d, away, null, { ...B, near: B.bare }).find((p) => Math.hypot(p[0] - a[0], p[1] - a[1]) >= NARR_STEP) || lost());
-      if (to && !(WK.st && narrSpare(WK.st, to, now + isoNarrRoad(D, a, to).len / NARR_SPEED * 1000) < 0)) { const w = isoNarrRoad(D, a, to).pts; return { i: -1, p: w[0], via: w.slice(1), stuck: true, road: true }; }
+      const go = to && isoNarrVia(D, a, to, now);
+      if (go) return go;
     }
     // 걷다가 이웃 사이에 갇혔다(한 번에 NARR_STEP 만큼 걸을 데가 없다): 잠깐 기다려 보고, 그대로면 이웃 뒤로 빠져나가 넓은 곳으로 간다
     if (S.phone || (!open.tight && open.some((p) => Math.hypot(p[0] - a[0], p[1] - a[1]) >= NARR_STEP))) WK.trap = null; else if (!WK.trap || WK.trap > now) WK.trap = now;
     if (WK.trap && now - WK.trap >= NARR_TRAP_MS) {
       const [out] = isoNarrCells(d, a, (p) => isoNarrSlip(d, a, p), B), via = out && isoNarrSlip(d, a, out);
       if (out) return { i: -1, p: via[0], stuck: true, slip: true, via: via.slice(1) };
+      const go = isoNarrLost(d, `${about}~${d}~lost~${k}~${leg}`, a, now, B);
+      if (go) { WK.trap = null; return go; }   // 가서 다시 갇히면 거기서도 잠깐은 서 있는다
     }
     const talk = said ? [] : open.filter((p) => narrSide(p, B, now + Math.hypot(p[0] - a[0], p[1] - a[1]) / NARR_SPEED * 1000)), from = (talk.length ? talk : open).slice(0, NARR_NEAR);
     if (from.length) return { i: -1, p: from[Math.floor(rng(`${about}~${d}~step~${k}~${leg}`)() * from.length)] };
     if (narrStands(a, B)) return { i: null, p: a.slice() };
     const next = isoNarrCells(d, a, false, B)[0] || isoNarrLeast(d, a);   // 길이 막혔어도 겹친 채 서 있지는 않는다
+    if (next && !S.phone && (isoRoute(a, next).length > 1 || isoNarrVeil(d, a, [next]))) { const go = isoNarrVia(DISTRICTS.find((x) => x.id === d), a, next, now); if (go) return go; }   // 비켜 가는 길에 남의 얼굴을 덮지 않게 돌아서
     return next ? { i: -1, p: next, stuck: true } : { i: null, p: a.slice(), stuck: true };
   }
   /** 처음 나타날 자리(연출 끔이면 그대로 서 있을 자리): 씨앗 자리에서 가까운 빈 칸, 말풍선이 들어가는 곳 먼저 */
@@ -7039,7 +7086,7 @@
     const st = { ...base, via: rest && rest.length ? rest : null };
     if (ISO) {
       const h = on || home;   // 문까지 늦게 가는 중이면 앞 동네의 시간표를 그대로 들고 간다
-      Object.assign(st, { from: h.from, until: h.until, prev: h.prev, next: h.next, road: !!(on && on.road), leaving: !!(on && on.leaving) });
+      Object.assign(st, { from: h.from, until: h.until, prev: h.prev, next: h.next, road: !!(on && on.road), sig: on && on.sig, leaving: !!(on && on.leaving) });
       if (open) Object.assign(st, { via: open.via || null, road: !!open.road, leaving: !!open.leaving });
       if (open && WK.el.animate) WK.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: "ease-out" });
     }
@@ -7133,8 +7180,9 @@
       const pb = on === null || tb < st.start ? st.p : [st.a[0] + (st.b[0] - st.a[0]) * on, st.a[1] + (st.b[1] - st.a[1]) * on];
       if (ISO && !st.leaving && narrSpare(st, pb, tb) <= 0) { st.p = pb.slice(); narrLeave(st, Math.max(tb, st.start)); narrAdvance(st, now); }   // 여기서 문까지 걸어갈 시간만 남았다. 0.5초 눈금의 자리와 시각으로 셈해, 그리는 순간이 다른 두 화면도 같은 걸음이 된다
       else if (ISO && st.road && st.via && st.via.length) {   // 가는 길에 이웃이 새로 섰으면 거기서 길을 다시 찾는다
-        const D = DISTRICTS.find((x) => x.id === st.d), goal = st.leaving ? isoNarrDoor(st.d, st.next) : st.via[st.via.length - 1], was = WK.field && WK.field.sig, F = isoNarrField(D, goal);
-        if (was && F.sig !== was && Math.hypot(st.p[0] - goal[0], st.p[1] - goal[1]) > 30) { if (st.leaving) narrLeave(st, now); else { st.via = isoNarrRoad(D, st.p, goal).pts; narrLeg(st, now); } }
+        const D = DISTRICTS.find((x) => x.id === st.d), goal = st.leaving ? isoNarrDoor(st.d, st.next) : st.via[st.via.length - 1], was = st.sig;
+        st.sig = isoNarrSig(D);
+        if (was && st.sig !== was && Math.hypot(st.p[0] - goal[0], st.p[1] - goal[1]) > 30) { if (st.leaving) narrLeave(st, now); else { st.via = isoNarrRoad(D, st.p, goal).pts; narrLeg(st, now); } }
       }
       const B = narrBoxes();
       if (ISO && S.phone) B.near = B.bare;
@@ -7211,6 +7259,7 @@
     st.leg += 1;
     const c = st.via && st.via.length ? { i: -1, p: st.via[0], stuck: true, slip: !st.road, road: st.road, via: st.via.slice(1) } : narrChoose(st.about, st.d, st.k, st.leg, st.p, st.said, now);
     if (ISO && !st.road && !c.road && c.i !== null && narrSpare(st, c.p, now + Math.hypot(c.p[0] - st.p[0], c.p[1] - st.p[1]) / NARR_SPEED * 1000) < 0) Object.assign(c, { i: null, p: st.p.slice(), via: null });   // 거기까지 갔다가는 제때 문에 못 닿는다: 여기서 기다렸다가 나선다
+    if (ISO && c.road && !st.road) st.sig = isoNarrSig(DISTRICTS.find((x) => x.id === st.d));
     Object.assign(st, { a: st.p.slice(), b: c.p.slice(), to: c.i, stuck: !!c.stuck, slip: !!c.slip || (!!c.road && isoNarrTight(st.p, c.p, narrBoxes())), road: !!c.road, via: c.via || null, start: now, arrived: null, side: null, walking: c.i !== null });
     if (Math.abs(st.b[0] - st.a[0]) > 4) st.flip = st.b[0] < st.a[0];
     st.halt = WK.halt ? WK.halt(st) : null;
@@ -7294,7 +7343,7 @@
     narrSize(p);
     el.classList.toggle("flip", !!st.flip);
     el.classList.toggle("walking", !!st.walking && S.motion);
-    if (ISO) el.classList.toggle("slip", !!st.slip && !!st.walking && S.motion);   // 이웃 뒤로 빠져나가는 동안은 제 이름표가 남을 덮지 않게 숨긴다
+    if (ISO) npcSlip(el, !!st.slip && !!st.walking && S.motion);   // 이웃 뒤로 빠져나가는 동안은 제 이름표가 남을 덮지 않게 숨긴다
     el.classList.toggle("bystrip", !talk);   // 띠로 말하는 중: 꼬리표를 띠와 같은 진한 색으로
     narrText(text);
     const day = narrDay(st.about);
@@ -7544,7 +7593,7 @@
     narrSize(p);
     el.classList.toggle("flip", flip);
     el.classList.toggle("walking", walk);
-    el.classList.toggle("slip", !!st.slip && walk);
+    npcSlip(el, !!st.slip && walk);
     el.classList.toggle("still", !S.motion);
     isoLap(body, performance.now());
     const key = `${pose}|${K}`;
@@ -7608,7 +7657,7 @@
     if (!m) {
       m = node("div", "pz-modal"); m.id = "pzPat";
       m.innerHTML = `<div class="pz-sheet pz-whosheet pz-patsheet" role="dialog" aria-modal="true" aria-labelledby="pzPatT"><div class="pz-mh"><b id="pzPatT">${PAT_TITLE}</b><button type="button" class="pz-x">닫기</button></div>
-        <div class="pz-pattop"><span class="pz-patpic" aria-hidden="true"></span><div><p><b>${patWho()}</b></p><p>글에 사람의 개인정보가 보이면 아래에서 골라 「신고」를 눌러 주세요. 먼저 가리고, 운영자가 읽어 본 뒤 정해요.</p>
+        <div class="pz-pattop"><span class="pz-patpic" aria-hidden="true"></span><div><p><b>${patWho()}</b></p><p>글에 사람의 개인정보가 보이면 아래에서 골라 「신고」를 눌러 주세요. 먼저 가리고, 운영자가 읽어 본 뒤 정해요. ${REP_LIMIT}</p>
         <p class="pz-small">이웃의 소개는 그 이웃의 창에서 신고해 주세요.</p></div></div>
         <h4>최근 글 <small>새것부터 ${PAT_LIST}개까지 · 지금 보이는 글만</small></h4><ul class="pz-talklist pz-wholist pz-patlist"></ul></div>`;
       m.addEventListener("click", (e) => {
