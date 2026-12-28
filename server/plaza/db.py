@@ -223,6 +223,17 @@ def connect(path: str) -> sqlite3.Connection:
     return conn
 
 
+def flush_wal(conn) -> bool:
+    """가리고 지운 뒤 WAL 파일을 비운다: 본체에서는 비웠어도 -wal 에 앞서 쓴 원문이 남는다. 누가 읽는 중이면 못 비우고, 다음 기회나 자동 정리에 맡긴다"""
+    conn.execute("PRAGMA busy_timeout=300")       # 백업이 읽는 중이면 오래 안 기다린다(서버 한 연결이 그동안 멈춘다)
+    try:
+        return conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+    except sqlite3.OperationalError:
+        return False
+    finally:
+        conn.execute("PRAGMA busy_timeout=10000")
+
+
 def init(path: str) -> None:
     conn = connect(path)
     migrate(conn)

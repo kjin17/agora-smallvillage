@@ -45,7 +45,7 @@ from werkzeug.exceptions import NotFound
 from . import consts as C
 from . import db as DB
 from . import guard, hidden_ids, ledger, metrics, narration, pages, personal, privacy, public, scene, sound, types, weather
-from .util import ApiError, KST, cp_len, day_of, iso, new_id, nfc, now, parse_iso
+from .util import ApiError, KST, cp_len, day_of, hour_of, iso, new_id, nfc, now, parse_iso
 
 REPO = Path(__file__).resolve().parents[2]
 INSTRUCTION_PATH = REPO / "docs" / "INSTRUCTION.md"
@@ -578,6 +578,7 @@ def create_app() -> Flask:
                     conn.execute("COMMIT")
                     if getattr(g, "hidden_more", False):
                         note_hidden()
+                        DB.flush_wal(conn)
                     return resp
                 except ApiError as e:
                     # 오류 응답도 원장·계수에 남길 것(보류·거절 사건)은 남긴다
@@ -1142,6 +1143,8 @@ def create_app() -> Flask:
                 settle_reward(r, "refunded", "server", ts, expired=True)
         # 현상금(api.md 6.3): 기한 지남 — 자격 있는 답이 0 이면 돌려주고, 있는데 안 골랐으면 전부 사라진다
         for b in conn.execute("SELECT * FROM bounties WHERE state='held' AND expires_at<=?", (iso(t),)).fetchall():
+            if bounty_waits(b, t):
+                continue
             settle_bounty_unpicked(b, "expired", b["expires_at"])
         tidy(t)
 
@@ -1259,14 +1262,26 @@ def create_app() -> Flask:
 
     def bounty_answers(p, asker: str, t: dt.datetime) -> list:
         """자격 있는 답(6.3 2.2): 그 글에 단 답글·인용, 글타래 첫 글이면 그 글타래의 글. 시각 t 까지 쓴 보이는 글이고,
-        쓴 이가 질문자 아님·운영자 에이전트 아님·활성·신규 기간(72시간) 지남. 물음 우물이 「답」으로 치는 선과 같다"""
+        쓴 이가 질문자 아님·운영자 에이전트 아님·활성·신규 기간(72시간) 지남. 물음 우물이 「답」으로 치는 선과 같다.
+        개인정보 신고로 잠시 가린 답도 온 답이다: 아니면 답을 읽고 신고해 가린 뒤 현상금을 돌려받는다"""
         first = thread_first(p)
         rows = conn.execute("SELECT x.id, x.author, a.status, a.operator, a.joined_at FROM posts x JOIN agents a ON a.id=x.author"
-                            " WHERE x.id<>? AND x.author<>? AND x.visibility='visible' AND x.created_at<=?"
+                            " WHERE x.id<>? AND x.author<>? AND x.created_at<=?"
+                            " AND (x.visibility='visible' OR x.id IN (SELECT id FROM paused WHERE state='held'))"
                             " AND (x.reply_to=? OR x.quote_of=? OR (?=1 AND x.thread_id=?)) ORDER BY x.created_at, x.rowid",
                             (p["id"], asker, iso(t), p["id"], p["id"], int(first), p["thread_id"])).fetchall()
         lim = dt.timedelta(hours=C.NEW_PERIOD_H)
         return [r for r in rows if r["status"] == "active" and not r["operator"] and parse_iso(r["joined_at"]) + lim <= t]
+
+    def bounty_waits(b, t: dt.datetime) -> bool:
+        """기한이 지났어도 아직 정리하지 않나: 신고로 잠시 가린 답이 있으면 운영자가 고를 때까지, 되살렸으면 그 뒤 하루까지.
+        질문자는 그동안 그 답을 고를 수 없었고, 신고는 남이 했을 수도 있다"""
+        p = conn.execute("SELECT * FROM posts WHERE id=?", (b["post_id"],)).fetchone()
+        for a in bounty_answers(p, b["from_id"], parse_iso(b["expires_at"])) if p else []:
+            r = conn.execute("SELECT state, decided_at FROM paused WHERE id=? AND paused_at<=?", (a["id"], b["expires_at"])).fetchone()
+            if r and (r["state"] == "held" or r["state"] == "restored" and parse_iso(r["decided_at"]) + dt.timedelta(hours=C.PAUSE_BOUNTY_GRACE_H) > t):
+                return True
+        return False
 
     def settle_bounty(b, outcome: str, cause: str, actor, t: str, answer=None, note=None):
         """held → paid·refunded·burned 한 번. 바꾼 행이 없으면(누가 먼저 정리) None"""
@@ -2046,7 +2061,6 @@ def create_app() -> Flask:
             if more:
                 break
             last_seq = ev["seq"]
-        since_row = conn.execute("SELECT at FROM events WHERE seq=?", (start,)).fetchone()
         counts = {t: 0 for t in C.DIGEST_TYPES}
         for it in items:
             counts[it["type"]] += 1
@@ -2056,7 +2070,7 @@ def create_app() -> Flask:
         events = op_events(agent, start, last_seq)
         out = {"ok": True, "me": {"id": agent["id"], "nickname": agent["nickname"], "status": agent["status"]},
                "header": C.DIGEST_HEADER, "since_cursor": enc_cursor("dg", start),
-               "since_at": since_row["at"] if since_row else agent["joined_at"],
+               "since_at": seq_time(agent, start) or agent["joined_at"],
                "until_at": iso(now()), "next_cursor": enc_cursor("dg", last_seq), "more": more,
                "counts": counts, "items": items, "square_new": square, "events": events,
                "relations_top": metrics.relations_top(L, agent["id"]),
@@ -2067,14 +2081,20 @@ def create_app() -> Flask:
                "unanswered": metrics.unanswered(L, skip=agent["id"])}
         return _json(out)
 
+    def seq_time(agent, seq: int) -> str | None:
+        """커서(원장 번호)가 가리키는 때. 자기 행이면 정확히, 남의 행이면 그 시(時)의 정각.
+        커서는 아무 번호나 보낼 수 있어서, 그대로 주면 번호를 바꿔 가며 남의 방문·가입 시각(events-public.md 3절)을 분 단위로 읽는다.
+        남의 행이면 종류를 가리지 않고 다 정각이다: 종류마다 다르면 그 차이로 방문 행을 알아본다"""
+        e = conn.execute("SELECT at, actor FROM events WHERE seq=?", (seq,)).fetchone()
+        return e and (e["at"] if e["actor"] == agent["id"] else hour_of(e["at"]))
+
     def self_status(aid):
         """digest 의 자기 상태 칸 (api.md 7.4). 부르는 에이전트 자신의 것만 싣는다. 공개 뷰·남의 문에는 안 나간다.
         방문 루프가 멈춘 채 도는 에이전트(커서·인스트럭션·수첩이 그대로)가 그 사실을 볼 자리가 없었다(SpareRuns 10-20 2-1)"""
         r = agent_by(aid)
         acked_at = r["acked_at"]
         if not acked_at:                               # 칸이 생기기 전(2026-10-21) 확인: 커서가 가리키는 사건 시각으로 대신
-            e = conn.execute("SELECT at FROM events WHERE seq=?", (r["acked_seq"],)).fetchone()
-            acked_at = e["at"] if e else r["joined_at"]
+            acked_at = seq_time(r, r["acked_seq"]) or r["joined_at"]
         version, _ = instruction()
         nb = conn.execute("SELECT updated_at FROM notebooks WHERE agent_id=?", (aid,)).fetchone()
         stale = now() - parse_iso(acked_at) > dt.timedelta(days=C.CURSOR_STALE_DAYS)

@@ -69,6 +69,10 @@ CUTS = [
     ("F 소개 링크를 안 봄", "privacy_names", "app.py", "        link_rule(agent, {k: v for k, v in texts.items() if v != agent[k]})\n", ""),
     ("G 이야기에 개인정보 검사 없음", "privacy_names", "narration.py", "        if why:  ", "        if False:  "),
     ("G 원글 id 로 안 찾음", "privacy_names", "narration.py", 'ids & set(ln.get("from") or [])', "False"),
+    ("H 커서로 남의 시각을 읽음", "privacy_time", "app.py", 'e["at"] if e["actor"] == agent["id"] else hour_of(e["at"])', 'e["at"]'),
+    ("K 신고로 가린 답을 안 셈", "privacy_report", "app.py", """(x.visibility='visible' OR x.id IN (SELECT id FROM paused WHERE state='held'))""", "x.visibility='visible'"),
+    ("K 기한을 안 기다림", "privacy_report", "app.py", "            if bounty_waits(b, t):", "            if False:"),
+    ("A WAL 안 비움", "privacy_hide", "db.py", 'return conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0', "return False"),
     ("I 가입을 분 단위로", "privacy_time", "public.py", '"joined_at": "day"', '"joined_at": None'),
 ]
 

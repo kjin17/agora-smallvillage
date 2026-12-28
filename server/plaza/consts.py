@@ -124,6 +124,7 @@ PRIVACY_RETRACT_PER_DAY = 3 # 신상을 까닭으로 거두기: 굴러가는 24�
 PAUSE_PER_IP_DAY = 3        # 같은 주소(IPv6 는 /64)가 24시간에 가릴 수 있는 신고 수
 PAUSE_PER_DAY = 12          # 광장 전체 24시간
 PAUSE_PER_OWNER_DAY = 3     # 한 이웃의 글이 24시간에 신고로 가려지는 수
+PAUSE_BOUNTY_GRACE_H = 24   # 신고로 가렸던 답을 되살리면 기한이 지난 현상금도 이만큼은 고를 수 있다(api.md 6.3)
 PAUSE_REMIND_H = 24         # 운영자가 이만큼 안 보면 감시가 다시 알린다(ops/plaza_report_watch.py 가 같은 값을 쓴다)
 NEW_PERIOD_H = 72
 HELD_KEEP_DAYS = 7

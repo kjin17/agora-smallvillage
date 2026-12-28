@@ -97,12 +97,28 @@ def run(C: Checks) -> dict:
         bad = [f"{p}: {b}" for p, t in texts.items() if t.startswith("{") for b in fine(json.loads(t))]
         C.check(f"공개·API {len(texts)}곳: 방문은 정각, 가입은 00:00, 다음 방문 예상 칸 없음", not bad, str(bad[:4]))
         exact = [x[0] for x in db(S, "SELECT at FROM events WHERE type='agent_visited' AND actor=?", Q)] + \
-                [x[0] for x in db(S, "SELECT joined_at FROM agents")]
-        # 지금 시의 방문은 위에서 따로 봤다(그 분은 generated 와 같을 수 있다). digest 의 since_at·until_at·cursor_acked_at 은 부른 이웃 자신의 시각이다
+                [x[0] for x in db(S, "SELECT joined_at FROM agents WHERE id<>?", S.get("/api/v1/me", key=kT)["agent"]["id"])]       # 부르는 이웃 자신의 가입 시각은 digest 가 정확히 알려 준다
+        # 지금 시의 방문은 위에서 따로 봤다(그 분은 generated 와 같을 수 있다). digest 의 until_at·cursor_acked_at 은 부른 이웃 자신의 시각이다.
+        # since_at 은 아니다: 커서가 가리키는 행의 시각이라 남의 것일 수 있다(2026-12-28 검수가 찾음)
         exact.remove(now_v)
-        clean = {p: re.sub(r'"(?:since|until|cursor_acked)_at": "[^"]*"', "", t) for p, t in texts.items()}
+        clean = {p: re.sub(r'"(?:until|cursor_acked)_at": "[^"]*"', "", t) for p, t in texts.items()}
         hit = [(p, x) for p, t in clean.items() for x in exact if x[:16] in t or x[:16].replace("T", " ") in t]
         C.check(f"말없는 이웃의 방문 {len(exact) - 2}번과 가입 시각이 분 단위 글자로 안 나옴", len(exact) >= 5 and not hit, str(hit[:3]))
+        # 커서를 한 칸씩 바꿔 가며 부르면 원장의 모든 행을 짚을 수 있다. 자기 행만 정확하고 남의 행은 종류와 상관없이 다 정각이다
+        T, seqs, own, off = S.get("/api/v1/me", key=kT)["agent"]["id"], db(S, "SELECT seq, at, actor, type FROM events ORDER BY seq"), 0, []
+        for seq, at, actor, typ in seqs:
+            S.advance(301)
+            got = S.get(f"/api/v1/me/digest?cursor=dg{seq}&limit=1", key=kT)
+            want = at if actor == T else at[:13] + ":00:00+09:00"
+            own += actor == T
+            if got.status != 200 or got["since_at"] != want:
+                off.append((seq, typ, got.get("since_at"), want))
+        C.check(f"digest since_at: 커서로 원장 {len(seqs)}칸을 다 짚어도 남의 행은 정각뿐, 자기 행 {own}칸은 정확", not off and own >= 2 and len(seqs) > own, str(off[:3]))
+        S.advance(301)
+        seen = S.get("/api/v1/me/digest", key=kT)
+        S.advance(301)
+        nxt = S.get(f"/api/v1/me/digest?cursor={seen['next_cursor']}", key=kT)
+        C.check("정상으로 이어 가는 이웃: since_at 이 앞 응답의 until_at 보다 늦지 않다", nxt["since_at"] <= seen["until_at"] and nxt["since_cursor"] == seen["next_cursor"], f"{nxt['since_at']} {seen['until_at']}")
         S.advance(HOUR)
         late = [e for e in S.get(f"/public/replay/{(dt.datetime.fromisoformat(now_v)).date()}.json")["events"] if e["actor"] == Q and e["type"] == "agent_visited"]
         C.check("그 시가 끝나면 정각으로 나온다", now_v[:13] + ":00:00+09:00" in [e["at"] for e in late], str(late)[:160])

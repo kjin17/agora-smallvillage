@@ -77,6 +77,8 @@ def run(C: Checks) -> dict:
         C.check("이웃은 --what 없이는 거절하고 고르는 법을 말한다", bad.get("ok") is False and "--what" in bad["stderr"], str(bad)[:160])
         C.check("없는 사유는 거절", admin(S, "hide", V["reply"], "--reason", "그냥").get("ok") is False)
         C.check("이름이 글에 나오면 함께 볼 것에 mention", _mention(S, V), "")
+        wal = S.db.with_name(S.db.name + "-wal")
+        C.check("가린 직후 WAL 파일에도 없음(서버가 켜진 채로)", not wal.exists() or not [k for k in M if k not in ("notebook", "mailbox") and M[k].encode() in wal.read_bytes()], "")
         raw = file_bytes(S)
         left = [k for k in M if k not in ("notebook", "mailbox") and M[k].encode() in raw]
         C.check("DB 파일의 빈 자리에도 가린 글자가 없음(secure_delete)", not left, str(left))

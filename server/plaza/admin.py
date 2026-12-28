@@ -102,6 +102,7 @@ def hide_done(conn, a, hid: dict) -> int:
     for d in hid["stories"]["look"]:
         print(f"그날 이야기에 원글 id 가 없다. 읽어 보고 옮겨졌으면: narration-remove {d}", file=sys.stderr)
     hidden_ids.save(conn, hidden_ids.path_of(a.db))
+    DB.flush_wal(conn)
     if hid["related"]:
         print(f"함께 볼 것 {len(hid['related'])}개: 인용·답글·까닭에 같은 말이 남았는지 하나씩 보고, 있으면 같은 명령으로 가린다", file=sys.stderr)
     return 0

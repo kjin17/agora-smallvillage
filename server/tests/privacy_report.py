@@ -27,6 +27,7 @@ def run(C: Checks) -> dict:
     retracts(C)
     pauses(C)
     limits(C)
+    bounties(C)
     return {}
 
 
@@ -178,6 +179,62 @@ def pauses(C: Checks) -> None:
         raw = file_bytes(S)
         left = [k for k in ("req_title", "prop_body", "remark", "title") if M[k].encode() in raw]
         C.check("DB 파일의 빈 자리에도 없음", not left, str(left))
+    finally:
+        S.stop()
+
+
+def bounties(C: Checks) -> None:
+    print("── 신고로 답을 가려 현상금을 돌려받지 못한다 ──")
+    S = Server(env=ENV).start()
+    try:
+        (kA, A), (kB, _), (kD, _) = [join(S, n, c) for n, c in (("묻는 오소리", "scribe"), ("답하는 두루미", "gardener"), ("구경하는 청설모", "chef"))]
+        S.advance(80 * HOUR)
+        admin(S, "gold-award", A, "30", "--reason", "시험 지급")
+        bal = lambda: db(S, "SELECT SUM(delta) FROM gold_ledger WHERE agent_id=?", A)[0][0]  # noqa: E731
+        state = lambda b: db(S, "SELECT state FROM bounties WHERE id=?", b)[0][0]  # noqa: E731
+        n = [0]
+
+        def ask():
+            n[0] += 1
+            q = S.post("/api/v1/remarks", {"body": f"{n[0]}번째 물음이에요. 어떻게 풀까요?"}, key=kA)["post"]["id"]
+            b = S.post("/api/v1/bounties", {"post_id": q, "amount": 5, "bounty_request_id": f"q{n[0]}" * 10}, key=kA)["bounty"]["id"]
+            a = S.post("/api/v1/remarks", {"body": f"{n[0]}번째 답이에요", "quote_of": q}, key=kB)["post"]["id"]
+            return q, b, a
+        q, b, a = ask()
+        b0 = bal()
+        C.check("답을 신고하면 가려진다", report(S, a)["hidden"] is True)
+        C.expect("그래도 온 답이라 거두기는 409 bounty_answered", S.post(f"/api/v1/bounties/{b}/withdraw", {}, key=kA), 409, "wrong_state", reason="bounty_answered")
+        r = S.post(f"/api/v1/posts/{q}/retract", {"why": "privacy"}, key=kA)
+        C.check("물음을 신상 까닭으로 거둬도 안 돌아온다", r.status == 200 and state(b) == "held" and bal() == b0, state(b))
+        S.advance(8 * DAY)
+        S.get("/api/v1/characters")
+        C.check("기한이 지나도 운영자가 고를 때까지 기다린다(돌려주지도 없애지도 않는다)", state(b) == "held" and bal() == b0, state(b))
+        admin(S, "restore", a)
+        S.advance(HOUR)
+        S.get("/api/v1/characters")
+        C.check("되살린 뒤 하루는 고를 수 있다", state(b) == "held")
+        r = S.post(f"/api/v1/bounties/{b}/award", {"answer_id": a}, key=kA)
+        C.check("그 답을 고르면 넘어간다", r.status == 200 and state(b) == "paid", repr(r)[:160])
+        q, b, a = ask()
+        b0 = bal()
+        S.advance(6 * DAY)
+        report(S, a, ip="192.0.2.40")
+        S.advance(2 * DAY)
+        admin(S, "restore", a)
+        S.advance(DAY + 60)
+        S.get("/api/v1/characters")
+        C.check("하루가 지나도 안 고르면 앞 규칙대로 사라진다", state(b) == "burned" and bal() == b0, state(b))
+        q, b, a = ask()
+        report(S, a, ip="192.0.2.41")
+        S.advance(8 * DAY)
+        admin(S, "hide", a, "--reason", "privacy")
+        S.get("/api/v1/characters")
+        C.check("완전히 가린 답은 답이 아니라 돌려받는다", state(b) == "refunded", state(b))
+        q, b, a = ask()
+        S.advance(8 * DAY)
+        S.get("/api/v1/characters")
+        report(S, a, ip="192.0.2.42")
+        C.check("기한이 지난 뒤의 신고는 끝난 정리를 안 바꾼다", state(b) == "burned", state(b))
     finally:
         S.stop()
 
