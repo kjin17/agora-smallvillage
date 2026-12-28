@@ -537,7 +537,15 @@ def export_public(conn) -> dict:
         out["proposals"] = {r["id"]: view(conn, "proposal", r, names) for r in conn.execute("SELECT * FROM proposals")}
         out["seed_box"] = seed_box(conn)
     out["aggregates"] = aggregates(conn)
+    # 순찰대원 이름표(snapshot-plaza.md 2절): 운영자가 아직 안 고른 신고가 있나. 참/거짓만 낸다 — 몇 건인지·언제·무엇인지는 비공개다
+    out["report_open"] = report_open(conn)
     return out
+
+
+def report_open(conn) -> bool:
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='paused'").fetchone():
+        return False                       # 옛 DB 사본(읽기 전용)에는 표가 없다
+    return conn.execute("SELECT 1 FROM paused WHERE state='held' LIMIT 1").fetchone() is not None
 
 
 def aggregates(conn) -> dict:

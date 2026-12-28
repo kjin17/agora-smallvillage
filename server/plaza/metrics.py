@@ -44,6 +44,7 @@ class Ledger:
         self.gold_moves = data.get("gold_moves")
         self.proposals = data.get("proposals", {})      # 씨앗함 제안(api.md 13절). 옛 내보내기엔 없다
         self.seed_box = data.get("seed_box")
+        self.report_open = data.get("report_open") is True
         for e in self.events:
             e["_t"] = parse_iso(e["at"])
         self._first_posts = {e["data"].get("first_post") for e in self.events if e["type"] == "thread_opened"}

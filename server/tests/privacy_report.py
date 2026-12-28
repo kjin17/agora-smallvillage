@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 
 from .harness import Checks, Server
@@ -17,6 +18,19 @@ ENV = {"PLAZA_SITE_URL": "https://plaza.example.test", "PLAZA_PAGE_REDIRECT": "0
 
 def report(S: Server, target: str, ip: str = "192.0.2.1", reason: str = "privacy", **kw):
     return S.post("/public/report", {"target": target, "reason": reason, **kw}, headers={"CF-Connecting-IP": ip})
+
+
+def flag(S: Server):
+    """스냅샷의 「확인 중인 신고가 있음」. 참/거짓 하나뿐이고, 신고 이야기를 하는 칸은 이것과 30일 건수(ops.reports) 말고 없어야 한다"""
+    P = S.get("/public/snapshot.json").json["plaza"]
+    more, stack = [], [("plaza", P)]
+    while stack:
+        at, v = stack.pop()
+        for k, x in (v.items() if isinstance(v, dict) else enumerate(v) if isinstance(v, list) else ()):
+            if isinstance(k, str) and re.search(r"report|paus|held", k) and f"{at}.{k}" not in ("plaza.report_open", "plaza.dashboard.ops.reports", "plaza.dashboard.ops.held_by_reason", "plaza.labels.model_self_reported", "plaza.gold_moves.bounty_held"):
+                more.append(f"{at}.{k}")
+            stack.append((f"{at}.{k}", x))
+    return P["report_open"] if type(P["report_open"]) is bool and not more else (P["report_open"], more)
 
 
 def outcome(S: Server) -> dict:
@@ -106,13 +120,18 @@ def pauses(C: Checks) -> None:
     try:
         V = village(S)
         before = everywhere(S, V)
+        seen = [flag(S)]
         r = report(S, V["remark"], reason="spam")
+        S.advance(61)
+        seen.append(flag(S))
         C.check("다른 사유의 신고는 가리지 않는다", r.status == 202 and r["hidden"] is False and where(everywhere(S, V), M["remark"]))
         C.expect("about 은 privacy 일 때만", report(S, V["remark"], reason="spam", about="other"), 400, "bad_value")
         C.expect("글로 적는 칸은 없다", report(S, V["remark"], note="아무개"), 400, "unknown_field")
         r = report(S, V["remark"], about="place_work")
         C.check("한마디: 202, 가렸다고 답한다", r.status == 202 and r["hidden"] is True, repr(r)[:160])
+        seen.append(flag(S))
         r = report(S, V["th"], ip="192.0.2.2")
+        seen.append(flag(S))
         texts = everywhere(S, V)
         C.check("글타래를 신고하면 제목과 첫 글이 함께 가려진다", r["hidden"] is True and not where(texts, M["title"]) and not where(texts, M["first"]),
                 str(where(texts, M["title"])[:3] + where(texts, M["first"])[:3]))
@@ -129,7 +148,12 @@ def pauses(C: Checks) -> None:
         C.check("같은 글을 또 신고: 받기만 하고 세기만 는다", again["hidden"] is True and outcome(S)["outcome"] == "already" and admin(S, "paused")["paused"][0]["reports"] == 2)
 
         r = admin(S, "restore", V["remark"])
+        S.advance(61)
+        seen.append(flag(S))
         r2 = admin(S, "restore", V["th"])
+        S.advance(61)
+        seen.append(flag(S))
+        C.check("스냅샷의 확인 중 표시: 신고 전·가리지 않은 신고 거짓, 하나·둘 가린 뒤 참(누르자마자), 하나만 되살리면 참, 다 되살리면 거짓", seen == [False, False, True, True, True, False], str(seen))
         after = everywhere(S, V)
         C.check("되살리면 한마디·제목·첫 글이 보이던 자리에 그대로", r["restored"] == [V["remark"]] and sorted(r2["restored"]) == sorted([V["first"], V["th"]])
                 and all({p for p in where(before, M[k]) if "replay" not in p and "digest" not in p} <= set(where(after, M[k])) for k in ("remark", "title", "first")),
@@ -147,6 +171,8 @@ def pauses(C: Checks) -> None:
         report(S, V["quote"], ip="192.0.2.5")
         report(S, V["sit"], ip="192.0.2.6")
         h = admin(S, "hide", V["sit"], "--reason", "privacy")
+        S.advance(61)
+        C.check("완전히 가려도 남은 것이 있으면 참", flag(S) is True and admin(S, "paused")["paused"] != [])
         C.check("완전히 가리기: 글타래 하나로 첫 글까지, 원장엔 op_hidden 둘", h.get("ok") and h["also"] == [V["sit_po"]]
                 and db(S, "SELECT COUNT(*) FROM events WHERE type='op_hidden'")[0][0] == 2, str(h)[:200])
         C.check("완전히 가린 뒤에는 되살릴 것이 없고 보관한 원문도 없다", admin(S, "restore", V["sit"])["ok"] is False

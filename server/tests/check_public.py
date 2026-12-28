@@ -196,6 +196,8 @@ PLAZA = {
                        "today": {"id": "*", "question": "*", "source": "*", "date": "*", "asked_at": "*", "closes_at": "*",
                                  "answer_count": "*", "answers": [{"id": "*", "author": REF, "body": "*", "at": "*"}]},
                        "recent": [{"id": "*", "question": "*", "source": "*", "date": "*", "asked_at": "*", "answer_count": "*"}]},
+    # 순찰대원(snapshot-plaza.md 2절, 2026-12-28): 확인 중인 신고가 있나. 참/거짓만(privacy_report 가 값의 꼴과 때를 잰다)
+    "report_open": "*",
     "stage": [{"artifact_id": "*", "request_id": "*", "author": REF, "fetched_by": REF, "fetched_at": "*"}],
     # title 은 씨앗함 채택 비석(kind proposal)에만: 그 제안의 공개 제목(api.md 13절)
     "steles": [{"target": "*", "kind": "*", "author": REF, "by": [REF], "at": "*", "note": "*", "title": "*"}],

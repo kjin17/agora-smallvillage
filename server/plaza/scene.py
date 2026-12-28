@@ -216,6 +216,8 @@ def build_snapshot(L: M.Ledger, generated: str, batch_ran: bool = True) -> dict:
         "seed_box": L.seed_box or {"open_days": 14, "open_count": 0, "closed_count": 0, "adopted_count": 0, "open": [], "closed": []},
         # 이젤 칠판(오늘의 질문)(snapshot-plaza.md 2절, 2026-12-22, 빈 땅 C1): 오늘 질문과 이웃의 한 줄 답 최근 12줄, 지난 질문 7개와 답 수
         "daily_question": M.daily_question(L),
+        # 순찰대원(snapshot-plaza.md 2절, 2026-12-28): 신고로 가려 두고 운영자가 아직 안 고른 것이 있나. 참/거짓뿐이다
+        "report_open": L.report_open,
         "dashboard": dash, "sociogram": M.sociogram(L), "scenes": sc["cards"][-10:],
     }
     # 광장 자체 형식(스냅샷 2). 처음에 얹으려던 다른 렌더러의 snapshot v1 껍데기(office·agents·rooms·최상위 activity)는
