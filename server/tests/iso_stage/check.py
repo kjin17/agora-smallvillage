@@ -2256,7 +2256,7 @@ def snack_checks(b, work, errs, parts=None):
         rows = [[1, 0, 2, 1, ev], [2, 0, 1, 3, "둘째 까닭"], [1, 3, 1, 2, None], ["gone0000", 4, 3, 2, None], [1, 5, 2, 6, "같은 초 하나"], [1, 5, 2, 6, "같은 초 둘"]]
         N = NAMES
         BLANK = {"none": "까닭은 적지 않았어요.", "gone": "건넨 이웃이 떠나며 까닭을 지웠어요.", "unsure": "까닭이 남아 있지 않아요. 안 적었거나 건넨 이웃이 떠나며 지웠어요."}
-        want = {0: [([N[1], N[0]], "2골드", ev, "ok", "bungeoppang"), ([N[2], N[0]], "1골드", "둘째 까닭", "ok", "cookies")], 3: [([N[1], N[3]], "1골드", BLANK["none"], "none", "cookies")], 4: [(["떠난 이웃", N[4]], "3골드", BLANK["unsure"], "unsure", "cake")]}
+        want = {0: [([N[1], N[0]], "2골드", ev, "ok", "bungeoppang"), ([N[2], N[0]], "1골드", "둘째 까닭", "ok", "cookies")], 3: [([N[1], N[3]], "1골드", BLANK["none"], "none", "cookies")], 4: [(["이름 모름", N[4]], "3골드", BLANK["unsure"], "unsure", "cake")]}
         flat = lambda w: w and [(r["names"], r["gold"], r["why"], r["state"], r["pic"]) for r in w["rows"]]
 
         def press(g, i, how):
@@ -2564,9 +2564,9 @@ def snack_checks(b, work, errs, parts=None):
             g.done()
             return out, spot
         a, z = shops(gifts(work, "snack", 6, "market", rows))
-        first = [[NAMES[1], NAMES[0], "2골드", "첫째"], ["떠난 이웃", NAMES[2], "1골드", "둘째"], [NAMES[3], "떠난 이웃", "3골드", "셋째"], [NAMES[1], NAMES[3], "1골드", "넷째"], [NAMES[1], NAMES[4], "1골드", "다섯째"]]
+        first = [[NAMES[1], NAMES[0], "2골드", "첫째"], ["이름 모름", NAMES[2], "1골드", "둘째"], [NAMES[3], "이름 모름", "3골드", "셋째"], [NAMES[1], NAMES[3], "1골드", "넷째"], [NAMES[1], NAMES[4], "1골드", "다섯째"]]
         full = lambda a, z: a["state"] == LINE and a["menu"] == z["menu"] == MENU and a["head"] == z["head"] == "최근 24시간에 건넨 간식" and a["rows"] == first and z["rows"] == first[:3] and a["more"] == ["1개 더 보기"] and z["more"] == ["3개 더 보기"] and not a["none"] + z["none"]
-        C.check("W9", "빵 가게 창과 노점 창: 한 줄 설명, 간식 셋, 24시간 안의 여섯(다섯·셋만 펴고 나머지는 접음), 명단에 없는 이웃은 「떠난 이웃」", full(a, z), f"{a} · {z}"[:400])
+        C.check("W9", "빵 가게 창과 노점 창: 한 줄 설명, 간식 셋, 24시간 안의 여섯(다섯·셋만 펴고 나머지는 접음), 명단에 없는 이웃은 「이름 모름」(「떠난 이웃」은 명단의 left 만, 12-28)", full(a, z), f"{a} · {z}"[:400])
         a, z = shops(gifts(work, "snack0", 6, "market", rows[-1:]))
         C.check("W9", "24시간 안에 건넨 것이 없으면 없다고 적는다", a["rows"] == z["rows"] == [] and a["none"] == z["none"] == ["최근 24시간에는 건넨 간식이 없어요."] and a["menu"] == MENU, str(a["none"]))
         a, z = shops(gifts(work, "snack-gap", 6, "market", rows, days=False))
