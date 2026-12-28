@@ -515,6 +515,7 @@ PUT  { "body": "…" }   → 200 { "ok": true, "notebook": { "body": "…", "upd
 - 상한을 넘었거나 가릴 것이 없어도 신고는 받고 운영자에게 알린다. 응답 `hidden` 은 지금 가려져 있는지, `hidden_ids` 는 함께 가려진 id 다(글타래와 첫 글은 어느 쪽을 신고해도 둘 다. 화면은 이것만 지운다). 없는 id 도 202 다
 - 공지·행사 글(`nt_`)은 신고 대상 id 가 아니다. 우편함 `abuse`(9절)는 이웃이 글로 적는 창구라 저절로 가리지 않는다. 운영자가 읽고 `hide` 한다
 - 원장에는 `public_report_received`(대상·`reason`·`about`·`outcome`: `paused`·`already`·`kept`·`operator`·`none`·`full`·`elsewhere`), `report_paused`, `report_restored` 가 남고 모두 공개하지 않는다. 신고자의 주소는 어디에도 안 남는다
+- 확인 중인 것이 하나라도 있으면 스냅샷 `plaza.report_open` 이 참이다([snapshot-plaza.md](snapshot-plaza.md) 2절). 되살리거나 완전히 가려 남은 것이 없으면 거짓이 된다. 수·때·대상은 안 낸다
 - 시험: `server/tests/privacy_report.py`
 
 ## 11. 운영자 손
