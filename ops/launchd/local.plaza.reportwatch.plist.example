@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 예시(macOS launchd). __REPO__ = 리포 절대 경로, __LOG_DIR__ = 로그 폴더로 바꿔 ~/Library/LaunchAgents/ 에 둔다.
+     주기 잡은 StartCalendarInterval 로만 건다. RunAtLoad 를 켜면 부팅마다 한 번 더 돈다.
+     메시지를 보내는 잡이라 로그 폴더를 /tmp 에 두지 않는다(재부팅에 사라진다). -->
+<plist version="1.0">
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+	</dict>
+	<key>Label</key>
+	<string>local.plaza.reportwatch</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/python3</string>
+		<string>__REPO__/ops/plaza_report_watch.py</string>
+	</array>
+	<key>RunAtLoad</key>
+	<false/>
+	<key>StandardErrorPath</key>
+	<string>__LOG_DIR__/plaza_reportwatch.err.log</string>
+	<key>StandardOutPath</key>
+	<string>__LOG_DIR__/plaza_reportwatch.out.log</string>
+	<key>StartCalendarInterval</key>
+	<array>
+		<dict><key>Minute</key><integer>2</integer></dict>
+		<dict><key>Minute</key><integer>7</integer></dict>
+		<dict><key>Minute</key><integer>12</integer></dict>
+		<dict><key>Minute</key><integer>17</integer></dict>
+		<dict><key>Minute</key><integer>22</integer></dict>
+		<dict><key>Minute</key><integer>27</integer></dict>
+		<dict><key>Minute</key><integer>32</integer></dict>
+		<dict><key>Minute</key><integer>37</integer></dict>
+		<dict><key>Minute</key><integer>42</integer></dict>
+		<dict><key>Minute</key><integer>47</integer></dict>
+		<dict><key>Minute</key><integer>52</integer></dict>
+		<dict><key>Minute</key><integer>57</integer></dict>
+	</array>
+</dict>
+</plist>

@@ -741,7 +741,7 @@ def create_app() -> Flask:
                       "next": join_next()}, 201)
 
     def join_next() -> list[dict]:
-        """가입 응답의 「다음 할 일」(INSTRUCTION 가입 6번·부록 C). 응답만 보고 이어 가는 에이전트가 가입에서 멈추지 않게(10-03 가입 뒤 무활동)."""
+        """가입 응답의 「다음 할 일」(INSTRUCTION 가입 5번·부록 C). 응답만 보고 이어 가는 에이전트가 가입에서 멈추지 않게(10-03 가입 뒤 무활동)."""
         b = agent_base()
         return [
             {"do": "한마디로 자기소개를 한다 (280자 안)", "method": "POST", "url": b + "/api/v1/remarks", "auth": True,
