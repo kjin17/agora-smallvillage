@@ -1,6 +1,6 @@
 """순찰대원(2026-12-28, docs/design/motion-and-map.md 6.10, docs/spec/snapshot-plaza.md 4.9). 헤드리스 Chromium.
 
-  python3 -m server.tests.patrol.check [--only tour|ride|crowd|still|click|names|door|load|report] [--capture <폴더>]
+  python3 -m server.tests.patrol.check [--only tour|ride|crowd|still|click|names|door|load|kit|report] [--capture <폴더>]
 
 순찰 시간표는 화면 코드에서 읽지 않고 문서의 표를 따로 적어 견준다. 겹침은 화면에 그려진 상자로 잰다.
  P1 (tour) 하루 86,400초의 시간표가 문서와 같고, 이야기꾼과 같은 동네인 초가 0, 같은 문을 6초 안에 함께 쓰는 일이 0
@@ -15,6 +15,8 @@
  P10 (load) 폰이 처음 받는 것: 첫 화면에 순찰대원 그림 0장, 1분 뒤까지 더 받는 양 60 KB 안. 못 받으면 몸도 이름표도 없고 오류 0
  P11 (report) 실제 서버: 목록(새것부터, 스물까지, 운영자 글·가린 글 없음)에서 골라 신고하면 서버가 가리고 줄이 사라진다. 글 옆 「신고」와 같은 창이고 같은 것을 보낸다. 신고 뒤 받아 적고 끄덕인다.
      스냅샷이 참인 동안만 「접수 확인 중」, 되살리면 사라진다. 안 한 일이나 보장은 적지 않는다
+ P12 (kit) 날씨마다 맞는 옷차림(낮·노을 = 평소, 밤 = 손전등, 비 = 비옷)이고 그때 쓰는 그림만 받는다. 손전등 빛은 렌즈에서 2px 안에서 나가고, 모든 몸·글자 아래이고, 누르기를 안 받고, 세기가 안 바뀌고, 빛 끝이 안 튄다.
+     걷기 그림을 못 받으면 평소 차림. 보고 있는데 날씨가 바뀌어도 옷은 동네를 옮길 때 갈아입는다. 동작은 1분에 한 번쯤이고 같은 것을 잇달아 안 한다
 판정마다 고장 낸 사본으로 자 검사를 한다."""
 from __future__ import annotations
 
@@ -99,7 +101,7 @@ def touch(x: dict) -> dict:
 
 def judge(w: list, lots: dict | None = None) -> dict:
     """이어 본 표본 → 순간 이동, 문이 아닌 데서 나타나거나 사라짐, 한자리, 시간표와 다름, 이야기꾼과 함께, 겹친 시간(서서·걸으며)"""
-    view, jump, odd, wrong, both, stand, walk, lot, acts, low, last = w[0]["view"], [], [], [], 0, 0.0, 0.0, 0, {}, 0.0, None
+    view, jump, odd, wrong, both, stand, walk, lot, acts, low, last, seq = w[0]["view"], [], [], [], 0, 0.0, 0.0, 0, {}, 0.0, None, []
     hit = {}
     for i, x in enumerate(w):
         p = w[i - 1] if i else None
@@ -117,7 +119,9 @@ def judge(w: list, lots: dict | None = None) -> dict:
         both += x["up"] and x["narr"]
         if x["up"]:
             a = x["see"]["act"]
-            acts[a] = acts.get(a, 0) + (a != last)
+            if a != last:
+                acts[a] = acts.get(a, 0) + 1
+                seq += [a] if a else []
             last = a
             low += s if x["pos"][1] - TALL[view] * .5 > x["low"] else 0
             c = touch(x)
@@ -137,7 +141,7 @@ def judge(w: list, lots: dict | None = None) -> dict:
             c += r["t"] - q["t"]
         L = max(L, c)
     acts.pop(None, None)
-    return {"jump": jump, "odd": odd, "wrong": wrong[:5], "both": both, "loiter": round(L, 1), "stand": round(stand, 1), "walk": round(walk, 1), "hit": hit, "lot": lot, "acts": acts, "low": round(low, 1), "up": len(P)}
+    return {"jump": jump, "odd": odd, "wrong": wrong[:5], "both": both, "loiter": round(L, 1), "stand": round(stand, 1), "walk": round(walk, 1), "hit": hit, "lot": lot, "acts": acts, "low": round(low, 1), "up": len(P), "seq": seq, "mins": round(sum(b["t"] - a["t"] for a, b in zip(w, w[1:]) if b["up"]) / 60, 1)}
 
 
 def bad(j: dict, stand=1.0, walk=4.0) -> list:
@@ -274,7 +278,8 @@ def ride_checks(B: Bench) -> None:
     r = {k: bad(j) for k, j in R.items()}
     C.check(G, "P3 한 바퀴를 0.25초마다(보통·게시판 열셋 × PC·폰 × 세 동네): 순간 이동 0, 문에서만 드나듦, 60초 넘게 한자리 0, 이야기꾼과 함께 0, 겹침은 지나가는 잠깐", not any(r.values()), {k: (v, R[k]) for k, v in r.items() if v} or {" ".join(map(str, k)): (j["loiter"], j["walk"]) for k, j in R.items()})
     acts = {a: sum(j["acts"].get(a, 0) for j in R.values()) for a in ("look", "salute", "write", "nod")}
-    C.check(G, "P3 둘러보기와 지나가며 인사를 한다. 확인 중인 신고가 없으면 받아 적지 않는다", acts["look"] >= 20 and acts["salute"] >= 5 and not acts["write"] and not acts["nod"], acts)
+    rate = sum(len(j["seq"]) for j in R.values()) / sum(j["mins"] for j in R.values())
+    C.check(G, "P3 동작은 1분에 한 번쯤(0.6~1.2)이고 같은 것을 잇달아 안 한다. 둘러보기와 지나가며 인사를 정말 한다. 확인 중인 신고가 없으면 받아 적지 않는다", .6 <= rate <= 1.2 and not any(a == b for j in R.values() for a, b in zip(j["seq"], j["seq"][1:])) and acts["look"] >= 8 and acts["salute"] >= 5 and not acts["write"] and not acts["nod"], (round(rate, 2), acts))
     low = {k: j["low"] for k, j in R.items() if k[1] == 1440 and j["low"]}
     C.check(G, "P3 PC 에서 몸의 반이 화면 아래로 내려간 시간 0", not low, low)
     j = B.on(ride(B, "west", secs=360, at="16:54:50"), [("if (h.from >= slot && !kept) {", "if (false) {")])
@@ -578,6 +583,140 @@ def load_checks(B: Bench) -> None:
     C.check("자 검사", "처음부터 받는 사본 → P10 틀림", bool(mine(first)), mine(first))
 
 
+def patrol_map() -> dict:
+    return json.loads(re.search(r"const ISO_MAP = (.*);\n", (REPO / "web" / "plaza.js").read_text(encoding="utf-8")).group(1))["patrol"]
+
+
+BEAM = """() => { const e = document.getElementById('pzPatrol'), svg = e.querySelector('.pz-beam'), s = Plaza.stats().patrol, on = getComputedStyle(svg).display !== 'none', st = document.getElementById('pzStage').getBoundingClientRect(), k = st.width / document.getElementById('pzStage').offsetWidth, foot = e.getBoundingClientRect();
+  const z = (q) => { const v = getComputedStyle(q).zIndex; return v === 'auto' ? 0 : +v; };
+  const up = [...document.querySelectorAll('#pzFigures .pz-agent:not([hidden]) .pz-body, #pzFigures .pz-under, #pzFigures .pz-bubble, #pzFigures .pz-nbody, #pzFigures .pz-ntag, #pzFigures .pz-vbody, #pzFigures .pz-vtag, #pzThings .iso-l, #pzThings .pz-door:not(.behind), #pzThings .pz-occ:not(.pz-seed)')].filter((q) => !q.closest('[hidden]')).map(z);      // pz-seed 는 바닥에 그려진 흙이라 빛이 위다
+  const o = {s, on, z: z(svg), low: Math.min(...up), press: getComputedStyle(svg).pointerEvents, light: on ? [getComputedStyle(svg).opacity, svg.querySelector('stop').getAttribute('stop-opacity'), e.style.opacity] : null};
+  if (on) { const m = svg.getScreenCTM(), n = svg.querySelector('path').getAttribute('d').match(/-?[\\d.]+/g).map(Number), g = svg.querySelector('ellipse'), at = (x, y) => [m.a * x + m.e, m.d * y + m.f]; o.from = at((n[0] + n[6]) / 2, (n[1] + n[7]) / 2); o.to = at(+g.getAttribute('cx'), +g.getAttribute('cy')); o.foot = [foot.left, foot.top]; o.k = k; o.hit = !!document.elementFromPoint(...o.to)?.closest('.pz-beam'); }
+  return o; }"""
+
+
+def kit_checks(B: Bench) -> None:
+    G = "옷차림"
+    M = patrol_map()
+    has = lambda *a: all(x in M["a"] for x in a)      # noqa: E731
+    flash, rain = has("walkflashf", "walkflashb", "flash"), has("walkrainf", "walkrainb")
+    print(f"     묶인 것: 손전등 {flash} · 비옷 {rain} · 동작 {sorted(M['a'])}", flush=True)
+    C.check(G, "P12 손전등 걸음과 살펴보기가 묶여 있다", flash)
+    want = {"clear-day": "day", "cloudy-day": "day", "clear-dusk": "day", "snow-day": "day", "clear-night": "flash", "snow-night": "flash", "rain-day": "rain" if rain else "day", "rain-night": "rain" if rain else "day", "storm-day": "rain" if rain else "day"}
+
+    def run(url, wx, vw=1440, motion=True, block=None, secs=50):
+        P = N.Page.__new__(N.Page)
+        got = []
+        P.ctx = B.b.new_context(viewport={"width": vw, "height": 900 if vw > 700 else 844}, device_scale_factor=1 if vw > 700 else 2, timezone_id="Asia/Seoul", reduced_motion="no-preference" if motion else "reduce", **({"is_mobile": True, "has_touch": True} if vw <= 700 else {}))
+        P.pg, P.errs = P.ctx.new_page(), []
+        P.pg.on("pageerror", lambda e: P.errs.append(str(e)))
+        P.pg.on("request", lambda r: got.append(r.url.split("/")[-1].split("?")[0]) if "/patrol_" in r.url else None)
+        if block:
+            P.pg.route(re.compile(block), lambda r: r.fulfill(status=404, body=""))
+        P.pg.clock.install(time=NOW.replace(minute=53, second=15) if motion else NOW)
+        P.pg.goto(f"{url}/?mode=now&motion={int(motion)}&weather={wx}&district={'center' if motion else 'east'}")
+        P.pg.wait_for_load_state("load")
+        for _ in range(8):
+            P.pg.clock.run_for(1500)
+            P.pg.wait_for_timeout(120)
+        w = []
+        for _ in range(int(secs * 5) if motion else 3):
+            P.pg.clock.run_for(200)
+            w.append(P.ev(BEAM))
+        B.close(P)
+        return w, sorted(set(got))
+
+    def poses(w):
+        return sorted({(x["s"].get("pose") or "없음")[:-2] if (x["s"].get("pose") or "").startswith(("walk", "flash", "look", "salute", "write")) else x["s"].get("pose") for x in w if x["s"]["shown"]})
+    WALK = {"day": {"walkf", "walkb"}, "flash": {"walkflashf", "walkflashb"}, "rain": {"walkrainf", "walkrainb"}}
+    R, off = {}, {}
+    for wx, kit in want.items():
+        w, got = R[wx] = B.on(lambda u: run(u, wx))
+        ps = set(poses(w))
+        ok = any(x["s"]["shown"] for x in w) and all(x["s"]["kit"] == kit for x in w if x["s"]["shown"]) and ps & WALK[kit] and not any(ps & v for q, v in WALK.items() if q != kit)
+        ok = ok and not any(g.startswith("patrol_a_walk") for g in got) if kit == "day" else ok and "patrol_w.webp" not in got and not any("walkrain" in g for g in got if kit == "flash") and not any("flash" in g for g in got if kit == "rain")
+        ok = ok and all(x["on"] == (kit == "flash" and (x["s"].get("pose") or "").startswith(("walkflash", "flash"))) for x in w if x["s"]["shown"])
+        if not ok:
+            off[wx] = (kit, sorted(ps), got)
+    C.check(G, "P12 날씨 아홉 가지마다 맞는 걸음이고, 다른 차림의 걷기 그림은 받지 않고, 빛은 손전등을 든 동안만", not off, off or {k: poses(v[0]) for k, v in R.items()})
+
+    def lens(w, M=M):
+        """빛의 시작점과, 지도의 렌즈 자리(발에서 몇 m)로 따로 셈한 화면 자리의 거리"""
+        far = []
+        for x in w:
+            if x["on"]:
+                pose, K = x["s"]["pose"], {"west": 63.704, "center": 57.572, "east": 63.704}[x["s"]["district"]]
+                lx, ly, aim = M["l"][pose[:-2]][int(pose[-1])]
+                s = -1 if x["s"]["flip"] else 1
+                far.append((((x["from"][0] - x["foot"][0] - s * lx * K * x["k"]) ** 2 + (x["from"][1] - x["foot"][1] - ly * K * x["k"]) ** 2) ** .5, (x["to"][0] - x["from"][0]) * s * (1 if abs(aim) < 90 else -1)))
+        return far
+    night = R["clear-night"][0] + R["snow-night"][0]
+    far = lens(night)
+    C.check(G, "P12 빛은 렌즈에서 2px 안에서 나가고, 걷는 쪽(뒤로 걷기·좌우 뒤집기까지)을 비춘다", len(far) > 100 and max(f for f, _ in far) <= 2 and sum(d > 0 for _, d in far) > len(far) * .9, f"표본 {len(far)} · 가장 먼 것 {max((f for f, _ in far), default=0):.2f}px · 뒤집힘 {sorted({x['s']['flip'] for x in night if x['on']})}")
+    C.check(G, "P12 빛은 모든 몸·물건 조각·이름표·말풍선·팻말 아래이고 누르기를 안 받는다", all(x["z"] < x["low"] and x["press"] == "none" and not x["hit"] for x in night if x["on"]), next(((x["z"], x["low"]) for x in night if x["on"]), None))
+    jump = [round(max(abs(b["to"][0] - b["foot"][0] - a["to"][0] + a["foot"][0]), abs(b["to"][1] - b["foot"][1] - a["to"][1] + a["foot"][1]))) for a, b in zip(night, night[1:]) if a["on"] and b["on"]]
+    C.check(G, "P12 빛의 세기는 늘 같고(문을 드나드는 0.5초 말고), 빛 끝은 튀지 않고 미끄러진다", len({tuple(x["light"][:2]) for x in night if x["on"]}) == 1 and max(jump) <= 150, (max(jump), {tuple(x["light"][:2]) for x in night if x["on"]}))
+    # 그림에서 렌즈: 그 자리의 색이 밝고 따뜻하다
+    from PIL import Image
+    dim = []
+    for a in ("walkflashf", "walkflashb", "flash") if flash else ():
+        im, x0, cells = Image.open(REPO / "images" / "gemini" / "iso" / "chars" / f"patrol_a_{a}.webp").convert("RGBA"), 0, M["a"][a]
+        for i in range(0, len(cells), 4):
+            cw, ch, ax, ay = cells[i:i + 4]
+            lx, ly, _ = M["l"][a][i // 4]
+            cx, cy = x0 + ax + lx * 124, ay + ly * 124
+            px = [im.getpixel((round(cx + dx), round(cy + dy))) for dx in (-2, 0, 2) for dy in (-2, 0, 2) if 0 <= cx + dx < im.width and 0 <= cy + dy < im.height]
+            best = max((p for p in px if p[3] > 200), key=lambda p: p[0] + p[1], default=(0, 0, 0, 0))
+            if not (best[0] > 200 and best[1] > 170):
+                dim.append((a, i // 4, best))
+            x0 += cw + 2
+    C.check(G, "P12 지도에 적힌 렌즈 자리가 그림에서 정말 켜진 렌즈다(밝고 노란 점)", flash and not dim, dim)
+
+    # 못 받으면 평소 차림, 폰, 연출 끔
+    w, got = B.on(lambda u: run(u, "clear-night", block=r"patrol_a_walkflash"))
+    C.check(G, "P12 손전등 걸음을 못 받으면(404) 평소 걷기로 나오고 오류 0", {"walkf", "walkb"} & set(poses(w)) and not any(x["on"] for x in w), poses(w))
+    w, got = B.on(lambda u: run(u, "clear-night", vw=390))
+    size = {g: (REPO / "images" / "gemini" / "iso" / "chars" / g).stat().st_size for g in got}
+    C.check(G, "P12 폰의 밤: 손전등 걸음이고, 나타나는 데 드는 그림(걸음 두 장)은 60 KB 안", any(x["on"] for x in w) and sum(v for g, v in size.items() if "walk" in g) <= 60_000, size)
+    s = {wx: B.on(lambda u: run(u, wx, motion=False), slow=False)[0][-1] for wx in ("clear-day", "clear-night", "snow-night", "rain-day")}
+    C.check(G, "P12 연출 끔: 밤에는 손전등을 켜고 선 한 칸과 옅은 빛, 비에는 비옷 한 칸, 낮에는 선 모습", s["clear-day"]["s"]["pose"] == "stand" and all(s[k]["s"]["pose"] == "flash_0" and s[k]["on"] and float(s[k]["light"][0]) < 1 for k in ("clear-night", "snow-night")) and s["rain-day"]["s"]["pose"] == ("walkrainf_0" if rain else "stand"), {k: (v["s"]["pose"], v["on"], v["light"]) for k, v in s.items()})
+
+    # 보고 있는데 해가 진다: 배경은 바뀌어도 옷은 다음 동네에서
+    def turn(url, site):
+        wx = lambda d: (site / "public" / "weather.json").write_text(json.dumps({"schema": 1, "generated": "", "state": "ok", "source": "", "place": "서울", "weather": {"sky": "clear", "daylight": d, "observed_at": "", "label": ""}, "fetch": {}}), encoding="utf-8")      # noqa: E731
+        wx("day")
+        P = B.open(url, "west", at="17:55:30", settle=6000)      # 노을이 아닌 때라야 낮→밤이 바로 바뀐다
+        P.pg.wait_for_timeout(300)
+        out = []
+        for i in range(330):
+            if i == 40:
+                wx("night")
+            P.pg.clock.run_for(500)
+            if i % 20 == 0:
+                P.pg.wait_for_timeout(60)
+            if i == 286:
+                P.ev("document.querySelector('#pzMap [data-to=center]').click()")
+            out.append(P.ev("(() => { const s = Plaza.stats(); return [s.patrol.shown, s.patrol.district, s.patrol.kit || null, s.iso.mood]; })()"))
+        B.close(P)
+        return out
+    keep = {}
+
+    def dawn(sub=()):
+        def rows(d):
+            keep["site"] = d
+        return B.on(lambda u: turn(u, keep["site"]), sub, rows=rows)
+    NOON = [("return Math.abs(((now + 9 * 3600e3) % 864e5) / 60e3 - sunsetMin(now)) <= ISO_DUSK_MIN;", "return false;")]
+    o = dawn(NOON)
+    west = [x for x in o if x[0] and x[1] == "west"]
+    C.check(G, "P12 보고 있는데 밤이 되면 배경만 바뀌고 옷은 그대로, 다음 동네에서 손전등 차림", {x[3] for x in west} == {"day", "night"} and {x[2] for x in west} == {"day"} and {x[2] for x in o if x[0] and x[1] == "center"} == {"flash"}, sorted({tuple(x[1:]) for x in o if x[0]}))
+    o = dawn([*NOON, ("if (!S.motion || PT.kitAt !== at) {", "if (true) {")])
+    C.check("자 검사", "보고 있는데 갈아입는 사본 → P12 틀림", len({x[2] for x in o if x[0] and x[1] == "west"}) > 1, sorted({tuple(x[1:]) for x in o if x[0]}))
+    w, _ = B.on(lambda u: run(u, "clear-night", secs=15), [("x = s * q[0] * K, y = q[1] * K,", "x = q[0] * K + 5, y = q[1] * K,")])
+    C.check("자 검사", "빛이 렌즈에서 어긋난 사본 → P12 틀림", max((f for f, _ in lens(w)), default=0) > 2)
+    w, got = B.on(lambda u: run(u, "clear-night", secs=8), [('want = wx && (wx.sky === "rain"', 'want = true ? "day" : wx && (wx.sky === "rain"')])
+    C.check("자 검사", "밤에도 평소 걷기를 쓰는 사본 → P12 틀림", bool({"walkf", "walkb"} & set(poses(w))), poses(w))
+
+
 def report_checks(B: Bench, cap: Path | None) -> None:
     from ..harness import Server
     from ..privacy_util import DAY, MARKS as M, admin, village
@@ -696,7 +835,7 @@ def report_checks(B: Bench, cap: Path | None) -> None:
         S.stop()
 
 
-GROUPS = {"tour": tour_checks, "ride": ride_checks, "crowd": crowd_checks, "still": still_checks, "click": click_checks, "names": names_checks, "door": door_checks, "load": load_checks}
+GROUPS = {"tour": tour_checks, "ride": ride_checks, "crowd": crowd_checks, "still": still_checks, "click": click_checks, "names": names_checks, "door": door_checks, "load": load_checks, "kit": kit_checks}
 
 
 def main(argv=None) -> int:

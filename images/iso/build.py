@@ -205,6 +205,8 @@ VENDOR_ACTS = ["call", "show", "doze"]
 
 # 순찰대원이 하는 동작: 지나가며 인사, 받아 적기, 둘러보기, 끄덕이기
 PATROL_ACTS = ["salute", "write", "look", "nod"]
+# 밤과 비의 걷기, 날씨 따라 섞는 동작. 없으면 화면이 평소 걷기와 있는 동작으로 대신한다. 손전등을 든 칸은 조각마다 lens(렌즈 가운데)와 aim(비추는 쪽, 도: 오른쪽이 0, 아래로 +)
+PATROL_MORE = {"walkflashf": 4, "walkflashb": 4, "flash": 2, "walkrainf": 4, "walkrainb": 4, "whistle": 2, "guide": 2, "stretch": 2, "cocoa": 2}
 
 
 def patrol(cut, final):
@@ -212,6 +214,7 @@ def patrol(cut, final):
     M = {k: {**v, "path": cut / v.get("file", f"{k}.png")} for k, v in json.loads((cut / "MANIFEST.json").read_text(encoding="utf-8"))["pieces"].items()}
     walk = [(f"{k}_{i}", f"{k}_patrol_{i}") for k in ("walkf", "walkb") for i in range(4)]
     acts = {a: [(f"{a}_{i}", f"act_{a}_patrol_{i}") for i in (0, 1)] for a in PATROL_ACTS}
+    more = {a: [(f"{a}_{i}", f"{a}_patrol_{i}" if a.startswith("walk") else f"act_{a}_patrol_{i}") for i in range(n)] for a, n in PATROL_MORE.items()}
     miss = [n for n in ["stand_patrol"] + [n for _, n in walk] + [n for v in acts.values() for _, n in v] if n not in M or not M[n]["path"].exists()]
     if miss and (final or "stand_patrol" in miss):
         sys.exit(f"순찰대원 조각이 모자람: {miss}")
@@ -223,12 +226,19 @@ def patrol(cut, final):
     e["tall"] = round(tall, 3)
     if not any(n in miss for _, n in walk):
         e["w"], sizes["w"], _ = sheet(M, walk, OUT / "chars" / "patrol_w.webp", 84)
+    gone = [a for a, v in more.items() if any(n not in M or not M[n]["path"].exists() for _, n in v)]
+    print("아직 없는 덧모습:", gone or "없음")
+    acts.update({a: v for a, v in more.items() if a not in gone})
     for a, names in acts.items():
         if any(n in miss for _, n in names):
             continue
+        if any("lens" in M[n] for _, n in names):          # 렌즈: 발에서 몇 m(화면 기준 오른쪽, 아래)와 비추는 쪽
+            if not all("lens" in M[n] and "aim" in M[n] for _, n in names):
+                sys.exit(f"{a}: 칸마다 lens 와 aim 이 있어야 함")
+            e.setdefault("l", {})[a] = [[round((M[n]["lens"][j] - M[n]["anchor"][j]) * M[n]["scale"] * UNIT, 3) for j in (0, 1)] + [M[n]["aim"]] for _, n in names]
         sh, sizes[f"a_{a}"], _ = sheet(M, names, OUT / "chars" / f"patrol_a_{a}.webp", 84)
         e["a"]["p"].update(sh["p"])
-    return pack_vendor(e), sizes
+    return {**pack_vendor(e), **({"l": e["l"]} if "l" in e else {})}, sizes
 
 
 def pack_vendor(e) -> dict:

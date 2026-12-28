@@ -42,7 +42,7 @@
     C.s = cels(C.s, () => "stand");
     if (C.w) C.w = cels(C.w, (i) => `walk${i < 4 ? "f" : "b"}_${i % 4}`);
     for (const n in C.a) { const o = cels(C.a[n], (i) => `${n}_${i}`); a.f[n] = [o.w, o.h]; Object.assign(a.p, o.p); }
-    C.a = a; ISO.chars[name] = C;
+    C.a = a; ISO.chars[name] = C;   // C.l = 손전등 렌즈(순찰대원): 동작마다 칸마다 [발에서 오른쪽 m, 아래 m, 비추는 쪽(도, 오른쪽이 0, 아래로 +)]
   }
   if (ISO) for (const D of Object.values(ISO.districts)) {   // 설 수 있는 칸(build.py runs) → [[x, y]…]
     const [y0, ...q] = D.free; D.free = [];
@@ -958,6 +958,7 @@
         }
       } catch (e) { /* keep the last good one */ }
     }
+    S.wxKnown = true;   // 물어보기는 했다(못 읽었어도). 순찰대원은 이때부터 옷을 고른다
     return JSON.stringify(S.wx) !== before;
   }
   function drawSky() {
@@ -1126,9 +1127,9 @@
       if (!ISO_SHEET.wait.size || ts - ISO_LATE.bg >= ISO_LATE_MAX) ISO_LATE.wait = ts;
     } else if (ts - ISO_LATE.wait >= ISO_LATE_MS) ISO_LATE.open = true;
   }
-  function isoWant(c, kind) {
+  function isoWant(c, kind, now) {   // now = 첫 화면이 다 뜨기를 안 기다린다
     const url = isoUrl(c, kind);
-    if (ISO_SHEET.ok.has(url) || ISO_SHEET.bad.has(url) || (isoIsLate(kind) && !ISO_LATE.open)) return Promise.resolve();
+    if (ISO_SHEET.ok.has(url) || ISO_SHEET.bad.has(url) || (isoIsLate(kind) && !ISO_LATE.open && !now)) return Promise.resolve();
     if (ISO_SHEET.wait.has(url)) return ISO_SHEET.wait.get(url);
     const got = (ok) => {
       ISO_SHEET.wait.delete(url); ISO_SHEET.bad.delete(url); (ok ? ISO_SHEET.ok : ISO_SHEET.bad).add(url);
@@ -7316,10 +7317,17 @@
   // 보이는 이름은 운영자가 정한다. 바꿀 때는 이 한 줄만 고친다: 이름표와 창 제목은 「하는 일 + 이름」, 문장 안에서는 이름만. 조사는 josa 가 고른다(받침이 있는 이름이어도 된다)
   const PAT_ROLE = "순찰대원", PAT_NAME = "호루", PAT_OPEN = "접수 확인 중";
   const PAT_TITLE = `${PAT_ROLE} ${PAT_NAME}`, patWho = () => `광장이 세운 ${PAT_ROLE}${josa(PAT_ROLE, "이에요/예요")}. 이웃이 아니에요.`;
-  const PAT_LOOK_MS = 4200, PAT_WRITE_MS = 3400, PAT_SALUTE_MS = 1900, PAT_NOD_MS = 1700, PAT_NEAR = 118, PAT_AGAIN_MS = 60000;   // 둘러보기, 받아 적기, 지나가며 인사, 끄덕임, 인사할 만큼 가까운 거리, 같은 이웃에게 다시 인사하기까지
-  const PAT_BEAT = { look: 1050, write: 420, salute: 700, nod: 420 };   // 두 칸이 번갈아 보이는 시간
+  const PAT_NEAR = 118;   // 인사할 만큼 가까운 거리
+  // 동작: [길이, 두 칸이 번갈아 보이는 시간] ms. 그림이 있는 것만 한다(ISO.chars.patrol.a.f)
+  const PAT_ACT = { look: [4200, 1050], salute: [1900, 700], write: [3400, 420], nod: [1700, 420], flash: [5600, 1400], whistle: [2600, 650], guide: [3600, 1200], stretch: [3400, 850], cocoa: [4200, 1400] };
+  // 옷차림: 그때 쓰는 장만 받는다. walk = 걷기 이름, need = 다 와야 나타나는 장, still = 연출 끔에 쓰는 장, stand = 서 있는 칸, acts = 섞어 하는 동작
+  const PAT_KIT = {
+    day: { walk: "walk", need: ["s", "w"], still: ["s"], stand: ["stand"], acts: ["look", "salute", "whistle", "guide", "stretch"] },
+    flash: { walk: "walkflash", need: ["a_walkflashf", "a_walkflashb"], more: ["a_flash"], still: ["a_flash"], stand: ["flash_0", "walkflashf_0"], acts: ["flash"] },   // 밤: 손전등
+    rain: { walk: "walkrain", need: ["a_walkrainf", "a_walkrainb"], still: ["a_walkrainf"], stand: ["walkrainf_0"], acts: [] },   // 비: 비옷(다른 동작은 제복 그림뿐이라 안 한다)
+  };
   const PAT_LIST = 20;
-  const PT = { c: "patrol", mute: true, tall: ISO && ISO.chars.patrol ? Math.max(1, ISO.chars.patrol.tall / ISO_TALL) : 1, el: null, st: null, see: null, where: null, met: new Map(), duty: null };
+  const PT = { c: "patrol", mute: true, tall: ISO && ISO.chars.patrol ? Math.max(1, ISO.chars.patrol.tall / ISO_TALL) : 1, el: null, st: null, see: null, where: null, duty: null, kit: "day", kitAt: null, turn: null, last: null, spot: null };
   const patOn = () => !!(ISO && ISO.chars.patrol);
   function patHome(t) {
     if (!S.motion) return { d: PAT_STILL, from: -Infinity, until: Infinity, prev: null, next: null, out: false };
@@ -7333,6 +7341,8 @@
     el.setAttribute("role", "button"); el.tabIndex = 0;
     el.title = `${patWho()} 누르면 글을 골라 신고할 수 있어요.`;
     body.append(node("i", "pz-shade"), node("i", "pz-spr"));
+    el.insertAdjacentHTML("beforeend", PAT_BEAM);
+    el.append(node("span", "pz-nfx"));
     tag.append(node("span", "pz-patrole", `${PAT_ROLE} `), PAT_NAME, node("em", "", PAT_OPEN));   // 폰에서 「접수 확인 중」이 붙으면 이름만(plaza.css)
     el.append(body, tag);
     el.hidden = true;
@@ -7348,12 +7358,21 @@
     el.setAttribute("aria-label", `${PAT_TITLE}${open ? ` · ${PAT_OPEN}` : ""} · ${patWho()} 누르면 글을 골라 신고할 수 있어요`);
     PT.tw = 0;
   }
-  /** 그림이 왔나. 폰은 첫 화면이 다 뜬 뒤에 받는다(이웃의 동작 장처럼). 못 받으면 몸도 이름표도 없다 */
-  function patReady() {
-    if (S.motion && S.phone && !ISO_LATE.open) return false;
-    if (S.motion) isoWant("patrol", "w");
-    isoWant("patrol", "s");
-    return ISO_SHEET.ok.has(isoUrl("patrol", "s")) && (!S.motion || !ISO.chars.patrol.w || ISO_SHEET.ok.has(isoUrl("patrol", "w")) || ISO_SHEET.bad.has(isoUrl("patrol", "w")));
+  /** 지금 날씨와 낮밤의 옷차림. 비 오는 밤은 비옷이고 손전등은 안 든다. 그 그림이 없거나 못 받았으면 평소 차림 */
+  function patKit() {
+    const wx = S.wx, want = wx && (wx.sky === "rain" || wx.sky === "storm") ? "rain" : isoMood().endsWith("night") ? "flash" : "day", f = ISO.chars.patrol.a.f, Q = PAT_KIT[want];
+    return (S.motion ? Q.need : Q.still).every((k) => (k === "s" || k === "w" || f[k.slice(2)]) && !ISO_SHEET.bad.has(isoUrl("patrol", k))) ? want : "day";
+  }
+  /** 그림이 왔나. 폰은 첫 화면이 다 뜬 뒤에 받는다(이웃의 동작 장처럼). 못 받으면 몸도 이름표도 없다.
+      옷은 동네를 옮길 때만 갈아입는다(at = 이 동네에 들어온 때): 보고 있는데 옷이 바뀌지 않게. 연출 끔은 배경이 바뀔 때 함께 */
+  function patReady(at) {
+    if (!S.wxKnown || (S.motion && S.phone && !ISO_LATE.open)) return false;
+    if (!S.motion || PT.kitAt !== at) { PT.kitAt = at; PT.kit = patKit(); }
+    let Q = PAT_KIT[PT.kit], list = S.motion ? Q.need : Q.still;
+    if (PT.kit !== "day" && list.some((k) => ISO_SHEET.bad.has(isoUrl("patrol", k)))) { PT.kit = "day"; Q = PAT_KIT.day; list = S.motion ? Q.need : Q.still; }
+    for (const k of list) if (k !== "w" || ISO.chars.patrol.w) isoWant("patrol", k, true);
+    if (S.motion) for (const k of Q.more || []) if (ISO.chars.patrol.a.f[k.slice(2)]) isoWant("patrol", k, !S.phone);
+    return list.every((k) => ISO_SHEET.ok.has(isoUrl("patrol", k)) || (k === "w" && (!ISO.chars.patrol.w || ISO_SHEET.bad.has(isoUrl("patrol", "w")))));
   }
   /** 연출 끔이면 다시 그리는 고리가 없다: 그림을 받은 때 한 번 더 */
   function patAgain() { if (!S.motion && S.P && PT.el) { PT.poseKey = null; drawPatrol(true); } }
@@ -7368,7 +7387,7 @@
     if (PT.where !== home.d) { PT.where = home.d; drawMap(); }
     patTag(el);
     if (PT.st && S.motion && now - (PT.drawn || 0) > NARR_GAP_MS) { PT.keep = PT.st; PT.st = null; PT.duty = null; }   // 뒤로 가 있던 탭
-    const d = patWhere(home, view, now), ready = d === view && patReady();
+    const d = patWhere(home, view, now), ready = d === view && patReady(home.from);
     if (!ready) {
       if (S.motion && PT.st && !el.hidden && gliding) return;   // 화면이 옆 동네로 미끄러지는 동안은 그 자리에 둔다
       if (PT.st) { PT.keep = PT.st; PT.st = null; }
@@ -7436,47 +7455,88 @@
     const k = narrK(), tu = isoTagSize(zoom.state()) / k, c = isoNarrCells(d, r, false, B);
     return (c.find(([x, y]) => { const h = heightAt(y, x); return !hitAny(box(x, h * 0.6, y - npcH(x), y), homes, 3) && !hitAny(box(x, PT.tw * tu, y + 4, y + 4 + 25 * tu), homes, 3); }) || c[0] || isoNarrLeast(d, r) || r).slice();
   }
-  /** 멈춘 자리에서 하는 일(칸·걸음 번호로 정해진다): 둘러보기 셋에 둘. 확인 중인 신고가 있으면 가끔 받아 적는다 */
-  function patRest(st) {
-    const q = rng(`patrol~rest~${st.d}~${st.k}~${st.leg}`)();
-    return S.P.report_open === true && q < 0.4 ? "write" : q < 0.75 ? "look" : null;
+  const patHas = (name) => !!ISO.chars.patrol.a.f[name];
+  /** 이번 1분(칸 셋)에 할 동작: 옷차림의 동작을 돌아가며 섞은 순서라 같은 것을 잇달아 안 한다. 눈 오는 날은 코코아도. 확인 중인 신고가 있으면 두 번에 한 번은 받아 적는다 */
+  function patTurn(m) {
+    if (S.P.report_open === true && m % 2 === 0 && PT.kit !== "rain") return "write";
+    const list = [...PAT_KIT[PT.kit].acts, ...(PT.kit === "day" && isoMood().startsWith("snow") ? ["cocoa"] : [])].filter(patHas), n = list.length;
+    return n ? list[cyclePerm(n, "patrol", Math.floor(m / n))[m % n]] : null;
   }
-  PT.rest = (st) => ({ look: PAT_LOOK_MS, write: PAT_WRITE_MS })[patRest(st)] || NARR_REST_MS;
-  /** 이 걸음에서 가까이 지나는 서 있는 이웃이 있으면 그 앞에서 잠깐 서서 인사한다. 나갈 때가 가까우면 안 선다 */
+  /** 이 멈춤에서 할 동작. 1분에 하나이고, 칸이 바뀌거나 나서야 할 때까지 다 할 수 있을 때만 시작한다. 인사는 지나가다 하는 것이라 끝내 못 했으면 둘러보기로 */
+  function patPick(st) {
+    const m = Math.floor(st.k / 3), room = Math.min((st.k + 1) * NARR_SLOT_MS - st.arrived, narrSpare(st, st.b, st.arrived));
+    if (PT.turn === m || st.leaving || (st.via && st.via.length)) return null;
+    let name = patTurn(m);
+    if (name === "salute") name = st.k % 3 === 2 && PT.last !== "look" ? "look" : null;
+    if (!name || room < PAT_ACT[name][0] + 900) return null;
+    PT.turn = m; PT.last = name;
+    return name;
+  }
+  PT.rest = (st) => {
+    if (st.restLeg !== st.leg) { st.restLeg = st.leg; st.act = patPick(st); }
+    return st.act ? PAT_ACT[st.act][0] + 500 : NARR_REST_MS;
+  };
+  /** 이번 1분이 인사할 차례이고 이 걸음에서 가까이 지나는 서 있는 이웃이 있으면 그 앞에서 잠깐 서서 인사한다 */
   PT.halt = (st) => {
-    const dx = st.b[0] - st.a[0], dy = st.b[1] - st.a[1], len = Math.hypot(dx, dy);
-    if (!st.walking || st.leaving || len < 90 || st.until - st.start < 40000 || rng(`patrol~hi~${st.d}~${st.k}~${st.leg}`)() < 0.25) return null;
+    const m = Math.floor(st.k / 3), dx = st.b[0] - st.a[0], dy = st.b[1] - st.a[1], len = Math.hypot(dx, dy);
+    if (PT.turn === m || !st.walking || st.leaving || len < 60 || st.until - st.start < 40000 || patTurn(m) !== "salute") return null;
     let best = null;
     for (const f of S.agents.values()) {
-      if (!f.shown || f.crowd || !f.target || f.walking || f.dim || f.rest || distOf(f.target[0]) !== distOf(st.a[0]) || st.start - (PT.met.get(f.id) || 0) < PAT_AGAIN_MS) continue;
-      const u = ((f.target[0] - st.a[0]) * dx + (f.target[1] - st.a[1]) * dy) / (len * len), x = f.target[0] - st.a[0] - dx * u, y = f.target[1] - st.a[1] - dy * u, far = Math.hypot(x, y);
-      if (u > 0.2 && u < 0.85 && far < PAT_NEAR && (!best || far < best.far || (far === best.far && f.id < best.id))) best = { far, u, id: f.id, flip: f.target[0] < st.a[0] + dx * u };
+      if (!f.shown || f.crowd || !f.target || f.walking || f.dim || f.rest || distOf(f.target[0]) !== distOf(st.a[0])) continue;
+      const u = ((f.target[0] - st.a[0]) * dx + (f.target[1] - st.a[1]) * dy) / (len * len), far = Math.hypot(f.target[0] - st.a[0] - dx * u, f.target[1] - st.a[1] - dy * u);
+      if (u > 0.15 && u < 0.9 && far < PAT_NEAR && (!best || far < best.far || (far === best.far && f.id < best.id))) best = { far, u, id: f.id, flip: f.target[0] < st.a[0] + dx * u };
     }
     if (!best) return null;
-    PT.met.set(best.id, st.start);
-    return { at: best.u * len / NARR_SPEED * 1000, ms: PAT_SALUTE_MS, flip: best.flip };
+    const at = best.u * len / NARR_SPEED * 1000, ms = PAT_ACT.salute[0];
+    if (st.start + at + ms > (st.k + 1) * NARR_SLOT_MS) return null;
+    PT.turn = m; PT.last = "salute";
+    return { at, ms, flip: best.flip };
   };
-  /** 지금 하는 동작 {name, ms: 시작하고 지난 시간} 또는 null(걷기·그냥 서 있기) */
+  const PAT_TAKE = PAT_ACT.write[0] * 0.7;   // 신고를 받았을 때 받아 적는 시간
+  /** 지금 하는 동작 {name, ms: 시작하고 지난 시간} 또는 null(걷기·그냥 서 있기). 신고를 받은 것이 늘 먼저다 */
   function patAct(st, now) {
-    if (PT.duty) { const q = now - PT.duty.t0; return q < PAT_WRITE_MS * 0.7 ? { name: "write", ms: q } : { name: "nod", ms: q - PAT_WRITE_MS * 0.7 }; }
+    if (PT.duty) { const q = now - PT.duty.t0; return q < PAT_TAKE ? { name: "write", ms: q } : { name: "nod", ms: q - PAT_TAKE }; }
     if (st.walking) { const q = st.halt ? now - st.start - st.halt.at : -1; return q >= 0 && q < st.halt.ms ? { name: "salute", ms: q, flip: st.halt.flip } : null; }
-    const name = !st.leaving && st.arrived !== null && now - st.arrived > 250 && patRest(st), q = now - st.arrived - 250;
-    return name && q < PT.rest(st) - 500 ? { name, ms: q } : null;
+    const q = st.arrived === null || !st.act ? -1 : now - st.arrived - 250;
+    return q >= 0 && q < PAT_ACT[st.act][0] ? { name: st.act, ms: q } : null;
+  }
+  // ── 손전등 빛: 렌즈(build.py 가 조각의 lens 에서 옮긴 자리)에서 나가는 부드러운 부채꼴과 바닥의 둥근 빛. 모든 몸과 글자 아래, 바닥 위에 그리고 누르기를 안 받는다.
+  // 세기는 늘 같다(깜박이지 않는다). 비추는 데가 바뀌면 빛 끝만 미끄러져 간다 ──
+  const PAT_BEAM = '<svg class="pz-beam" aria-hidden="true" style="display:none"><defs><radialGradient id="pzBeamS"><stop offset="0" stop-color="#fff0bd" stop-opacity=".66"/><stop offset=".5" stop-color="#ffe49a" stop-opacity=".4"/><stop offset="1" stop-color="#ffdc86" stop-opacity="0"/></radialGradient>' +
+    '<linearGradient id="pzBeamC" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff3c9" stop-opacity=".62"/><stop offset="1" stop-color="#ffe49a" stop-opacity=".1"/></linearGradient></defs><path fill="url(#pzBeamC)"/><ellipse fill="url(#pzBeamS)"/></svg>';
+  const PAT_REACH = 1.3, PAT_SPOT = 0.52;   // 빛이 닿는 거리와 바닥 빛의 반지름(m)
+  function patBeam(el, pose, K, flip) {
+    const svg = el.querySelector(".pz-beam"), L = (ISO.chars.patrol.l || {})[pose.slice(0, -2)], q = L && L[+pose.slice(-1)], ts = performance.now();
+    if (!q) { if (PT.spot) { PT.spot = null; svg.style.display = "none"; } return null; }
+    const s = flip ? -1 : 1, a = q[2] * Math.PI / 180, x = s * q[0] * K, y = q[1] * K, to = [x + s * Math.cos(a) * PAT_REACH * K, Math.sin(a) * PAT_REACH * K];   // 빛 끝은 렌즈 바로 아래 바닥에서 비추는 쪽으로
+    const was = PT.spot, k = was && S.motion ? 1 - Math.exp(-Math.min(200, ts - was.ts) / 150) : 1, p = was ? [was.p[0] + (to[0] - was.p[0]) * k, was.p[1] + (to[1] - was.p[1]) * k] : to;
+    PT.spot = { p, ts };
+    const dx = p[0] - x, dy = p[1] - y, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len, rx = PAT_SPOT * K, ry = rx * 0.55, w = Math.hypot(rx * nx, ry * ny), v = (n) => n.toFixed(1), [path, oval] = [svg.querySelector("path"), svg.querySelector("ellipse")], g = svg.querySelector("linearGradient");
+    path.setAttribute("d", `M${v(x + nx * 2)} ${v(y + ny * 2)}L${v(p[0] + nx * w)} ${v(p[1] + ny * w)}L${v(p[0] - nx * w)} ${v(p[1] - ny * w)}L${v(x - nx * 2)} ${v(y - ny * 2)}Z`);
+    for (const [n, c] of [["x1", x], ["y1", y], ["x2", p[0]], ["y2", p[1]]]) g.setAttribute(n, v(c));
+    for (const [n, c] of [["cx", p[0]], ["cy", p[1]], ["rx", rx], ["ry", ry]]) oval.setAttribute(n, v(c));
+    if (!was) svg.style.display = "";
+    return { from: [x, y], to: p };
   }
   function patPaint(el, st, p) {
     isoNarrPut(el, p);
-    const now = Date.now(), body = el.querySelector(".pz-nbody"), C = ISO.chars.patrol, K = isoK(p[0]), act = S.motion ? patAct(st, now) : null, walk = S.motion && st.walking && !act;
-    let pose = walk ? isoNarrStep(st, p, K, C) : "stand";
-    if (act && C.a.p[`${act.name}_0`]) pose = `${act.name}_${Math.floor(act.ms / PAT_BEAT[act.name]) % 2}`;
+    const now = Date.now(), body = el.querySelector(".pz-nbody"), C = ISO.chars.patrol, K = isoK(p[0]), Q = PAT_KIT[PT.kit], act = S.motion ? patAct(st, now) : null, walk = S.motion && st.walking && !act, flip = !!(act && act.flip !== undefined ? act.flip : st.flip);
+    const got = (k) => ISO_SHEET.ok.has(isoUrl("patrol", k)), rest = Q.stand.find((q) => q === "stand" || (patHas(q.slice(0, -2)) && got(`a_${q.slice(0, -2)}`))) || "stand";
+    let pose = rest;
+    if (walk) { pose = isoNarrStep(st, p, K, C.w ? C : { w: C.a }); pose = Q.walk === "walk" ? pose : pose.replace("walk", Q.walk); if (pose === "stand") pose = rest; }
+    else if (act && patHas(act.name)) pose = `${act.name}_${Math.floor(act.ms / PAT_ACT[act.name][1]) % 2}`;
     narrSize(p);
-    el.classList.toggle("flip", !!(act && act.flip !== undefined ? act.flip : st.flip));
+    el.classList.toggle("flip", flip);
     el.classList.toggle("walking", walk);
     el.classList.toggle("slip", !!st.slip && walk);
+    el.classList.toggle("still", !S.motion);
     isoLap(body, performance.now());
     const key = `${pose}|${K}`;
-    if (PT.poseKey !== key) { const spr = body.querySelector(".pz-spr"), got = isoSprite(spr, "patrol", pose, K) || isoSprite(spr, "patrol", "stand", K); if (got) PT.poseKey = got.dataset.pose === pose ? key : null; }
+    if (PT.poseKey !== key) { const spr = body.querySelector(".pz-spr"), put = isoSprite(spr, "patrol", pose, K) || isoSprite(spr, "patrol", rest, K); if (put) PT.poseKey = put.dataset.pose === pose ? key : null; }
     el.style.setProperty("--h", `${(C.tall * K).toFixed(1)}px`);
-    PT.see = { shown: true, district: st.d, out: false, pos: p.slice(), walking: walk, act: act ? act.name : null, leaving: !!st.leaving, stuck: !!st.stuck, slot: st.k, leg: st.leg, pose: body.querySelector(".pz-spr").dataset.pose || null, open: el.classList.contains("open") };
+    const shown = body.querySelector(".pz-spr").dataset.pose || null, fx = act && act.name === "cocoa" ? "steam" : "", beam = shown && PT.kit === "flash" ? patBeam(el, shown, K, flip) : patBeam(el, "none_0", K, flip);
+    if ((el.dataset.fx || "") !== fx) el.dataset.fx = fx;
+    PT.see = { shown: true, district: st.d, out: false, pos: p.slice(), walking: walk, act: act ? act.name : null, leaving: !!st.leaving, stuck: !!st.stuck, slot: st.k, leg: st.leg, kit: PT.kit, flip, pose: shown, beam, open: el.classList.contains("open") };
   }
 
   // ── 순찰대원에게 신고하기: 누르면 최근 글을 골라 신고한다. 보내는 창과 문은 글 옆 「신고」 단추와 같다(openReport) ──
@@ -7498,14 +7558,14 @@
   /** 신고를 받았다: 이 화면의 순찰대원이 받아 적고 끄덕인다. 창의 그림도 같이(연출 끔이면 선 그대로) */
   function patTake(face) {
     if (!patOn() || !S.motion) return;
-    if (PT.st && PT.el && !PT.el.hidden) { const t0 = Date.now(); PT.duty = { t0, until: t0 + PAT_WRITE_MS * 0.7 + PAT_NOD_MS }; }
+    if (PT.st && PT.el && !PT.el.hidden) { const t0 = Date.now(); PT.duty = { t0, until: t0 + PAT_TAKE + PAT_ACT.nod[0] }; }
     const pic = face && face.firstChild, t0 = performance.now();
     if (!pic) return;
-    for (const a of ["write", "nod"]) if (ISO.chars.patrol.a.f[a]) isoWant("patrol", `a_${a}`);
+    for (const a of ["write", "nod"]) if (patHas(a)) isoWant("patrol", `a_${a}`);
     const step = () => {
-      const q = performance.now() - t0, w = PAT_WRITE_MS * 0.7, name = q < w ? "write" : "nod";
-      if (!pic.isConnected || !S.motion || q >= w + PAT_NOD_MS) { if (pic.isConnected) patDrawFace(pic, "stand"); return; }
-      if (ISO_SHEET.ok.has(isoUrl("patrol", `a_${name}`))) patDrawFace(pic, `${name}_${Math.floor(q / PAT_BEAT[name]) % 2}`);
+      const q = performance.now() - t0, w = PAT_TAKE, name = q < w ? "write" : "nod";
+      if (!pic.isConnected || !S.motion || q >= w + PAT_ACT.nod[0]) { if (pic.isConnected) patDrawFace(pic, "stand"); return; }
+      if (ISO_SHEET.ok.has(isoUrl("patrol", `a_${name}`))) patDrawFace(pic, `${name}_${Math.floor(q / PAT_ACT[name][1]) % 2}`);
       setTimeout(step, 140);
     };
     step();

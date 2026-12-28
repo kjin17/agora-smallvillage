@@ -914,6 +914,16 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-pat .pz-ntag em { display: none; font-style: normal; font-weight: 700; }
 .pz-pat.open .pz-ntag em { display: inline; margin-left: 5px; padding-left: 5px; border-left: 1px solid #8a97b5; color: #8a4b12; }
 .pz-phone .pz-pat.open .pz-patrole { display: none; }
+/* 손전등 빛: 바닥 위, 모든 몸과 물건 조각과 글자 아래(z-index 1). 누르기를 안 받는다 */
+.pz-beam { position: absolute; left: 0; top: 0; z-index: 1; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.pz-beam path { filter: blur(2.5px); }
+.pz-pat.still .pz-beam { opacity: .7; }
+/* 코코아의 김(그림에 없다) */
+.pz-iso .pz-pat .pz-nfx { left: calc(var(--h) * .06); top: calc(var(--h) * -.5); }
+.pz-iso .pz-pat.flip .pz-nfx { left: calc(var(--h) * -.06); }
+.pz-pat[data-fx=steam] .pz-nfx::before, .pz-pat[data-fx=steam] .pz-nfx::after { content: ""; position: absolute; left: 0; top: 0; width: 5px; height: 12px; border-radius: 50%; background: rgba(255, 255, 255, .8); filter: blur(2px); opacity: 0; animation: pzsteam 2.4s ease-out infinite; }
+.pz-pat[data-fx=steam] .pz-nfx::after { left: 5px; animation-delay: 1.2s; }
+@keyframes pzsteam { 0% { opacity: 0; transform: translate(0, 4px); } 30% { opacity: .75; } 100% { opacity: 0; transform: translate(2px, -18px) scale(1.5); } }
 .pz-pat:focus { outline: none; }
 .pz-pat:focus-visible .pz-ntag { outline: 2px solid var(--pz-blue); outline-offset: 2px; }
 .pz-patpic { position: relative; flex: none; width: 64px; height: 64px; overflow: hidden; border-radius: 12px; background: #e6edf8; }   /* 얼굴이 보이게 발은 칸 아래로 */
