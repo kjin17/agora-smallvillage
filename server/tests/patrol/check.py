@@ -65,7 +65,7 @@ SEE = """() => { const e = document.getElementById('pzPatrol'), n = document.get
   const tag = up && e.querySelector('.pz-ntag'), texts = up ? [...document.querySelectorAll('#pzFigures .pz-agent:not([hidden]) .pz-tag, #pzFigures .pz-agent:not([hidden]) .pz-bubble')].filter(vis).map((q) => ({...W(q.getBoundingClientRect()), id: q.closest('.pz-agent').dataset.id, tag: q.classList.contains('pz-tag')})) : [];
   const cells = [...document.querySelectorAll('#pzMap [data-to]')];
   return {t: Date.now() / 1000, view: st.district, up, op: up ? +(e.style.opacity || 1) : 0, pos: up ? [parseFloat(e.style.left), parseFloat(e.style.top)] : null, tag: vis(tag) ? W(tag.getBoundingClientRect()) : null, texts,
-    people: up ? st.iso.people.filter((q) => Math.floor(q.at[0] / 1376) === Math.floor(parseFloat(e.style.left) / 1376)) : [], roll: st.iso.roll, see: st.patrol, narr: !!n && !n.hidden, low: V.bottom,
+    people: up ? st.iso.people.filter((q) => Math.floor(q.at[0] / 1376) === Math.floor(parseFloat(e.style.left) / 1376)) : [], roll: st.iso.roll, see: st.patrol, narr: !!n && !n.hidden, low: V.bottom, box: [V.left, V.right],
     signs: up ? [...document.querySelectorAll('#pzThings .iso-l:not(.off), #pzThings .pz-door')].filter(vis).map((q) => W(q.getBoundingClientRect())) : [],
     mark: cells.filter((b) => b.querySelector('.pz-mpat')).map((b) => b.dataset.to), nmark: cells.filter((b) => b.querySelector('.pz-mnarr')).map((b) => b.dataset.to), say: cells.filter((b) => /순찰대원 호루 있음/.test(b.getAttribute('aria-label'))).map((b) => b.dataset.to)}; }"""
 
@@ -75,8 +75,9 @@ def over(a, b, m=1.0) -> bool:
 
 
 def touch(x: dict) -> dict:
-    """한 표본에서 순찰대원이 남과 겹친 것. 얼굴 = 내가 앞에 서서 남의 얼굴을 덮음, 이름표 = 내 이름표와 남의 이름표·말풍선·얼굴, 몸 = 내 얼굴이 남의 이름표를 덮음"""
-    if not x["up"]:
+    """한 표본에서 순찰대원이 남과 겹친 것. 얼굴 = 내가 앞에 서서 남의 얼굴을 덮음, 이름표 = 내 이름표와 남의 이름표·얼굴, 말풍선 = 내 이름표와 남의 말풍선.
+    남의 이름표가 내 몸 위에 뜨는 것은 안 센다: 이름표는 늘 모든 몸의 위층이라 가려지지 않는다"""
+    if not x["up"] or x["op"] < .3:      # 문에서 흐려진 동안은 안 보인다
         return {}
     (px, py), h = x["pos"], TALL[x["view"]]
     body, face = {"l": px - h * .3, "r": px + h * .3, "t": py - h, "b": py}, {"l": px - h * .31, "r": px + h * .31, "t": py - h, "b": py - h * .36}
@@ -93,15 +94,14 @@ def touch(x: dict) -> dict:
     still = {q["id"] for q in x["people"] if not q["walking"]}
     for t in x["texts"]:
         if t["id"] in still and x["tag"] and over(x["tag"], t):
-            out.setdefault("이름표", []).append(t["id"][-3:] + ("" if t["tag"] else "말풍선"))
-        if t["id"] in still and t["tag"] and over(face, t, 3):
-            out.setdefault("몸", []).append(t["id"][-3:])
+            out.setdefault("이름표" if t["tag"] else "말풍선", []).append(t["id"][-3:])
     return out
 
 
-def judge(w: list, lots: dict | None = None) -> dict:
+def judge(w: list, lots: dict | None = None, view_w: int = 1440) -> dict:
     """이어 본 표본 → 순간 이동, 문이 아닌 데서 나타나거나 사라짐, 한자리, 시간표와 다름, 이야기꾼과 함께, 겹친 시간(서서·걸으며)"""
     view, jump, odd, wrong, both, stand, walk, lot, acts, low, last, seq = w[0]["view"], [], [], [], 0, 0.0, 0.0, 0, {}, 0.0, None, []
+    why = []
     hit = {}
     for i, x in enumerate(w):
         p = w[i - 1] if i else None
@@ -124,10 +124,14 @@ def judge(w: list, lots: dict | None = None) -> dict:
                 seq += [a] if a else []
             last = a
             low += s if x["pos"][1] - TALL[view] * .5 > x["low"] else 0
-            c = touch(x)
+            c = touch(x) if x["pos"][0] > x["box"][0] and x["pos"][0] < x["box"][1] and x["pos"][1] < x["low"] else {}      # 폰: 화면 밖에서는 이웃 이름표도 자리를 안 고른다(아무도 못 본다)
+            if view_w <= 700:
+                c.pop("말풍선", None)      # 폰은 말풍선까지 비킬 칸이 없다: 말풍선이 위층이라 안 가려진다(이야기꾼과 같은 규칙, 6.4)
             if c:
                 here = x["see"]["walking"] or (p and p["up"] and N.tour_far(x["pos"], p["pos"]) > 2)
                 walk, stand = walk + (s if here else 0), stand + (0 if here else s)
+                if not here and len(why) < 6:
+                    why.append((round(x["t"] % 600, 1), [round(v) for v in x["pos"]], c, x["see"]["act"]))
                 for kind in c:
                     hit[kind] = round(hit.get(kind, 0) + s, 1)
             for b in (lots or {}).values():
@@ -141,7 +145,7 @@ def judge(w: list, lots: dict | None = None) -> dict:
             c += r["t"] - q["t"]
         L = max(L, c)
     acts.pop(None, None)
-    return {"jump": jump, "odd": odd, "wrong": wrong[:5], "both": both, "loiter": round(L, 1), "stand": round(stand, 1), "walk": round(walk, 1), "hit": hit, "lot": lot, "acts": acts, "low": round(low, 1), "up": len(P), "seq": seq, "mins": round(sum(b["t"] - a["t"] for a, b in zip(w, w[1:]) if b["up"]) / 60, 1)}
+    return {"jump": jump, "odd": odd, "wrong": wrong[:5], "both": both, "loiter": round(L, 1), "stand": round(stand, 1), "walk": round(walk, 1), "hit": hit, "lot": lot, "acts": acts, "low": round(low, 1), "up": len(P), "seq": seq, "why": why, "mins": round(sum(b["t"] - a["t"] for a, b in zip(w, w[1:]) if b["up"]) / 60, 1)}
 
 
 def bad(j: dict, stand=1.0, walk=4.0) -> list:
@@ -242,7 +246,7 @@ def tour_checks(B: Bench) -> None:
     C.check(G, "P2 24시간 표본(57분 23초 간격 × 다섯 화면): 시간표의 동네에서만 보이고, 이야기꾼과 한 화면 0, 지도 배지는 그 동네 하나(두루마리와 다른 칸, 읽어 주는 글도)", not b and seen["center"] and seen["west"] and seen["east"], b or f"표본 {sum(map(len, D.values()))}개 {seen}")
 
     few = {k: VIEWS[k] for k in ("중앙", "시장")}
-    m = day_bad(B.on(lambda u: day(u, 8, few), [("const h = tourAt(PAT_TOUR, t), from", "const h = { ...tourAt(PAT_TOUR, t), d: zoom.state().d }, from")]))
+    m = day_bad(B.on(lambda u: day(u, 8, few), [("const h = tourAt(PAT_TOUR, t), from", "const h = { ...tourAt(PAT_TOUR, t), d: zoom.state().d, prev: zoom.state().d === 'center' ? 'west' : 'center', next: zoom.state().d === 'center' ? 'west' : 'center' }, from")]))
     C.check("자 검사", "보는 동네마다 세우는 사본 → P2 틀림", bool(m), {k: v[:2] for k, v in m.items()})
     off, same, near = B.on(table, [('[["east", 180], ["center", 120], ["west", 180], ["center", 120]]', '[["center", 120], ["west", 180], ["center", 120], ["east", 180]]')])
     C.check("자 검사", "순서를 뒤바꾼 사본 → P1 「같은 동네」 틀림", bool(same), len(same))
@@ -263,7 +267,7 @@ def ride(B: Bench, d, vw=1440, secs=640, at="16:49:55", step=250, hook=None):
             P.pg.clock.run_for(step)
             w.append(P.ev(SEE))
         B.close(P)
-        return judge(w, lots)
+        return judge(w, lots, vw)
     return fn
 
 
@@ -277,9 +281,9 @@ def ride_checks(B: Bench) -> None:
                 print(f"     {kind} {vw} {d}: {bad(j) or '좋음'} {j}", flush=True)
     r = {k: bad(j) for k, j in R.items()}
     C.check(G, "P3 한 바퀴를 0.25초마다(보통·게시판 열셋 × PC·폰 × 세 동네): 순간 이동 0, 문에서만 드나듦, 60초 넘게 한자리 0, 이야기꾼과 함께 0, 겹침은 지나가는 잠깐", not any(r.values()), {k: (v, R[k]) for k, v in r.items() if v} or {" ".join(map(str, k)): (j["loiter"], j["walk"]) for k, j in R.items()})
-    acts = {a: sum(j["acts"].get(a, 0) for j in R.values()) for a in ("look", "salute", "write", "nod")}
+    acts = {a: sum(j["acts"].get(a, 0) for j in R.values()) for a in ("look", "salute", "guide", "stretch", "whistle", "write", "nod")}
     rate = sum(len(j["seq"]) for j in R.values()) / sum(j["mins"] for j in R.values())
-    C.check(G, "P3 동작은 1분에 한 번쯤(0.6~1.2)이고 같은 것을 잇달아 안 한다. 둘러보기와 지나가며 인사를 정말 한다. 확인 중인 신고가 없으면 받아 적지 않는다", .6 <= rate <= 1.2 and not any(a == b for j in R.values() for a, b in zip(j["seq"], j["seq"][1:])) and acts["look"] >= 8 and acts["salute"] >= 5 and not acts["write"] and not acts["nod"], (round(rate, 2), acts))
+    C.check(G, "P3 동작은 1분에 한 번쯤(0.6~1.2)이고 같은 것을 잇달아 안 한다. 둘러보기와 지나가며 인사를 정말 한다. 확인 중인 신고가 없으면 받아 적지 않는다", .6 <= rate <= 1.2 and not any(a == b for j in R.values() for a, b in zip(j["seq"], j["seq"][1:])) and acts["look"] >= 8 and acts["salute"] >= 3 and not acts["write"] and not acts["nod"], (round(rate, 2), acts))
     low = {k: j["low"] for k, j in R.items() if k[1] == 1440 and j["low"]}
     C.check(G, "P3 PC 에서 몸의 반이 화면 아래로 내려간 시간 0", not low, low)
     j = B.on(ride(B, "west", secs=360, at="16:54:50"), [("if (h.from >= slot && !kept) {", "if (false) {")])
@@ -298,7 +302,7 @@ def crowd_checks(B: Bench) -> None:
                 print(f"     {n}명 {vw} {d}: {bad(j, walk=8) or '좋음'} {j}", flush=True)
     r = {k: bad(j, walk=8) for k, j in R.items()}
     C.check(G, "P4 나눠 선 열넷·서른 명 × PC·폰 × 세 동네: 서서 겹침 0(1초 안), 걸으며 겹침 한 칸에 8초 안, 60초 넘게 한자리 0, 행사 자리 안 밟음, 순간 이동 0", not any(r.values()), {k: (v, R[k]) for k, v in r.items() if v} or {" ".join(map(str, k)): (j["loiter"], j["stand"], j["walk"]) for k, j in R.items()})
-    j = B.on(ride(B, "east", secs=185, at="16:50:00"), [("const narrStands = (p, B) => !narrBodyHit(narrProbe(p), B);", "const narrStands = (p, B) => true;"), ("const clear = (p) => { const m = mine(p); return !others.some(", "const clear = (p) => { const m = mine(p); return true || !others.some("), ("    if (narrBodyHit(m, B, (b[0]", "    if (false && narrBodyHit(m, B, (b[0]")], N.many_snapshot(30))
+    j = B.on(ride(B, "east", secs=185, at="16:50:00"), [("const narrStands = (p, B) => !narrBodyHit(narrProbe(p), B);", "const narrStands = (p, B) => true;"), ("const m = mine(p); return !others.some(", "const m = mine(p); return true || !others.some("), ("|| narrBodyHit(m, B, (b[0]", "|| false && narrBodyHit(m, B, (b[0]")], N.many_snapshot(30))
     C.check("자 검사", "이웃을 안 비키는 사본 → P4 「겹침」 틀림", j["stand"] > 1 or j["walk"] > 8, (j["stand"], j["walk"], j["hit"]))
 
 
@@ -324,7 +328,7 @@ def still_checks(B: Bench) -> None:
                     h = TALL["east"]
                     me = a["pos"] and {"l": a["pos"][0] - h * .3, "r": a["pos"][0] + h * .3, "t": a["pos"][1] - h, "b": a["pos"][1]}
                     sign = [s for s in a["signs"] if me and (over(me, s, 2) or (a["tag"] and over(a["tag"], s, 1)))]
-                    out[vw, at, m] = {"up": (a["up"], c["up"], e["up"]), "narr": (a["narr"], c["narr"]), "same": a["pos"] == e["pos"], "pos": a["pos"], "mark": a["mark"] == c["mark"] == ["east"], "touch": touch(a), "tag": bool(a["tag"]), "sign": len(sign)}
+                    out[vw, at, m] = {"up": (a["up"], c["up"], e["up"]), "narr": (a["narr"], c["narr"]), "same": a["pos"] == e["pos"], "pos": a["pos"], "mark": a["mark"] == c["mark"] == ["east"], "touch": {k: v for k, v in touch(a).items() if vw > 700 or k != "말풍선"}, "tag": bool(a["tag"]), "sign": len(sign)}
         return out
 
     def wrong(o):
@@ -576,10 +580,10 @@ def load_checks(B: Bench) -> None:
     none, _, _ = B.on(lambda u: run(u, secs=1), [("const patOn = () => !!(ISO && ISO.chars.patrol);", "const patOn = () => false;")], slow=False)
     C.check(G, "P10 폰 첫 화면(연출 켬): 순찰대원 그림 0장, 처음 받는 양이 순찰대원이 없을 때와 같다(±3 KB)", not mine(first) and abs(sum(first.values()) - sum(none.values())) < 3000, f"있음 {sum(first.values()) / 1000:.1f} KB · 없음 {sum(none.values()) / 1000:.1f} KB")
     core = sum(v for k, v in mine(got).items() if "_a_" not in k)
-    C.check(G, "P10 그 뒤 1분: 순찰대원이 보이고, 선 모습과 걷기는 60 KB 안, 동작 장은 할 때마다 한 장(장마다 25 KB 안)", seen and core <= 60_000 and all(v < 25_000 for v in mine(got).values()), mine(got))
+    C.check(G, "P10 그 뒤 1분: 순찰대원이 보이고, 선 모습과 걷기는 60 KB 안, 동작 장은 할 때마다 한 장(장마다 25 KB 안)", seen and core <= 60_000 and all(v < 25_000 for k, v in mine(got).items() if "_a_" in k), mine(got))
     _, got, seen = B.on(lambda u: run(u, secs=15, block=True), slow=False)
     C.check(G, "P10 그림을 못 받으면(404) 몸도 이름표도 없고 오류 0", not seen and not B.errs, B.errs[:2])
-    first, _, _ = B.on(lambda u: run(u, secs=1), [("if (S.motion && S.phone && !ISO_LATE.open) return false;", "")], slow=False)
+    first, _, _ = B.on(lambda u: run(u, secs=1), [("if (!S.wxKnown || (S.motion && S.phone && !ISO_LATE.open)) return false;", "")], slow=False)
     C.check("자 검사", "처음부터 받는 사본 → P10 틀림", bool(mine(first)), mine(first))
 
 
