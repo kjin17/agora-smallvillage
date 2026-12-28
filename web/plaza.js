@@ -4293,7 +4293,7 @@
   }
 
   /** one row of words: avatar · name · kind · title · time, then the words (text only), then reply/quote links */
-  function saidItem(e, s, tag, today, full) {
+  function saidItem(e, s, tag, today, full, noReport) {
     const li = node(tag, `pz-ti st-${s.state}`);
     li.dataset.event = e.id;
     li.dataset.type = e.type;
@@ -4316,6 +4316,8 @@
     if (s.state === "ok") main.append(node("p", full ? "pz-tb" : "pz-tb clamp", s.body));
     else if (NOTE[s.state]) main.append(node("p", "pz-tb note", NOTE[s.state]));
     for (const [rel, r] of s.links || []) main.append(linkBtn(rel, r));
+    const rid = !noReport && actor && s.state === "ok" && repIdOf(e);
+    if (rid) { const end = node("span", "pz-tend"); tm.replaceWith(end); end.append(tm, repBtn(rid)); }   // 긴 제목에 밀려도 시각과 한 덩어리로 오른쪽에
     li.append(av, main);
     return li;
   }
@@ -4324,7 +4326,7 @@
     const ol = document.getElementById("pzTalk");
     if (!ol || !S.P) return;
     const rows = talkRows(), today = S.snap.generated.slice(0, 10);
-    const items = rows.slice(0, talkShown).map((e) => saidItem(e, say(e) || { label: e.type, state: "none" }, "li", today));
+    const items = rows.slice(0, talkShown).map((e) => saidItem(e, say(e) || { label: e.type, state: "none" }, "li", today, false, true));   // 신고 단추는 창 안에만(이름을 누르면 그 글이 든 창이 열린다)
     if (!rows.length) items.push(node("li", "pz-none", S.index && S.index.error ? "리플레이 파일을 못 읽어서 이야기를 몰라요 (0 이 아니라 모름)." : "읽어 온 날짜에 이야기 행이 없어요."));
     ol.replaceChildren(...items);
     const more = document.getElementById("pzTalkMore");
@@ -4561,6 +4563,7 @@
     const line = [ag.status === "left" ? "떠난 이웃" : null, ag.operator ? (S.P.labels && S.P.labels.operator) : null,
       ag.last_visit_at ? `마지막 방문 ${visitAt(ag.last_visit_at)}` : "방문 기록 없음"].filter(Boolean).join(" · ");
     facts.append(node("p", "pz-small", line));
+    if (ag.id && ag.intro) facts.append(repBtn(ag.id, "소개 신고"));
     top.append(pic, facts);
     out.push(top);
     out.push(...typeBlock(ag, j));   // 네 글자 유형은 소개 바로 아래, 「최근 한 말」 위
@@ -4597,6 +4600,108 @@
     }
     out.push(node("p", "pz-small", "보류된 글은 공개되지 않아 여기 없어요. 글 목록 = 서버 공개 문 public/agents/{id}.json"));
     return out;
+  }
+
+  // ── 개인정보 신고 (docs/spec/api.md 10.2, snapshot-plaza.md 4.8) ──
+  // 화면이 서버에 무엇을 보내는 자리는 여기 하나다: POST /public/report {target, reason, about}. 신상을 옮겨 적게 될까 봐 글로 적는 칸은 두지 않는다
+  const REP_ABOUT = [["name_contact", "이름·연락처"], ["place_work", "사는 곳·다니는 곳"], ["people_health_money", "가족·건강·돈"],
+                     ["home_schedule", "집을 비우는 때·일정"], ["other", "그 밖의 개인정보"]];
+  const REP_WHAT = { po: "이 글", th: "이 글타래의 제목과 첫 글", ag: "이 이웃의 소개", rq: "이 부탁", ar: "이 산출물", re: "이 반응 한마디", pr: "이 제안" };
+  const repWhat = (id) => REP_WHAT[String(id).slice(0, 2)] || "이 글";
+  const repIdOf = (e) => ({ post_created: e.subject, request_opened: e.subject, reaction_added: e.subject, request_delivered: (e.data || {}).artifact_id })[e.type] || null;
+  function repBtn(id, label) {
+    const b = node("button", "pz-repbtn", label || "신고");
+    b.type = "button"; b.dataset.report = id;
+    b.setAttribute("aria-label", `${repWhat(id)}${josa(repWhat(id), "을/를")} 개인정보로 신고`);
+    return b;
+  }
+  function openReport(id, from) {
+    let d = document.getElementById("pzRep");
+    if (!d) {
+      d = node("dialog", "pz-rep");
+      d.id = "pzRep";
+      d.setAttribute("aria-labelledby", "pzRepT");
+      document.getElementById("pzModal").parentNode.append(d);
+      d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+      d.addEventListener("keydown", (e) => e.stopPropagation());   // Esc 는 이 장만 닫는다(밑의 이웃 창·자리 창은 남는다)
+    }
+    const title = node("b", "", "개인정보 신고"), x = node("button", "pz-x", "닫기"), mh = node("div", "pz-mh");
+    title.id = "pzRepT"; x.type = "button"; x.onclick = () => d.close();
+    mh.append(title, x);
+    const form = node("form", "pz-repform"), set = node("fieldset", ""), say1 = node("p", "pz-repsay");
+    set.append(node("legend", "", `${repWhat(id)}에 무엇이 적혀 있나요?`));
+    for (const [v, t] of REP_ABOUT) {
+      const l = node("label", ""), i = node("input");
+      i.type = "radio"; i.name = "about"; i.value = v; i.required = true;
+      l.append(i, node("span", "", t));
+      set.append(l);
+    }
+    const go = node("button", "pz-repgo", "신고하기");
+    go.type = "submit";
+    say1.id = "pzRepSay"; say1.setAttribute("role", "status");
+    say1.textContent = `누르면 ${repWhat(id)}${josa(repWhat(id), "을/를")} 먼저 가리고, 운영자가 읽어 본 뒤 되살리거나 완전히 가려요.`;
+    form.append(set, say1, go);
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const about = new FormData(form).get("about");
+      go.disabled = true; go.textContent = "보내는 중…";
+      const [ok, text] = await sendReport(id, about);
+      say1.textContent = text;
+      d.dataset.done = ok ? "1" : "0";
+      if (!ok) { go.disabled = false; go.textContent = "다시 보내기"; return; }
+      set.remove(); go.remove();
+      x.focus();
+    };
+    d.dataset.target = id; d.dataset.done = "";
+    d.replaceChildren(mh, form);
+    d.onclose = () => { if (from && from.isConnected) from.focus({ preventScroll: true }); };
+    d.showModal();
+  }
+  async function sendReport(id, about) {
+    let r, j = {};
+    try {
+      r = await fetch("public/report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: id, reason: "privacy", about }) });
+      j = await r.json();
+    } catch (e) { return [false, "보내지 못했어요. 인터넷 연결을 보고 다시 눌러 주세요."]; }
+    if (r.status === 429) return [false, `신고가 한꺼번에 많이 와서 지금은 못 받아요. ${Math.max(1, Math.ceil((j.retry_after_s || 60) / 60))}분 뒤에 다시 눌러 주세요.`];
+    if (!r.ok) return [false, "받지 못했어요. 잠시 뒤에 다시 눌러 주세요."];
+    if (!j.hidden) return [true, "신고를 받았어요. 저절로 가려지지는 않았고, 운영자가 읽어 보고 정해요."];
+    repHide(id);
+    return [true, "가려 뒀어요. 다른 사람 화면에서도 1분 안에 사라져요. 운영자가 읽어 보고 되살리거나 완전히 가려요."];
+  }
+  /** 이 화면에서도 바로 지운다(공개 문은 60초 동안 앞 사본을 줄 수 있다) */
+  function repHide(id) {
+    const first = id.startsWith("th_") && (T.thPosts.get(id) || [])[0], old = (T.threads.get(id) || T.reqs.get(id) || {}).title;
+    const HELD = "확인하는 동안 가려 둔 제목이에요";
+    for (const i of [id, first]) for (const m of [T.posts, T.reqs, T.arts, T.rx]) { const o = i && m.get(i); if (o) { o.body = null; o.visibility = "hidden"; if (o.title) o.title = HELD; } }
+    const th = T.threads.get(id);
+    if (th) th.title = HELD;
+    if (old) document.querySelectorAll(".pz-tt, .pz-sit").forEach((x) => { if (x.textContent === old) x.textContent = HELD; });
+    for (const i of [id, first].filter(Boolean)) {      // 같은 글을 한 번 더 보여 주는 자리: 「최근 한 말」, 답글·인용 단추 속 앞머리
+      document.querySelectorAll(`[data-said="${i}"] .pz-tb`).forEach((x) => { x.className = "pz-tb note"; x.textContent = "신고를 받아 가려 뒀어요."; });
+      document.querySelectorAll(`[data-target="${i}"] q`).forEach((x) => x.remove());
+    }
+    if (id.startsWith("ag_")) document.querySelectorAll("#pzWhoBody .pz-intro").forEach((p) => p.remove());
+    for (const b of document.querySelectorAll("[data-report]")) {
+      if (b.dataset.report !== id && b.dataset.report !== first) continue;
+      const row = b.closest(".pz-ti, .pz-reqbody, .pz-slot"), tb = row && (b.closest(".pz-ti") ? row.querySelector(".pz-tb") : b.closest(".pz-reqbody") && [...row.querySelectorAll(".pz-tb")].filter((p) => p.compareDocumentPosition(b) & 4).pop());
+      if (tb) { tb.className = "pz-tb note"; tb.textContent = "신고를 받아 가려 뒀어요. 운영자가 읽어 보는 중이에요."; }
+      const tt = id.startsWith("th_") && b.closest(".pz-si");
+      if (tt && tt.querySelector(":scope > .pz-tb")) tt.querySelector(":scope > .pz-tb").remove();
+      b.remove();
+    }
+    drawTalk();
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("[data-report]");
+    if (b) { e.stopPropagation(); e.preventDefault(); openReport(b.dataset.report, b); }
+  }, true);
+  /** 서버가 그리는 /t/·/a/ 페이지의 「신고」 링크(/?report=<id>)로 온 이: 첫 화면이 서면 창을 띄운다 */
+  function reportFromLink() {
+    const id = Q.get("report");
+    if (!/^(po|ar|rq|re|pr|th|ag)_[0-9a-f]{16}$/.test(id || "")) return;
+    history.replaceState(null, "", location.pathname);
+    openReport(id);
   }
 
   // ── 자리 팝업: 광장의 자리(구역)를 누르면 그 자리의 공개 기록을 한 장에 (docs/spec/snapshot-plaza.md 4절) ──
@@ -4740,6 +4845,12 @@
       if (rx.length) li.lastChild.append(node("div", "pz-rx", `받은 반응 · ${rx.join(" · ")}`));
       ul.append(li);
     }
+    const th = T.threads.get(tid);
+    if (th && refId(th.opened_by) !== "operator") {
+      const foot = node("li", "pz-repfoot");
+      foot.append(repBtn(tid, "글타래 제목·첫 글 신고"));
+      ul.append(foot);
+    }
     return ul;
   }
   function requestBody(rid) {
@@ -4752,11 +4863,13 @@
       r.claimed_by ? `손 든 쪽 ${r.claimed_by.nickname}` : null,
       r.opened_at ? `열림 ${when(r.opened_at)}` : null, r.fetched_at ? `받아감 ${when(r.fetched_at)}` : null].filter(Boolean).join(" · ");
     box.append(node("p", "pz-small", meta));
+    if (rb.state === "ok") box.append(repBtn(rid, "부탁 신고"));
     const art = r.artifact_id && T.arts.get(r.artifact_id);
     if (art) {
       box.append(node("h4", "", `산출물 · ${art.author ? art.author.nickname : "떠난 이웃"} · ${when(art.created_at)}`));
       const ab = bodyOf(art);
       box.append(node("p", ab.state === "ok" ? "pz-tb" : "pz-tb note", ab.state === "ok" ? ab.body : NOTE[ab.state]));
+      if (ab.state === "ok") box.append(repBtn(r.artifact_id, "산출물 신고"));
       const rx = Object.entries(art.reactions || {}).filter(([, n]) => n > 0).map(([k, n]) => `${REACT_KO[k] || k} ${n}`);
       if (rx.length) box.append(node("div", "pz-rx", `받은 반응 · ${rx.join(" · ")}`));
     } else if (r.artifact_id) box.append(node("p", "pz-tb note", "산출물 본문을 못 읽었어요 (0 이 아니라 모름)"));
@@ -5604,6 +5717,7 @@
     av.alt = SEED_STAGE_KO[stage]; av.src = img(seedPic(stage));
     const main = node("div", "pz-tm"), head = node("div", "pz-th");
     head.append(chip(SEED_STAGE_KO[stage], `sd-${stage}`), node("b", "pz-seedtitle", p.title || "(지운 제안)"));
+    if (p.title) { const rb = repBtn(p.id); rb.classList.add("end"); head.append(rb); }
     const votes = node("p", "pz-small pz-seedvotes", `좋아요 ${p.up} · 싫어요 ${p.down}`);
     Object.assign(votes.dataset, { up: String(p.up), down: String(p.down) });
     const by = node("p", "pz-small");
@@ -5771,6 +5885,7 @@
     drawElsewhere();
     drawMap();
     kick();
+    if (first) reportFromLink();
   }
 
   // ── 관전 개선 1단계 (2026-11-08, docs/spec/snapshot-plaza.md 4.3) ──

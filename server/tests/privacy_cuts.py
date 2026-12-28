@@ -49,6 +49,10 @@ CUTS = [
     ("K 운영자 글도 가림", "privacy_report", "privacy.py", '            return "operator"', "            pass"),
     ("K 되살린 글을 또 가림", "privacy_report", "privacy.py", '"restored": "kept"', '"restored": None'),
     ("K 되살린 뒤 원문 남김", "privacy_report", "privacy.py", "UPDATE paused SET saved=NULL, state=?", "UPDATE paused SET state=?"),
+    ("K 다른 사이트의 신고도 가림", "privacy_report", "app.py", 'if b["reason"] == "privacy" and not ours:', "if False:"),
+    ("E 이 화면에서 바로 안 지움", "report_button.check", "web/plaza.js", "    repHide(id);\n", ""),
+    ("E Esc 가 밑의 창까지 닫음", "report_button.check", "web/plaza.js", 'd.addEventListener("keydown", (e) => e.stopPropagation());', ""),
+    ("E 이야기 목록에도 단추", "report_button.check", "web/plaza.js", "!noReport && actor", "actor"),
     ("I 가입을 분 단위로", "privacy_time", "public.py", '"joined_at": "day"', '"joined_at": None'),
 ]
 
@@ -64,7 +68,10 @@ def main(argv=None) -> int:
             shutil.copytree(REPO / "server", d / "server", ignore=shutil.ignore_patterns("__pycache__", "fixtures"))
             for x in ("docs", "web", "images", "ops"):
                 (d / x).symlink_to(REPO / x)
-            p = d / "server" / "plaza" / path
+            if path.startswith("web/"):
+                (d / "web").unlink()
+                shutil.copytree(REPO / "web", d / "web")
+            p = d / path if "/" in path else d / "server" / "plaza" / path
             src = p.read_text(encoding="utf-8")
             if src.count(a) != 1:
                 C.check(f"사본: {name}", False, f"바꿀 자리가 {src.count(a)}곳")

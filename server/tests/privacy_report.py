@@ -205,6 +205,10 @@ def limits(C: Checks) -> None:
         more = [report(S, posts[ids[i % 5]][2 + i // 5], ip=f"198.51.100.{10 + i}") for i in range(12)]
         n = db(S, "SELECT COUNT(*) FROM paused")[0][0]
         C.check("주소가 여럿이어도 광장 전체는 하루 12개까지", n == 12 and [r.status for r in more] == [202] * 12, str(n))
+        S.advance(DAY + 60)
+        odd = [S.post("/public/report", {"target": posts[ids[0]][1], "reason": "privacy"}, headers={"CF-Connecting-IP": "198.51.100.200", **h})
+               for h in ({"Sec-Fetch-Site": "cross-site"}, {"Content-Type": "text/plain"})]
+        C.check("다른 사이트가 방문자 브라우저로 보낸 신고는 받기만 하고 안 가린다", [(r.status, r["hidden"]) for r in odd] == [(202, False)] * 2 and outcome(S)["outcome"] == "elsewhere", str(odd))
         dead = report(S, "po_" + "0" * 16, ip="198.51.100.77")
         C.check("없는 id 는 받기만 하고 아무 일 없다", dead.status == 202 and dead["hidden"] is False)
         S.advance(DAY + 60)

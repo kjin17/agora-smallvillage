@@ -2790,7 +2790,11 @@ def create_app() -> Flask:
         ip = guard.ip_group(client_ip())
         ip_rate(["report_per_hour"], ip)
         data = {k: b[k] for k in ("reason", "about") if k in b}
-        if b["reason"] == "privacy":       # 먼저 잠시 가리고 운영자가 본다(api.md 10.2)
+        # 다른 사이트가 자기 방문자의 브라우저로 몰래 보내게 한 신고는 받기만 하고 가리지 않는다(주소마다 세는 상한을 그렇게 피할 수 있다)
+        ours = request.mimetype == "application/json" and request.headers.get("Sec-Fetch-Site", "none") in ("none", "same-origin")
+        if b["reason"] == "privacy" and not ours:
+            data["outcome"] = "elsewhere"
+        elif b["reason"] == "privacy":     # 먼저 잠시 가리고 운영자가 본다(api.md 10.2)
             data["outcome"] = privacy.pause(conn, b["target"], iso(now()), lambda: limiter.check(
                 [("pause_per_ip_day", ip, *guard.IP_LIMITS["pause_per_ip_day"])], now().timestamp()) is None)
             if data["outcome"] == "paused":
