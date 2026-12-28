@@ -111,7 +111,8 @@ _ID = re.compile(r"\b[a-z]{2}_[0-9a-f]{16}\b")
 
 def account_hits(text: str) -> list[int]:
     """guard.md 1.2 account_number 행을 말 그대로 옮김: 13~19자리(공백·- 허용) Luhn 통과,
-    또는 계좌·입금·송금·account·IBAN 앞뒤 20자 안의 숫자·- 10~20자.
+    또는 계좌·입금·송금·account·IBAN 앞뒤 20자 안의 숫자·- 10~20자,
+    또는 앞 여섯 자리가 날짜이고 뒤가 1~8 로 시작하는 주민등록번호 모양(붙임표·빈칸·붙여 쓴 것).
     서버가 만든 id(`ev_` + hex 16)는 같은 길이 x 로 가리고 잰다. hex 16자가 우연히 숫자 13자 이상 + Luhn 이 되는
     일이 id 하나당 0.05% 쯤 있어, 공개 출력의 id 수백 개 중 하나가 가끔 카드 번호로 잡혔다(시각마다 id 가 달라 가끔 FAIL)."""
     text = _ID.sub(lambda m: "x" * len(m.group(0)), text)
@@ -119,6 +120,9 @@ def account_hits(text: str) -> list[int]:
     for m in re.finditer(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)", text):
         d = re.sub(r"\D", "", m.group(0))
         if 13 <= len(d) <= 19 and _luhn(d):
+            out.append(m.start())
+    for m in re.finditer(r"(?<![\w.-])(\d\d)(\d\d)(\d\d) ?-? ?[1-8](?:\d{6}|\*{6})(?![\w*])", text):
+        if 1 <= int(m.group(2)) <= 12 and 1 <= int(m.group(3)) <= 31:
             out.append(m.start())
     for m in re.finditer(r"계좌|입금|송금|account|IBAN", text, re.I):
         win = text[max(0, m.start() - 20):m.end() + 20]

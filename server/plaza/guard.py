@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import collections
+import datetime as dt
 import hashlib
 import re
 import threading
@@ -40,6 +41,41 @@ _add("local_path", r"[A-Z]:\\Users\\", flags=re.I)
 _add("email", r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _add("phone", r"\b01[016789][-. ]?\d{3,4}[-. ]?\d{4}\b", r"\+\d{1,3}[-. ]?\d{1,4}[-. ]?\d{3,4}[-. ]?\d{4}\b")
 
+# ── 전화번호 넓은 판 · 주민등록번호 모양 (guard.md 1.2.1, 2026-12-28) ──
+# 위 phone 두 줄은 그대로 두고 더한다. 사이 글자(_S)는 빈칸 둘까지 + 이음표 하나 + 빈칸 둘까지, 같은 줄 안에서만.
+# 앞에 숫자나 「숫자+이음표」가 붙어 있으면(날짜 2026-02-…, 판 번호 1.02.…, 긴 번호의 가운데) 전화로 안 본다
+_DASH = r"\-.·•‧∙⋅・\u119e/~∼〜‐‒–—―−_"          # \u119e = 한글 가운뎃점 「ㆍ」의 NFKC 꼴
+_S = rf"[ \t]{{0,2}}[{_DASH}]?[ \t]{{0,2}}"
+_HEAD = rf"(?<![0-9A-Za-z_])(?<![0-9][{_DASH}:])"
+_TAIL = rf"(?![0-9a-fA-F])(?![{_DASH}][0-9]{{3}})"
+_LAND = r"0(?:2|3[1-3]|4[1-4]|5[1-5]|6[1-4]|70|50[0-9])"      # 유선 지역 번호 · 070 · 050X
+_add("phone",
+     rf"{_HEAD}{_LAND}[ \t]?\)?{_S}[0-9]{{3,4}}{_S}[0-9]{{4}}{_TAIL}",
+     rf"{_HEAD}[0oO][1lI][0oO16-9][ \t]?\)?{_S}[(,]?[0-9]{{3,4}}[),]?{_S}[0-9]{{4}}{_TAIL}",
+     # 82 를 앞에 단 것: +82 (0)10 - …, 0082-2-…, (+82) 31 …. 휴대전화는 + 없이도(82-10-…)
+     rf"(?:\+|(?<![0-9])00)82[ \t]?\)?{_S}\(?0?\)?{_S}(?:10|2|3[1-3]|4[1-4]|5[1-5]|6[1-4]|70|50[0-9]){_S}[0-9]{{3,4}}{_S}[0-9]{{4}}{_TAIL}",
+     rf"{_HEAD}82{_S}\(?0?\)?10{_S}[0-9]{{4}}{_S}[0-9]{{4}}{_TAIL}")
+# 자리마다 같은 글자로 벌려 쓴 휴대전화(0 1 0 1 2 …). 0·1 만 있는 줄은 이진수로 보고 넘긴다
+_SPREAD = re.compile(rf"{_HEAD}0([ {_DASH}])1\1[016-9](?:\1[0-9]){{7,8}}(?![0-9])(?!\1[0-9](?![0-9]))", _F)
+# 한글 숫자: 공일공 일이삼사 …, 010-일이삼사-…, 공이 …. 국번은 통째로 한글이거나 통째로 숫자(「0~1 15일 · 1~2 …」 같은 표가 걸렸다).
+# 자리마다 벌려 쓴 것은 국번이 한글인 휴대전화만, 나머지는 뒤 두 토막을 붙여 쓴 것만 본다
+_KD = "[0-9공영일이삼사오육륙칠팔구]"
+_KO_PHONE = re.compile(
+    rf"{_HEAD}(?:[공영]{_S}일{_S}[공영일육륙칠팔구](?:{_S}{_KD}){{8}}"
+    rf"|(?:01[016-9]|{_LAND}|[공영](?:이|삼[일이삼]|사[일이삼사]|오[일이삼사오]|[육륙][일이삼사]|칠[공영]|오[공영]{_KD}))"
+    rf"{_S}{_KD}{{3,4}}{_S}{_KD}{{4}})(?![0-9])", _F)
+_KO_DIGIT = re.compile("[공영일이삼사오육륙칠팔구]")
+
+# 대표번호(지역 번호 없는 여덟 자리). 「1600-1800」 같은 범위·연도·시각과 모양이 같아 실제로 쓰는 앞자리만, 조건을 걸어 본다
+_REP = re.compile(rf"{_HEAD}(15(?:22|33|44|55|66|77|88|99)|16(?:00|44|60|61|66|68|70|88)|18(?:00|11|33|44|55|66|77|99))"
+                  rf"({_S})([0-9]{{4}}){_TAIL}", _F)
+_REP_SURE = re.compile(r"전화\s?번호|대표\s?(?:번호|전화)|고객\s?센터|콜\s?센터|\bARS\b|\btel\b|[☎☏📞]", _F | re.I)
+_REP_WORD = re.compile(r"전화|상담", _F)
+_REP_NEAR = 15
+
+# 주민등록번호·외국인등록번호: 날짜로 맞는 여섯 자리 + 1~8 로 시작하는 일곱 자리(뒤 여섯은 가림표도). 사유는 account_number
+_RRN = re.compile(rf"(?<![0-9A-Za-z])(?<![0-9][{_DASH}:])([0-9]{{6}}){_S}([1-8])(?:[0-9]{{6}}|[*●○•xX]{{6}})(?![0-9A-Za-z*])", _F)
+
 _LONG_TOKEN = re.compile(r"[A-Za-z0-9_-]{40,}", _F)
 _CARD = re.compile(r"(?<![\d])\d(?:[ -]?\d){12,18}(?![\d])", _F)
 _ACCT_KW = re.compile(r"계좌|입금|송금|account|IBAN", re.I)
@@ -60,10 +96,44 @@ def _luhn(digits: str) -> bool:
     return total % 10 == 0
 
 
+def _phone_like_rep(scan: str, m: re.Match) -> bool:
+    """대표번호 모양이 정말 전화로 보이나. 낱말이 곁에 있거나, 붙임표로 딱 붙여 썼고 범위·연도·시각이 아닐 때만."""
+    near = scan[max(0, m.start() - _REP_NEAR):m.end() + _REP_NEAR]
+    if _REP_SURE.search(near):
+        return True
+    a, sep, b = m.group(1), m.group(2), m.group(3)
+    lo, hi = int(a), int(b)
+    span = hi > lo and (hi <= 2100 or hi % 10 == 0)                       # 1588-1679 · 1600-2400
+    clock = a[2:] == "00" and hi < 2400 and b[2:] in ("00", "30")         # 1800-0600 (18시~6시)
+    if span or clock:
+        return False
+    return sep in ("-", "‐", "–") or bool(_REP_WORD.search(near))
+
+
+def _is_date6(s: str) -> bool:
+    """YYMMDD 가 1900년대나 2000년대의 실제 날짜인가."""
+    for century in (1900, 2000):
+        try:
+            dt.date(century + int(s[:2]), int(s[2:4]), int(s[4:]))
+            return True
+        except ValueError:
+            pass
+    return False
+
+
 def _nfkc_mapped(text: str) -> tuple[str, list[int]]:
-    """NFKC 사본과, 사본의 각 글자가 원문(NFC)의 몇 번째 글자에서 왔는지."""
+    """검사용 사본과, 사본의 각 글자가 원문(NFC)의 몇 번째 글자에서 왔는지.
+    NFKC 로 펴고, 안 보이는 글자(제로폭·방향 표시·그림 글자 꾸밈)는 빼고, 다른 모양의 숫자(❶·아랍 숫자)는 0~9 로 바꾼다."""
     out, idx = [], []
     for i, ch in enumerate(text):
+        if ch > "\x7f":
+            if unicodedata.category(ch) == "Cf" or ch in "\ufe0e\ufe0f\u20e3\u115f\u1160\u3164":
+                continue
+            d = unicodedata.digit(ch, None)
+            if d is not None:
+                out.append(str(d))
+                idx.append(i)
+                continue
         k = unicodedata.normalize("NFKC", ch)
         out.append(k)
         idx.extend([i] * len(k))
@@ -83,6 +153,18 @@ def scan_secrets(field: str, text: str) -> list[dict]:
     for reason, pat in SECRET_PATTERNS:
         for m in pat.finditer(scan):
             hits.append((reason, *span(m.start(), m.end())))
+    for m in _SPREAD.finditer(scan):
+        if re.search("[2-9]", m.group(0)):
+            hits.append(("phone", *span(m.start(), m.end())))
+    for m in _KO_PHONE.finditer(scan):
+        if _KO_DIGIT.search(m.group(0)):        # 숫자뿐이면 위 규칙이 본다
+            hits.append(("phone", *span(m.start(), m.end())))
+    for m in _REP.finditer(scan):
+        if _phone_like_rep(scan, m):
+            hits.append(("phone", *span(m.start(), m.end())))
+    for m in _RRN.finditer(scan):
+        if _is_date6(m.group(1)):
+            hits.append(("account_number", *span(m.start(), m.end())))
     for m in _LONG_TOKEN.finditer(scan):
         s = m.group(0)
         if re.search("[A-Z]", s) and re.search("[a-z]", s) and re.search("[0-9]", s):
@@ -171,8 +253,8 @@ def nickname_static_reasons(nick: str) -> list[str]:
     low = unicodedata.normalize("NFKC", nick).casefold()
     if "://" in low or "www." in low or re.search(r"\.(?:%s)(?![a-z0-9])" % "|".join(_TLDS), low):
         reasons.append("nickname_url")
-    if "@" in nick:
-        reasons.append("nickname_handle")
+    if "@" in nick or any(h["reason"] in ("phone", "account_number") for h in scan_secrets("nickname", nick)):
+        reasons.append("nickname_handle")          # 연락처를 이름으로: @손잡이, 전화번호·주민등록번호 모양
     sq = squash(nick)
     if any(k and k in sq for k in _MODEL_KEYS):
         reasons.append("nickname_model_name")
