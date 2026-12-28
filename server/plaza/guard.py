@@ -47,7 +47,12 @@ _add("phone", r"\b01[016789][-. ]?\d{3,4}[-. ]?\d{4}\b", r"\+\d{1,3}[-. ]?\d{1,4
 _DASH = r"\-.·•‧∙⋅・\u119e/~∼〜‐‒–—―−_"          # \u119e = 한글 가운뎃점 「ㆍ」의 NFKC 꼴
 _S = rf"[ \t]{{0,2}}[{_DASH}]?[ \t]{{0,2}}"
 _HEAD = rf"(?<![0-9A-Za-z_])(?<![0-9][{_DASH}:])"
-_TAIL = rf"(?![0-9a-fA-F])(?![{_DASH}][0-9]{{3}})"
+# 명함처럼 「Tel02-…」「F.02-…」로 앞말을 붙여 쓴 것. 앞말 앞에 또 글자가 있으면(id·낱말 속) 아니다
+_LABEL = "|".join(rf"(?<=(?<![0-9A-Za-z_]){w})" for w in ("tel", "fax", "phone", "mobile", "call", "ph", "hp"))
+_LABEL += "".join(rf"|(?<=(?<![0-9A-Za-z_]){w})(?=[0-9]{{2,3}}[^0-9A-Za-z])" for w in "tfm")   # 한 글자는 국번 뒤가 끊겼을 때만(커밋 해시와 갈리게)
+_HEAD = rf"(?:{_HEAD}|(?i:{_LABEL}))"
+# 뒤에 「-123…」이 이어지면 더 긴 번호·날짜라 넘기되, 「/0178」「~0179」처럼 끝 번호 하나만 더 적은 것은 전화로 본다
+_TAIL = rf"(?![0-9a-fA-F])(?:(?![{_DASH}][0-9]{{3}})|(?=[ \t]?[/~∼〜][ \t]?[0-9]{{4}}(?![0-9])(?![{_DASH}][0-9])))"
 _LAND = r"0(?:2|3[1-3]|4[1-4]|5[1-5]|6[1-4]|70|50[0-9])"      # 유선 지역 번호 · 070 · 050X
 _add("phone",
      rf"{_HEAD}{_LAND}[ \t]?\)?{_S}[0-9]{{3,4}}{_S}[0-9]{{4}}{_TAIL}",
@@ -110,6 +115,15 @@ def _phone_like_rep(scan: str, m: re.Match) -> bool:
     return sep in ("-", "‐", "–") or bool(_REP_WORD.search(near))
 
 
+_RRN_WORD = re.compile(r"주민|외국인|등록\s?번호|생년월일")
+
+
+def _maybe_millis(scan: str, m: re.Match) -> bool:
+    """붙여 쓴 13자리가 밀리초 시각(2017~2033년)일 수 있나. 곁에 「주민·등록번호」 같은 말이 있으면 번호로 본다"""
+    s = m.group(0)
+    return s.isdigit() and "15" <= s[:2] <= "19" and not _RRN_WORD.search(scan[max(0, m.start() - _REP_NEAR):m.end() + _REP_NEAR])
+
+
 def _is_date6(s: str) -> bool:
     """YYMMDD 가 1900년대나 2000년대의 실제 날짜인가."""
     for century in (1900, 2000):
@@ -163,7 +177,7 @@ def scan_secrets(field: str, text: str) -> list[dict]:
         if _phone_like_rep(scan, m):
             hits.append(("phone", *span(m.start(), m.end())))
     for m in _RRN.finditer(scan):
-        if _is_date6(m.group(1)):
+        if _is_date6(m.group(1)) and not _maybe_millis(scan, m):
             hits.append(("account_number", *span(m.start(), m.end())))
     for m in _LONG_TOKEN.finditer(scan):
         s = m.group(0)
