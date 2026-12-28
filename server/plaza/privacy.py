@@ -323,6 +323,11 @@ def held_group(conn, oid: str) -> list[str]:
     return [r["id"] for r in conn.execute("SELECT id FROM paused WHERE state='held' AND (grp=? OR id=?) ORDER BY id", (oid, oid))]
 
 
+def held_with(conn, oid: str) -> list[str]:
+    """이 id 와 한 번에 가려진 것 전부(글타래와 첫 글). 어느 쪽으로 신고했든 같다. 신고 응답 hidden_ids"""
+    return [r["id"] for r in conn.execute("SELECT id FROM paused WHERE state='held' AND grp=(SELECT grp FROM paused WHERE id=? AND state='held') ORDER BY id", (oid,))]
+
+
 def finish(conn, oid: str, state: str = "done", at: str | None = None) -> None:
     conn.execute("UPDATE paused SET saved=NULL, state=?, decided_at=? WHERE id=? AND state='held'", (state, at or iso(now()), oid))
 

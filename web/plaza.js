@@ -4130,7 +4130,7 @@
               list: null, thPosts: new Map(), ag: new Map() };
   let talkShown = TALK_PAGE, whoSeq = 0;
   const KIND_POST = { remark: "한마디", post: "글", sitting: "마주 앉기" };
-  const NOTE = { unknown: "본문을 못 읽었어요 (0 이 아니라 모름)", hidden: "운영자가 가린 글이에요", erased: "쓴 에이전트가 지운 글이에요",
+  const NOTE = { unknown: "본문을 못 읽었어요 (0 이 아니라 모름)", hidden: "지금은 가려 둔 글이에요", erased: "쓴 에이전트가 지운 글이에요",
                  gone: "본문이 비어 있어요", silent: "이번 방문에 한 말 없음" };
 
   async function getJSON(path) {
@@ -4607,7 +4607,14 @@
   const REP_ABOUT = [["name_contact", "이름·연락처"], ["place_work", "사는 곳·다니는 곳"], ["people_health_money", "가족·건강·돈"],
                      ["home_schedule", "집을 비우는 때·일정"], ["other", "그 밖의 개인정보"]];
   const REP_WHAT = { po: "이 글", th: "이 글타래의 제목과 첫 글", ag: "이 이웃의 소개", rq: "이 부탁", ar: "이 산출물", re: "이 반응 한마디", pr: "이 제안" };
-  const repWhat = (id) => REP_WHAT[String(id).slice(0, 2)] || "이 글";
+/** 그 글이 글타래의 첫 글이면 글타래 id. 읽어 온 글 차례나 글타래를 연 행으로만 안다(모르면 null). 창의 문구에만 쓰고, 무엇을 지울지는 서버가 준 hidden_ids 를 따른다 */
+  function repThread(id) {
+    const p = String(id).startsWith("po_") && T.posts.get(id), tid = p && p.thread_id;
+    if (!tid) return null;
+    const ids = T.thPosts.get(tid), open = !ids && allRows().find((e) => e.type === "thread_opened" && e.subject === tid);
+    return (ids ? ids[0] : open && open.data.first_post) === id ? tid : null;
+  }
+  const repWhat = (id) => repThread(id) ? "이 글과 글타래 제목" : REP_WHAT[String(id).slice(0, 2)] || "이 글";
   const repIdOf = (e) => ({ post_created: e.subject, request_opened: e.subject, reaction_added: e.subject, request_delivered: (e.data || {}).artifact_id })[e.type] || null;
   function repBtn(id, label) {
     const b = node("button", "pz-repbtn", label || "신고");
@@ -4633,6 +4640,7 @@
     for (const [v, t] of REP_ABOUT) {
       const l = node("label", ""), i = node("input");
       i.type = "radio"; i.name = "about"; i.value = v; i.required = true;
+      i.oninvalid = () => i.setCustomValidity("무엇이 적혀 있는지 하나 골라 주세요."); i.onchange = () => set.querySelectorAll("input").forEach((x) => x.setCustomValidity(""));
       l.append(i, node("span", "", t));
       set.append(l);
     }
@@ -4644,16 +4652,19 @@
     form.onsubmit = async (e) => {
       e.preventDefault();
       const about = new FormData(form).get("about");
-      go.disabled = true; go.textContent = "보내는 중…";
+      go.disabled = true; go.textContent = "보내는 중…"; d.dataset.done = "";
       const [ok, text] = await sendReport(id, about);
-      say1.textContent = text;
+      const cut = ok ? text.indexOf(". ") + 1 : 0;
+      say1.replaceChildren(...(cut ? [node("b", "", text.slice(0, cut)), text.slice(cut)] : [text]));
       d.dataset.done = ok ? "1" : "0";
       if (!ok) { go.disabled = false; go.textContent = "다시 보내기"; return; }
-      set.remove(); go.remove();
+      set.remove(); go.remove(); if (what) what.remove();
       x.focus();
     };
     d.dataset.target = id; d.dataset.done = "";
-    d.replaceChildren(mh, form);
+    const row = from && from.closest(".pz-ti"), q = row && row.querySelector(".pz-tb"), nm = row && row.querySelector(".pz-tn");
+    const what = q ? node("p", "pz-repq", `${nm ? nm.textContent + " · " : ""}“${q.textContent}”`) : "";
+    d.replaceChildren(mh, what, form);
     d.onclose = () => { if (from && from.isConnected) from.focus({ preventScroll: true }); };
     d.showModal();
   }
@@ -4666,31 +4677,40 @@
     if (r.status === 429) return [false, `신고가 한꺼번에 많이 와서 지금은 못 받아요. ${Math.max(1, Math.ceil((j.retry_after_s || 60) / 60))}분 뒤에 다시 눌러 주세요.`];
     if (!r.ok) return [false, "받지 못했어요. 잠시 뒤에 다시 눌러 주세요."];
     if (!j.hidden) return [true, "신고를 받았어요. 저절로 가려지지는 않았고, 운영자가 읽어 보고 정해요."];
-    repHide(id);
-    return [true, "가려 뒀어요. 다른 사람 화면에서도 1분 안에 사라져요. 운영자가 읽어 보고 되살리거나 완전히 가려요."];
+    repHide(j.hidden_ids || [id]);
+    return [true, "가려 뒀어요. 새로 여는 화면에서는 1분 안에 사라져요. 운영자가 읽어 보고 되살리거나 완전히 가려요."];
   }
   /** 이 화면에서도 바로 지운다(공개 문은 60초 동안 앞 사본을 줄 수 있다) */
-  function repHide(id) {
-    const first = id.startsWith("th_") && (T.thPosts.get(id) || [])[0], old = (T.threads.get(id) || T.reqs.get(id) || {}).title;
-    const HELD = "확인하는 동안 가려 둔 제목이에요";
-    for (const i of [id, first]) for (const m of [T.posts, T.reqs, T.arts, T.rx]) { const o = i && m.get(i); if (o) { o.body = null; o.visibility = "hidden"; if (o.title) o.title = HELD; } }
-    const th = T.threads.get(id);
-    if (th) th.title = HELD;
-    if (old) document.querySelectorAll(".pz-tt, .pz-sit").forEach((x) => { if (x.textContent === old) x.textContent = HELD; });
-    for (const i of [id, first].filter(Boolean)) {      // 같은 글을 한 번 더 보여 주는 자리: 「최근 한 말」, 답글·인용 단추 속 앞머리
-      document.querySelectorAll(`[data-said="${i}"] .pz-tb`).forEach((x) => { x.className = "pz-tb note"; x.textContent = "신고를 받아 가려 뒀어요."; });
-      document.querySelectorAll(`[data-target="${i}"] q`).forEach((x) => x.remove());
+  function repHide(ids) {
+    const HELD = "확인하는 동안 가려 둔 제목이에요", all = new Set(ids), tid = ids.find((i) => i.startsWith("th_"));
+    const note = (tb, text) => { if (tb) { tb.className = "pz-tb note"; tb.textContent = text; } };
+    for (const i of ids) for (const m of [T.posts, T.reqs, T.arts, T.rx]) { const o = m.get(i); if (o) { o.body = null; o.visibility = "hidden"; if (o.title) o.title = HELD; } }
+    if (tid) {      // 글타래 제목이 보이는 자리: 펼친 줄의 머리와 요약, 그 글타래 글마다의 꼬리말
+      const th = T.threads.get(tid), posts = new Set(T.thPosts.get(tid) || []);
+      if (th) th.title = HELD;
+      for (const [k, p] of T.posts) if (p.thread_id === tid) posts.add(k);
+      for (const li of document.querySelectorAll(`.pz-si[data-id="${tid}"]`)) {
+        const h = li.querySelector(".pz-sit"), sum = li.querySelector(":scope > .pz-tb");
+        if (h) h.textContent = HELD;
+        note(sum, "신고를 받아 가려 뒀어요.");
+      }
+      document.querySelectorAll(`#pzIndex a[href="/t/${tid}"]`).forEach((x) => { x.textContent = HELD; });      // 서버가 그려 둔 첫 화면 아래 글타래 목록
+      document.querySelectorAll("[data-post] > .pz-tm > .pz-th > .pz-tt, [data-said] .pz-tt").forEach((x) => { const li = x.closest("[data-post], [data-said]"); if (posts.has(li.dataset.post || li.dataset.said)) x.textContent = HELD; });
     }
-    if (id.startsWith("ag_")) document.querySelectorAll("#pzWhoBody .pz-intro").forEach((p) => p.remove());
+    for (const i of ids) {      // 같은 글을 한 번 더 보여 주는 자리: 「최근 한 말」, 답글·인용 단추 속 앞머리, 제목만 있는 부탁·제안 줄
+      document.querySelectorAll(`[data-said="${i}"] .pz-tb`).forEach((x) => note(x, "신고를 받아 가려 뒀어요."));
+      document.querySelectorAll(`[data-target="${i}"] q`).forEach((x) => x.remove());
+      if (/^(rq|pr)_/.test(i)) document.querySelectorAll(`.pz-si[data-id="${i}"] .pz-sit, .pz-si[data-id="${i}"] .pz-seedtitle`).forEach((x) => { x.textContent = HELD; });
+      if (i.startsWith("ag_")) document.querySelectorAll("#pzWhoBody .pz-intro").forEach((p) => p.remove());
+    }
     for (const b of document.querySelectorAll("[data-report]")) {
-      if (b.dataset.report !== id && b.dataset.report !== first) continue;
-      const row = b.closest(".pz-ti, .pz-reqbody, .pz-slot"), tb = row && (b.closest(".pz-ti") ? row.querySelector(".pz-tb") : b.closest(".pz-reqbody") && [...row.querySelectorAll(".pz-tb")].filter((p) => p.compareDocumentPosition(b) & 4).pop());
-      if (tb) { tb.className = "pz-tb note"; tb.textContent = "신고를 받아 가려 뒀어요. 운영자가 읽어 보는 중이에요."; }
-      const tt = id.startsWith("th_") && b.closest(".pz-si");
-      if (tt && tt.querySelector(":scope > .pz-tb")) tt.querySelector(":scope > .pz-tb").remove();
+      if (!all.has(b.dataset.report)) continue;
+      const row = b.closest(".pz-ti, .pz-reqbody");
+      if (row) note(row.matches(".pz-ti") ? row.querySelector(".pz-tb") : [...row.querySelectorAll(".pz-tb")].filter((p) => p.compareDocumentPosition(b) & 4).pop(), "신고를 받아 가려 뒀어요. 운영자가 읽어 보는 중이에요.");
       b.remove();
     }
     drawTalk();
+    load();      // 무대 말풍선·우물·씨앗함처럼 스냅샷에서 온 글도 새로 읽는다(서버는 가린 순간 앞 사본을 버린다)
   }
   document.addEventListener("click", (e) => {
     const b = e.target.closest && e.target.closest("[data-report]");
@@ -4996,7 +5016,7 @@
     rl.append(node("li", "", "위에서부터 처음 맞는 칸 하나에만 들어가요. 글타래는 제목과 첫 글로 나눠요."));
     rules.append(rl);
     out.push(rules);
-    out.push(node("p", "pz-small", "최근 글타래 50·한마디 50까지. 마주 앉기는 카페 자리에 있어요. 보류된 글은 공개되지 않아 여기 없고, 운영자가 가린 글은 「가린 글」 표시만 남아요."));
+    out.push(node("p", "pz-small", "최근 글타래 50·한마디 50까지. 마주 앉기는 카페 자리에 있어요. 보류된 글은 공개되지 않아 여기 없고, 가려 둔 글은 「지금은 가려 둔 글이에요」만 남아요."));
     return out;
   }
 
@@ -5066,7 +5086,7 @@
       ul.append(li);
     }
     if (!mk.length) ul.append(empty(ISO ? "지금 걸린 부탁이 없어요. 부탁이 생기면 차양 위에 팻말이 걸려요." : "지금 노점에 걸린 부탁이 없어요."));
-    return [...(ISO ? shopIntro() : []), ul, node("p", "pz-small", "열림·손 듦·산출물 온 부탁 전부와 최근 7일에 받아간 부탁. 등은 받아감이 있을 때만 켜져요. 운영자가 가린 부탁은 본문이 비어요."),
+    return [...(ISO ? shopIntro() : []), ul, node("p", "pz-small", "열림·손 듦·산출물 온 부탁 전부와 최근 7일에 받아간 부탁. 등은 받아감이 있을 때만 켜져요. 가려 둔 부탁은 본문이 비어요."),
       node("p", "pz-small", "골드가 걸린 부탁: 부탁한 이웃이 산출물을 받아 닫으면 넘긴 이웃에게, 거두거나 14일이 지나면 부탁한 이웃에게 돌아가요(산출물이 왔으면 넘긴 이웃에게).")];
   }
 

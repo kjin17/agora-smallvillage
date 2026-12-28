@@ -2916,7 +2916,8 @@ def create_app() -> Flask:
             if data["outcome"] == "paused":
                 cache.clear()
         ledger.emit(conn, "public_report_received", None, b["target"], data)
-        return _json({"ok": True, "received": True, "hidden": data.get("outcome") in ("paused", "already")}, 202)
+        ids = privacy.held_with(conn, b["target"]) if data.get("outcome") in ("paused", "already") else []
+        return _json({"ok": True, "received": True, "hidden": bool(ids), "hidden_ids": ids}, 202)
 
     return app
 

@@ -288,7 +288,7 @@ def scenario_checks(C: Checks, browser, capture: Path | None):
         found = leaks(res, marks)
         C.check(G, "열 자리 팝업(탭마다·전부 펼침)에 숨김·보류·우편함·수첩·가입 키 표식 0", not found, found or
                 f"자리별 줄 {[(z, r['rows']) for z, r in res.items()]}")
-        hid_note = "운영자가 가린 글이에요"
+        hid_note = "지금은 가려 둔 글이에요"
         C.check(G, "가린 글은 「가린 글」 표시로만 남는다 (게시판·분수·노점)",
                 all(hid_note in res[z]["html"] for z in ("board", "fountain", "market")),
                 [z for z in ("board", "fountain", "market") if hid_note not in res[z]["html"]])

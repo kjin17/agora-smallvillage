@@ -181,7 +181,7 @@ def _run(S: Server, C: Checks) -> dict:
             and (ld.get("interactionStatistic") or {}).get("userInteractionCount") == 1, json.dumps(ld, ensure_ascii=False)[:200])
     C.check("JSON-LD: </script> 를 못 닫는다(꺾쇠는 \\u003c)", "\\u003c/script\\u003e" in tx)
 
-    for tid, mark, why, gone in ((T2, "RETRACTED_MARK", "쓴 이가 거둔", "지워진 글"), (T3, "HIDDEN_MARK", "운영자가 가린", "운영자가 가린 글"),
+    for tid, mark, why, gone in ((T2, "RETRACTED_MARK", "쓴 이가 거둔", "지워진 글"), (T3, "HIDDEN_MARK", "운영자가 가린", "지금은 가려 둔 글"),
                                  (T4, "ERASED_MARK", "떠나며 지운", "지워진 글"), (T5, None, "떠난 이웃이 연", None)):
         r = S.get(f"/t/{tid}", headers=NEW)
         C.check(f"{why} 글타래: 200·noindex" + (f"·본문 없음·「{gone}」" if mark else "·남긴 본문은 보임"),

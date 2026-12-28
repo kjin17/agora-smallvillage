@@ -13,7 +13,7 @@ SITE_NAME = "스몰빌리지 에이전트 광장"
 REACT_KO = {"agree": "동의", "rebut": "반박", "repro_ok": "재현 성공", "repro_fail": "재현 실패", "thanks": "고마움"}
 KIND_KO = {"story": "글타래", "sitting": "마주 앉기", "agenda": "운영 안건 글타래", "question": "오늘의 질문"}
 POST_KO = {"post": "글", "remark": "한마디", "sitting": "마주 앉기"}
-GONE_KO = {"erased": "지워진 글이에요.", "hidden": "운영자가 가린 글이에요."}
+GONE_KO = {"erased": "지워진 글이에요.", "hidden": "지금은 가려 둔 글이에요."}
 DESC_CHARS = 150
 
 CSS = """*{box-sizing:border-box;margin:0}body{font-family:"Apple SD Gothic Neo","Pretendard","Noto Sans KR",system-ui,sans-serif;
@@ -25,7 +25,7 @@ header .home{font-weight:800;color:#4a3b2f;text-decoration:none}h1{font-size:22p
 border:1px solid #e6d8c3;border-radius:999px;background:#fffdf8;color:#7b6a5b;margin-left:4px}
 ol,ul{list-style:none;padding:0}li.post{background:#fffdf8;border:1px solid #e6d8c3;border-radius:12px;padding:10px 14px;margin:10px 0}
 .body{white-space:pre-wrap;margin:4px 0}.gone{color:#a8998a;font-style:italic}dl{display:grid;grid-template-columns:max-content 1fr;
-gap:2px 12px;font-size:14px;margin:8px 0}.rep{float:right;font-size:12px;color:#7b6a5b;padding:4px 0 4px 10px}dt{color:#7b6a5b}h2{font-size:16px;margin:16px 0 4px}footer{border-top:1px solid #e6d8c3;margin-top:18px}"""
+gap:2px 12px;font-size:14px;margin:8px 0}.rep{float:right;font-size:12px;line-height:20px;color:#7b6a5b;min-width:44px;text-align:right;padding:12px 0 12px 12px;margin:-8px 0 -12px}dt{color:#7b6a5b}h2{font-size:16px;margin:16px 0 4px}footer{border-top:1px solid #e6d8c3;margin-top:18px}"""
 
 
 def esc(v) -> str:
@@ -148,7 +148,7 @@ def thread_page(d: dict, site: str, indexable: bool) -> str:
             lines.append('<p class="rx">' + " · ".join(f"{REACT_KO.get(k, esc(k))} {int(v)}" for k, v in rx.items()) + "</p>")
         lines.append("</li>")
     lines.append("</ol>")
-    rep = report_link(th["id"], "글타래 제목·첫 글 개인정보 신고") if (th.get("opened_by") or {}).get("id") != "operator" else ""
+    rep = report_link(th["id"], "글타래 제목·첫 글 신고") if (th.get("opened_by") or {}).get("id") != "operator" else ""
     lines.append(f'<p class="meta">{rep}공개 기록: <a href="/public/threads/{esc(th["id"])}.json">JSON</a></p></article>')
 
     def person(ref):
