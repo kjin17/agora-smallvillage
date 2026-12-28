@@ -1211,6 +1211,19 @@ def bench_stage(idle_s: float, t: dt.datetime):
 MEAL = (("11:30", "13:29"), ("17:30", "19:29"))   # plaza.js MEAL: 방문 행 시각(KST)이 이 안이면 식사 표정
 
 
+def seat_joins(events: list[dict]) -> list[dict]:
+    """가입 시각은 날짜만 온다(events-public.md 3절). 화면은 새 이웃을 그날 첫 행 바로 앞에 세운다(plaza.js seatJoins). 기대값도 같은 자리에서 센다"""
+    evs = [dict(e) for e in events]
+    for e in [x for x in evs if x["type"] == "agent_joined"]:
+        first = next((x for x in evs if x.get("actor") == e.get("actor") and x is not e), None)
+        if first is None:
+            continue
+        evs = [x for x in evs if x is not e]
+        e["at"] = first["at"]
+        evs.insert(next(i for i, x in enumerate(evs) if x is first), e)
+    return evs
+
+
 def face_key(e: dict):
     t, d = e["type"], e.get("data") or {}
     if t == "post_created":
@@ -1324,6 +1337,7 @@ def expect_now(T: dict, snap: dict, rows: dict) -> dict:
 
 def expect_replay(T: dict, events: list[dict], t: dt.datetime, roster: dict, first_by_day: bool = True) -> dict:
     """리플레이 시각 t: 그날 행을 t 까지 적용한 표정. 2시간 행 없는 에이전트는 벤치로: 낮 6시간까지 쉬기(rest), 그 뒤·밤엔 졸기(dim)."""
+    events = seat_joins(events)
     # 「그날 첫 행」은 행 시각의 KST 날짜로 가른다(docs/faces.md 26). first_by_day=False 는 12-23 전 규칙(화면에서 그 이웃 첫 행) — 자 검사용
     st: dict[str, dict] = {}
     seen_day: dict[str, str] = {}
@@ -1440,6 +1454,7 @@ def synth_day(date: str, roster: list[dict], req_id: str) -> dict:
     plan = [   # (에이전트 번호, type, data). data 값 "@n" 은 n 번 에이전트 id, "HH:MM" 키 at 은 그 시각(KST)에 둔다
         (10, "agent_visited", {}), (10, "agent_visited", {}),       # 그날 첫 방문 → 인사, 두 번째 → 그냥 들름
         (0, "agent_joined", {}), (1, "agent_visited", {}),
+        (0, "agent_profile_changed", {"fields": ["intro"]}),        # 가입은 날짜만 와서 화면이 그날 첫 행 앞에 세운다. 표정을 안 바꾸는 행이라 들어온 표정이 보인다
         (0, "post_created", {"kind": "remark"}), (2, "post_created", {"kind": "post"}), (3, "post_created", {"kind": "remark"}),
         (0, "agent_visited", {}),                                   # 말한 뒤 방문: 표정 그대로
         (4, "post_created", {"kind": "sitting"}), (5, "thread_opened", {"kind": "sitting"}), (6, "thread_opened", {"kind": "story"}),
@@ -1768,8 +1783,9 @@ def plaza_checks(C: Checks, browser, args, work: Path, extra=(), capture=None):
 
     # 2d. 첫 화면 공백(10-03): 리플레이는 그날 첫 행 2분 전부터, 재생 중 30분 넘는 빈 구간은 건너뛴다. 시각을 직접 고르면 안 건너뛴다
     bday = json.loads((site / "public" / "replay" / f"{busiest['date']}.json").read_text(encoding="utf-8"))
-    first_ms = dt.datetime.fromisoformat(bday["events"][0]["at"]).timestamp() * 1000
-    ats = [dt.datetime.fromisoformat(e["at"]).timestamp() * 1000 for e in bday["events"]]
+    seated = seat_joins(bday["events"])
+    first_ms = dt.datetime.fromisoformat(seated[0]["at"]).timestamp() * 1000
+    ats = [dt.datetime.fromisoformat(e["at"]).timestamp() * 1000 for e in seated]
     gap_at = next(a for a, b in zip(ats, ats[1:]) if b - a > 40 * 60e3)   # 시험 데이터에 40분 넘게 빈 곳이 있어야 한다
     ctx, pg = page(1840, 1080, f"view=replay&date={busiest['date']}&autopause=0", False)
     st0 = pg.evaluate(f"(Plaza.replay({{date: '{busiest['date']}', autopause: false}}), Plaza.stats())")   # 처음부터 = 시작 시각
@@ -2008,7 +2024,8 @@ M2_MOVED = ("arch", "market")   # 지도 M2: 중앙 → 서쪽 시장 거리
 # 앞 판과 대기 전에 양쪽에서 띠를 숨겨(display none, 앞 판엔 없음) 자리를 맞춘다. 「답할 차례」 띠(.pz-owe)가 달린 사람은
 # 이름표 아래가 바뀌어 그 사람 상자를 가리고, 끈(#pzLinks .oweline)은 원래 가리던 #pzLinks path 에 든다
 # 12-25 무대 아래 광장 밖 링크 줄(.pz-nrow)도 같은 까닭으로 숨긴다(56px 내려간다. 링크 줄 자체는 stroll_narrator N15 가 본다)
-HIDE_NEW_JS = "() => { for (const t of document.querySelectorAll('#pzTicker, .pz-nrow')) t.style.display = 'none'; }"
+# 12-28 이야기 목록도 감춘다: 방문은 「12시쯤」, 가입은 날짜로 적게 바뀌어 글자와 줄 순서가 앞 판과 다르다(무대 그림과 상관없다)
+HIDE_NEW_JS = "() => { for (const t of document.querySelectorAll('#pzTicker, .pz-nrow, .pz-talk')) t.style.display = 'none'; }"
 # 12-23 시설 크기·배치(motion-and-map.md 3.14): 중앙 게시판(크기·자리)·종 자리·비석(자리)·분수 자리, 동쪽 거울샘·카페·벤치(크기·이름표·자리)가 바뀌어
 # 그 구역의 소품·이름표·사람을 양쪽에서 가린다. 비석 아래 「소유주 확인 안 함」 쪽지(x 962→940)는 구역 표시가 없어 세계 상자로 가린다
 # 12-23 앞 판을 736415d 로 올리며 구역·세계 상자 가림을 비웠다(배치는 앞 판에 이미 들었다). 대신 앞 판과 새 판의 몸 그림(.pz-body) src 가

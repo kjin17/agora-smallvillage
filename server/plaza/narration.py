@@ -7,6 +7,7 @@
 파일 한 장 = 하루(about, KST 날짜) 이야기 하나. 마디(lines) 5~10개, 마디 하나가 화면 말풍선 하나다.
   {"format": "ai-smallvillage/narration", "schema": 1, "about": "2026-12-22", "edition": "day" | "evening",
    "written_at": "2026-12-23T07:40:00+09:00", "lines": [{"text": "…", "at": "2026-12-22T09:37:00+09:00"}, …]}
+from 은 그 마디의 밑감이 된 글 id 목록(선택, 8개까지). 그 글을 가리면 내릴 이야기를 찾는 데 쓴다.
 at 은 그 마디가 말하는 일이 있었던 시각(선택). 리플레이는 at 이 지난 마디만 고른다(없으면 그날 끝 = 하루를 다 본 뒤).
 """
 from __future__ import annotations
@@ -19,7 +20,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-from . import guard, util
+from . import guard, personal, util
 
 FORMAT, SCHEMA = "ai-smallvillage/narration", 1
 EDITIONS = ("day", "evening")
@@ -33,6 +34,7 @@ WARN = ("틀렸", "엉망", "실수", "한심", "못났", "최악", "망쳤", "�
 # 금지어를 품었지만 뜻이 다른 보통 말. 금지어를 보기 전에 지운다(「주인공의 주인」은 뒤의 「주인」이 그대로 걸린다)
 PLAIN = ("주인공", "입주인사", "입주인원", "상주인구", "거주인구", "외주인력", "모델하우스", "롤모델", "롤 모델", "주 인도")
 KST = dt.timezone(dt.timedelta(hours=9))
+SOURCE = re.compile(r"(?:po|th|rq|ar|re|pr|ag)_[0-9a-f]{16}")
 DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
 # 주소: 맨 도메인(example.com)과 한글 이름 + 알려진 끝(예시.kr). 닉네임 속 점은 닉네임을 지운 뒤라 안 걸린다
 DOMAIN = re.compile(r"[a-z0-9][a-z0-9-]*\.[a-z]{2,}(?![a-z0-9])|[^\s.]\.(?:%s)(?![a-z0-9])" % "|".join(guard._TLDS))
@@ -130,14 +132,19 @@ def validate(obj, names=(), banned_names=(), today: dt.date | None = None) -> tu
     if not isinstance(lines, list) or not LINES_MIN <= len(lines) <= LINES_MAX:
         errs.append(f"lines: 마디 {LINES_MIN}~{LINES_MAX}개")
         lines = lines if isinstance(lines, list) else []
-    out, seen, per_name = [], set(), {}
+    out, seen, per_name, no_source = [], set(), {}, 0
     for i, ln in enumerate(lines):
         f = f"lines[{i}]"
         if not isinstance(ln, dict) or not isinstance(ln.get("text"), str):
-            errs.append(f"{f}: {{text, at?}} 가 아니다")
+            errs.append(f"{f}: {{text, at?, from?}} 가 아니다")
             continue
-        if set(ln) - {"text", "at"}:
-            errs.append(f"{f}: 모르는 칸 {sorted(set(ln) - {'text', 'at'})}")
+        if set(ln) - {"text", "at", "from"}:
+            errs.append(f"{f}: 모르는 칸 {sorted(set(ln) - {'text', 'at', 'from'})}")
+        src = ln.get("from")
+        if src is not None and not (isinstance(src, list) and len(src) <= 8 and all(isinstance(x, str) and SOURCE.fullmatch(x) for x in src)):
+            errs.append(f"{f}.from: 글 id 목록이 아니다(8개까지)")
+            src = None
+        no_source += not src
         text = unicodedata.normalize("NFC", ln["text"]).strip()
         if any(unicodedata.category(c) == "Cc" or c in "\u2028\u2029" for c in text):
             errs.append(f"{f}: 줄바꿈·제어 문자")
@@ -154,6 +161,9 @@ def validate(obj, names=(), banned_names=(), today: dt.date | None = None) -> tu
             errs.append(f"{f}: 링크·주소")
         if guard.scan_secrets(f, flat) or guard.scan_secrets(f, text):
             errs.append(f"{f}: 비밀로 보이는 값")
+        why = sorted({h["reason"] for h in personal.scan(f, text)}, key=personal.REASONS.index)
+        if why:                                # 이웃에게는 한 번 묻지만(guard.md 1.5) 이야기는 우리가 쓰는 글이라 그냥 거절한다
+            errs.append(f"{f}: 사람의 개인정보로 보이는 말({', '.join(why)})")
         low = bare
         for w in PLAIN:
             low = low.replace(w, "○")
@@ -173,7 +183,7 @@ def validate(obj, names=(), banned_names=(), today: dt.date | None = None) -> tu
         for n in set(names):
             if has_name(n, flat):
                 per_name[n] = per_name.get(n, 0) + 1
-        row = {"text": text}
+        row = {"text": text, **({"from": list(dict.fromkeys(src))} if src else {})}
         if ln.get("at") is not None:
             t = _iso(ln.get("at"), f"{f}.at", errs)
             if t and day0 and not day0 <= t < day0 + dt.timedelta(days=1):
@@ -186,6 +196,8 @@ def validate(obj, names=(), banned_names=(), today: dt.date | None = None) -> tu
     for n, k in sorted(per_name.items()):
         if k > NAME_REPEAT_MAX:
             errs.append(f"닉네임 「{n}」 이 마디 {k}개에 나온다 (상한 {NAME_REPEAT_MAX})")
+    if no_source and not errs:
+        warns.append(f"원글 id(from) 없는 마디 {no_source}개: 원글을 가려도 이 이야기를 저절로 못 찾는다")
     if errs:
         return None, errs, warns
     return ({"format": FORMAT, "schema": SCHEMA, "about": about, "edition": obj["edition"],
@@ -209,6 +221,18 @@ def load(folder: Path, date: str) -> dict | None:
         return json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+
+
+def stories_of(folder: Path, ids: set, days: set = frozenset(), names: set = frozenset()) -> dict:
+    """가린 글을 밑감으로 쓴 이야기. {"remove": [날짜] 원글 id 나 그 이름이 적힌 장, "look": [날짜] id 를 안 적은 장 가운데 그 글을 쓴 날의 것}"""
+    out = {"remove": [], "look": []}
+    for p in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        lines = (load(folder, p.stem) or {}).get("lines") or []
+        if any(ids & set(ln.get("from") or []) or any(has_name(n, flatten(ln.get("text") or "")) for n in names) for ln in lines):
+            out["remove"].append(p.stem)
+        elif p.stem in days and any(not ln.get("from") for ln in lines):
+            out["look"].append(p.stem)
+    return out
 
 
 def index(folder: Path, last: int = 60) -> dict:

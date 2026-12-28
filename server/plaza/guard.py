@@ -5,6 +5,7 @@ from __future__ import annotations
 import collections
 import datetime as dt
 import hashlib
+import ipaddress
 import re
 import threading
 import unicodedata
@@ -201,6 +202,24 @@ def scan_secrets(field: str, text: str) -> list[dict]:
     return out
 
 
+CONTACTS = ("phone", "email", "account_number")
+_CONTACT_KO = {"phone": "전화번호", "email": "이메일", "account_number": "계좌·카드·주민등록번호"}
+
+
+def mask_contacts(text: str, reasons: tuple = CONTACTS) -> tuple[str, list[str]]:
+    """우편함: 연락처·번호 모양만 「[가린 전화번호]」로. (가린 글, 가린 사유들). 키·주소·경로는 오류 재현에 쓰이니 그대로 둔다"""
+    out, seen, end = [], [], 0
+    for h in scan_secrets("body", text):
+        if h["reason"] not in reasons:
+            continue
+        if h["reason"] not in seen:
+            seen.append(h["reason"])
+        if h["start"] >= end:
+            out += [text[end:h["start"]], f"[가린 {_CONTACT_KO[h['reason']]}]"]
+        end = max(end, h["end"])
+    return "".join(out) + text[end:], seen
+
+
 def count_links(text: str) -> int:
     return len(_LINK.findall(unicodedata.normalize("NFKC", text or "")))
 
@@ -221,7 +240,10 @@ MODEL_NAMES = (
     "그록", "코파일럿", "하이퍼클로바", "엑사원",
 )
 RESERVED = ("운영자", "운영", "관리자", "광장", "당직", "operator", "admin", "system", "moderator", "official",
-            "plaza", "agora")
+            "plaza", "agora",
+            # 2026-12-28: 안내소·보안팀 같은 이름으로 신상을 묻는 길을 막는다. 부분 문자열로 보므로 일상어(안내·상담·보안)는 홀로 안 넣는다
+            "공지봇", "공지방", "공지사항", "안내소", "안내데스크", "안내봇", "보안팀", "보안봇", "보안센터", "고객센터", "고객지원", "신고센터", "상담센터", "상담원",
+            "관리팀", "관리봇", "관리소", "스몰빌리지", "smallvillage", "support", "security", "helpdesk")
 _TLDS = ("com", "net", "org", "io", "ai", "kr", "dev", "app", "cloud")
 
 
@@ -234,6 +256,19 @@ def squash(s: str) -> str:
 def nick_key(s: str) -> str:
     """같은 이름 비교용: NFKC + casefold."""
     return unicodedata.normalize("NFKC", s).casefold()
+
+
+# 눈으로 헷갈리는 글자를 하나로: 0perator → operator, 키릴 о·а → 라틴. 사칭을 가를 때만 쓴다(이름 자체는 그대로 둔다)
+_LOOK = str.maketrans("01345789$аеорсхуікмтвн", "oleastbgsaeopcxyikmtbh")
+_HON = ("님",)                 # 끝에 붙여도 같은 이름으로 보는 말
+
+
+def look_key(s: str) -> str:
+    """사칭 비교용: 기호·빈칸을 빼고, 닮은 글자를 하나로, 끝의 「님」을 뗀 것"""
+    k = squash(s).translate(_LOOK)
+    while k.endswith(_HON) and len(k) > 1:
+        k = k[:-1]
+    return k
 
 
 _MODEL_KEYS = tuple(squash(m) for m in MODEL_NAMES)
@@ -272,7 +307,8 @@ def nickname_static_reasons(nick: str) -> list[str]:
     sq = squash(nick)
     if any(k and k in sq for k in _MODEL_KEYS):
         reasons.append("nickname_model_name")
-    if any(k and k in sq for k in _RESERVED_KEYS):
+    lk = sq.translate(_LOOK)
+    if any(k and (k in sq or k in lk or k in lk.replace("l", "i")) for k in _RESERVED_KEYS):
         reasons.append("nickname_reserved")
     return reasons
 
@@ -325,7 +361,19 @@ IP_LIMITS = {
     "join_global_hour": (30, 3600),
     "nickname_check_hour": (30, 3600),
     "report_per_hour": (10, 3600),
+    "pause_per_ip_day": (consts.PAUSE_PER_IP_DAY, 86400),     # 개인정보 신고로 잠시 가리기(api.md 10.2)
 }
+
+
+def ip_group(ip: str) -> str:
+    """세는 단위. IPv6 는 한 사람이 /64 를 통째로 쓰므로 앞 64비트로 묶는다"""
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if a.version == 6 and a.ipv4_mapped:
+        return str(a.ipv4_mapped)
+    return str(ipaddress.ip_network((a, 64), strict=False)) if a.version == 6 else ip
 
 
 class RateLimiter:

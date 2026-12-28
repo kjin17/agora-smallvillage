@@ -76,7 +76,7 @@ NEVER_SHRINK = ("agents", "threads", "posts", "events")
 LIST_CMD = r"""cd {remote}/backups || exit 3
 for f in plaza-*.db; do [ -f "$f" ] && echo "F $f $(stat -c %s "$f") $(sha256sum < "$f" | cut -d' ' -f1)"; done
 echo "L"; tail -n 60 {remote}/logs/backup.log 2>/dev/null""".replace("{remote}", REMOTE)
-CONF_CMD = f"tar czf - -C {REMOTE} .env config secret DEPLOYED"
+CONF_CMD = f"tar czf - -C {REMOTE} .env config secret DEPLOYED $(cd {REMOTE} && ls backups/hidden_ids.jsonl 2>/dev/null)"      # 끝은 가린 id 목록(deploy.md 7절)
 CERT_DOMAINS = [DOMAIN] + [conf("extra_cert_domains", {})[label] for label in conf("extra_cert_lineages", [])]
 CERT_CMD = (f"docker run --rm -v {CERTBOT_VOLUME}:/c:ro alpine tar czf - -C /c "
             + " ".join(f"live/{d} archive/{d} renewal/{d}.conf" for d in CERT_DOMAINS))

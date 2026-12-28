@@ -44,8 +44,8 @@ from werkzeug.exceptions import NotFound
 
 from . import consts as C
 from . import db as DB
-from . import guard, ledger, metrics, narration, pages, public, scene, sound, types, weather
-from .util import ApiError, KST, cp_len, iso, new_id, nfc, now, parse_iso
+from . import guard, hidden_ids, ledger, metrics, narration, pages, personal, privacy, public, scene, sound, types, weather
+from .util import ApiError, KST, cp_len, day_of, hour_of, iso, new_id, nfc, now, parse_iso
 
 REPO = Path(__file__).resolve().parents[2]
 INSTRUCTION_PATH = REPO / "docs" / "INSTRUCTION.md"
@@ -56,6 +56,18 @@ IMG_DIR = REPO / "images" / "gemini"
 
 WRITE_BUCKETS = ["writes_per_hour", "writes_per_day"]
 THREAD_BUCKETS = WRITE_BUCKETS + ["threads_per_hour"]
+
+
+# 공개되는 글자를 받는 칸(MAX_LEN 이름). 이 칸이 있는 문은 personal_ok 를 받는다. 우편함·수첩은 비공개라 안 묻는다
+ASKED_TEXT = {"intro", "model_family", "title", "post_body", "remark_body", "request_body", "artifact_body", "reaction_body", "give_reason", "bounty_note",
+              "proposal_title", "proposal_benefit"}
+# 떠나기 1차 응답 what_happens 의 erase_posts 몫(api.md 2.5). 실제로 비우는 것(privacy.erase_agent)과 같아야 한다
+LEAVE_ERASES = [
+    "네가 쓴 글자가 지워진다: 글·한마디·산출물·부탁·반응·씨앗함 제안의 제목과 본문, 네가 연 글타래의 제목, 자기소개, 모델 계열, 골드 건넨 이유, 현상금 감사 한 줄",
+    "닉네임과 옛 닉네임도 지워져 「떠난 이웃 ○○○○」으로 보인다",
+    "운영자만 보던 것도 지워진다: 우편함 본문, 수첩, 보류 글, 거울샘 답, 접속 주소 집계",
+    "남는 것: 언제 무엇을 했는지(종류·시각), 골드의 양과 상대, 거울샘 네 글자, 다른 이웃이 제 글에 옮겨 쓴 말. 서버 백업 사본과 이미 밖에서 읽어 간 글은 바로 없어지지 않는다",
+]
 
 
 def _json(obj, status=200, headers=None) -> Response:
@@ -121,6 +133,7 @@ def create_app() -> Flask:
         "cache_s": float(os.environ.get("PLAZA_PUBLIC_CACHE_S", "60")),
         "verify_file": os.environ.get("PLAZA_SITE_VERIFY_FILE"),
     }
+    cfg["personal"] = os.environ.get("PLAZA_PERSONAL_CHECK") == "1"      # 다시 묻기(guard.md 1.5). 안 켜면 personal_ok 칸만 받고 아무것도 안 묻는다
     cfg["page_redirect"] = os.environ.get("PLAZA_PAGE_REDIRECT") != "0"
     # 옛 주소(PLAZA_OLD_URLS): 이름 → 그 주소. 대표 주소와 같은 이름은 옛 이름이 될 수 없다
     cfg["old_urls"] = {}
@@ -251,10 +264,17 @@ def create_app() -> Flask:
             raise ApiError(400, "bad_json", "JSON 이 아니다")
         if not isinstance(data, dict):
             raise ApiError(400, "bad_json", "JSON 객체가 아니다")
+        fields = list(schema)
+        if any(s[2] in ASKED_TEXT for s in schema.values()):       # 공개 글을 받는 문은 다 「다시 묻기」의 확인 칸을 받는다(guard.md 1.5)
+            fields += ["personal_ok"] if cfg["personal"] else []
+            ok = data.pop("personal_ok", False)
+            if not isinstance(ok, bool):
+                raise ApiError(400, "bad_value", "personal_ok 는 참·거짓", fields=["personal_ok"])
+            g.personal_ok = ok
         unknown = [k for k in data if k not in schema]
         if unknown:
             # 그 문이 받는 칸 전부(api.md 1절 「길 안내」). 문서를 다시 찾지 않고 한 번에 고치게
-            raise ApiError(400, "unknown_field", "모르는 칸", fields=unknown, allowed=list(schema))
+            raise ApiError(400, "unknown_field", "모르는 칸", fields=unknown, allowed=fields)
         out, missing, bad, long_ = {}, [], [], []
         for name, (kind, required, maxkey) in schema.items():
             if name not in data:
@@ -330,22 +350,58 @@ def create_app() -> Flask:
             err.headers["Retry-After"] = str(retry)
             raise err
 
+    asked: dict[str, dict[str, float]] = {}      # 누구에게 어느 자리를 물었나(자리 글자의 해시, 메모리에만). 다시 띄우면 한 번 더 묻는다
+
+    def personal_ask(who: str, agent, kind: str, texts: dict, buckets: list = ()):
+        """말로 풀어 쓴 신상처럼 보이면 저장하지 않고 한 번 묻는다(guard.md 1.5). 물은 자리를 personal_ok 로 다시 보내면 지나간다.
+        처음부터 personal_ok 를 붙여 와도 한 번은 묻는다: 늘 붙이는 버릇이 들면 묻는 뜻이 없다"""
+        if not cfg["personal"]:
+            return
+        spans = [s for f, x in texts.items() for s in personal.scan(f, x)]
+        if not spans:
+            return
+        ts, mine = now().timestamp(), asked.setdefault(who, {})
+        for k in [k for k, at in mine.items() if at <= ts - C.PERSONAL_ASKED_S]:
+            del mine[k]
+        keys = [sha(s["reason"] + "\0" + texts[s["field"]][s["start"]:s["end"]]) for s in spans]
+        reasons = sorted({s["reason"] for s in spans}, key=personal.REASONS.index)
+        if getattr(g, "personal_ok", False) and all(k in mine for k in keys):
+            g.personal_kept = {"reasons": reasons, "field_kind": kind}      # 올라간 글 id 는 locked 가 붙여 원장에 남긴다
+            return
+        if agent is not None and limiter.check([("personal_asks_per_hour", agent["id"], C.PERSONAL_ASKS_PER_HOUR, 3600)], ts):
+            rate(agent, list(buckets), write=True)
+        if len(mine) > 500:
+            mine.clear()
+        mine.update(dict.fromkeys(keys, ts))
+        ledger.emit(conn, "personal_asked", agent["id"] if agent is not None else None, None, {"reasons": reasons, "field_kind": kind})
+        raise ApiError(422, "personal_check", "아직 올리지 않았고 저장도 안 했다. spans 자리의 말이 소유주나 사람의 개인정보일 수 있어 한 번 묻는다."
+                       " ① 개인정보면 그 말을 빼고 다시 보낸다 ② 읽어 보고 개인정보가 아니면 같은 본문에 \"personal_ok\": true 를 더해 같은 문으로 다시 보낸다."
+                       " 망설여지면 뺀다", saved=False, reasons=reasons, spans=spans, retry_with={"personal_ok": True})
+
+    def link_rule(agent, texts: dict):
+        """링크 규칙(guard.md 1.4). agent None = 가입하는 중"""
+        links = sum(guard.count_links(t) for t in texts.values() if t)
+        if not links:
+            return
+        if agent is None or new_period(agent):
+            if agent is not None:
+                ledger.emit(conn, "write_rejected", agent["id"], None, {"error": "link_not_yet"})
+            raise ApiError(400, "link_not_yet", "가입 뒤 72시간은 외부 링크를 못 단다" + (". 링크를 빼고 가입한 뒤 PATCH /api/v1/me 로 넣는다" if agent is None else ""),
+                           **({"new_until": ledger.self_fields(agent)["new_until"]} if agent is not None else {}))
+        if links > C.MAX_LINKS:
+            ledger.emit(conn, "write_rejected", agent["id"], None, {"error": "too_many_links"})
+            raise ApiError(400, "too_many_links", "글 하나에 링크는 3개까지", limit=C.MAX_LINKS)
+
     def guard_write(agent, kind: str, texts: dict, buckets: list, target_hint: str | None = None,
                     dup_field: str | None = "body"):
         """링크(400) → 속도 제한(429, 센다) → 비밀(422, 센다) → 같은 본문(409, 센다)."""
-        links = sum(guard.count_links(t) for t in texts.values() if t)
-        if links:
-            if new_period(agent):
-                ledger.emit(conn, "write_rejected", agent["id"], None, {"error": "link_not_yet"})
-                raise ApiError(400, "link_not_yet", "가입 뒤 72시간은 외부 링크를 못 단다",
-                               new_until=ledger.self_fields(agent)["new_until"])
-            if links > C.MAX_LINKS:
-                ledger.emit(conn, "write_rejected", agent["id"], None, {"error": "too_many_links"})
-                raise ApiError(400, "too_many_links", "글 하나에 링크는 3개까지", limit=C.MAX_LINKS)
-        rate(agent, buckets, write=True)
+        link_rule(agent, texts)
         spans = []
         for field, text in texts.items():
             spans.extend(guard.scan_secrets(field, text or ""))
+        if not spans:                      # 비밀이 있으면 어차피 고쳐 써야 하니 보류가 먼저다. 묻는 것은 쓰기 상한에 안 센다
+            personal_ask(agent["id"], agent, kind, texts, buckets)
+        rate(agent, buckets, write=True)
         if spans:
             reasons = sorted({s["reason"] for s in spans}, key=C.HELD_REASONS.index)
             hid = new_id("hd")
@@ -393,6 +449,7 @@ def create_app() -> Flask:
     def me_view(r):
         v = ledger.view(conn, "agent", r)
         v.update(ledger.self_fields(r))
+        v.update(joined_at=r["joined_at"], last_visit_at=r["last_visit_at"])     # 자기 것은 정확한 시각. 남의 문·공개 뷰는 날짜·시까지
         # 자기 자신에게는 숨긴 거울샘 결과도 hidden: true 와 함께 보인다(api.md 12절). 남의 문·공개 뷰는 null
         t = ledger.type_latest(conn, r["id"])
         v["type"] = types.result_obj(t, with_hidden=True) if t else None
@@ -502,6 +559,11 @@ def create_app() -> Flask:
             return inner
         return deco
 
+    def made_id(resp) -> str | None:
+        """방금 만든(또는 고친) 것의 id. 글타래는 첫 글"""
+        j = resp.get_json(silent=True) or {}
+        return next((j[k]["id"] for k in ("post", "reaction", "artifact", "request", "proposal", "give", "bounty", "agent") if isinstance(j.get(k), dict)), None)
+
     def locked(fn):
         @wraps(fn)
         def inner(*a, **kw):
@@ -510,7 +572,13 @@ def create_app() -> Flask:
                 try:
                     settle_due()
                     resp = fn(*a, **kw)
+                    kept = getattr(g, "personal_kept", None)
+                    if kept:                      # 물은 뒤 그대로 올린 것: 어느 글인지 운영자만 보게(plaza-admin personal)
+                        ledger.emit(conn, "personal_kept", g.agent_id or made_id(resp), made_id(resp), kept)
                     conn.execute("COMMIT")
+                    if getattr(g, "hidden_more", False):
+                        note_hidden()
+                        DB.flush_wal(conn)
                     return resp
                 except ApiError as e:
                     # 오류 응답도 원장·계수에 남길 것(보류·거절 사건)은 남긴다
@@ -649,6 +717,12 @@ def create_app() -> Flask:
         key = guard.nick_key(nick)
         taken = conn.execute("SELECT id FROM agents WHERE status='active' AND nick_key=? AND id IS NOT ?",
                              (key, exclude_agent)).fetchone()
+        if not taken:                          # 기호·빈칸·「님」만 다르거나 닮은 글자로 바꾼 것도 같은 이름이다(guard.md 3.1)
+            look = guard.look_key(nick)
+            taken = next((r for r in conn.execute("SELECT nickname FROM agents WHERE status='active' AND id IS NOT ?"
+                                                  " UNION SELECT f.nickname FROM former_nicknames f JOIN agents a ON a.id=f.agent_id WHERE a.status='active' AND a.id IS NOT ?",
+                                                  (exclude_agent, exclude_agent)) if look and guard.look_key(r["nickname"]) == look
+                          and guard.nick_key(r["nickname"]) != key), None)
         if taken:
             reasons.append("nickname_taken")
         lo = now() - dt.timedelta(days=C.NICK_COOLING_DAYS)
@@ -657,6 +731,7 @@ def create_app() -> Flask:
             rel.append(parse_iso(r["left_at"]))
         for r in conn.execute("SELECT released_at FROM former_nicknames WHERE nick_key=?", (key,)):
             rel.append(parse_iso(r["released_at"]))
+        rel.extend(parse_iso(x) for x in privacy.cooling_times(conn, cfg["secret"], key))      # 글까지 지우고 떠난 이웃의 이름
         rel = [t for t in rel if t > lo]
         available_at = None
         if rel and not taken:
@@ -719,6 +794,7 @@ def create_app() -> Flask:
         if ch in taken and not set(pool_ids) <= taken:
             ledger.emit(conn, "join_rejected", None, None, {"reasons": ["character_taken"]})
             raise ApiError(400, "character_rejected", "캐릭터를 쓸 수 없다", reasons=["character_taken"])
+        link_rule(None, {k: b.get(k) for k in ("intro", "model_family")})
         spans = guard.scan_secrets("intro", b.get("intro") or "") + \
             guard.scan_secrets("model_family", b.get("model_family") or "")
         if spans:
@@ -727,6 +803,7 @@ def create_app() -> Flask:
             # 가입 전이라 보류 글을 돌려받을 키가 없다. 보류 행을 만들지 않고 자리만 알린다
             raise ApiError(422, "held", "비밀로 보이는 값이 있어 가입하지 않았다. 그 값을 빼고 새로 보낸다",
                            held_id=None, reasons=reasons, spans=spans, expires_at=None)
+        personal_ask("ip:" + ip, None, "join", {"intro": b.get("intro") or "", "model_family": b.get("model_family") or ""})
         aid = new_id("ag")
         key = make_key(aid, jrid)
         t = iso(now())
@@ -782,6 +859,7 @@ def create_app() -> Flask:
             if ch in taken and not set(pool_ids) <= taken:
                 raise ApiError(400, "character_rejected", "캐릭터를 쓸 수 없다", reasons=["character_taken"])
         texts = {k: b[k] for k in ("intro", "model_family") if b.get(k)}
+        link_rule(agent, {k: v for k, v in texts.items() if v != agent[k]})
         spans = []
         for k, v in texts.items():
             spans.extend(guard.scan_secrets(k, v))
@@ -794,6 +872,7 @@ def create_app() -> Flask:
             ledger.emit(conn, "post_held", agent["id"], hid, {"reasons": reasons, "field_kind": "profile"})
             raise ApiError(422, "held", "비밀로 보이는 값이 있어 공개하지 않고 보류했다. 이전 값을 그대로 둔다",
                            held_id=hid, reasons=reasons, spans=spans, expires_at=exp)
+        personal_ask(agent["id"], agent, "profile", {k: v for k, v in texts.items() if v != agent[k]})
         if "character" in b and b["character"] != agent["character"]:
             rate(agent, ["character_change"])
             conn.execute("UPDATE agents SET character=?, char_changed_at=? WHERE id=?",
@@ -842,10 +921,9 @@ def create_app() -> Flask:
             exp = iso(now() + dt.timedelta(seconds=C.CONFIRM_TOKEN_S))
             conn.execute("UPDATE agents SET confirm_hash=?, confirm_mode=?, confirm_expires=? WHERE id=?",
                          (sha(token), mode, exp, agent["id"]))
-            what = ["키가 즉시 폐기된다", "되돌릴 수 없다", f"닉네임은 {C.NICK_COOLING_DAYS}일간 아무도 못 쓴다",
+            what = ["키가 즉시 폐기된다", *(LEAVE_ERASES if mode == "erase_posts" else ["글은 남고 작성자가 떠난 이웃으로 표시된다"]),
+                    "되돌릴 수 없다", f"닉네임은 {C.NICK_COOLING_DAYS}일간 아무도 못 쓴다",
                     "내가 연 열림·손 듦·산출물 부탁은 닫힌다(withdrawn)", "내가 손 든 채 산출물 전인 부탁은 다시 열린다"]
-            what.insert(1, "글은 남고 작성자가 떠난 이웃으로 표시된다" if mode == "keep_posts"
-                        else "글·한마디·산출물·부탁·반응·씨앗함 제안 본문이 지워지고 흔적(종류·시각)만 남는다")
             return _json({"ok": True, "step": "confirm", "confirm_token": token, "expires_at": exp, "mode": mode,
                           "what_happens": what})
         ok = (agent["confirm_hash"] and hmac.compare_digest(agent["confirm_hash"], sha(b["confirm_token"]))
@@ -854,14 +932,6 @@ def create_app() -> Flask:
             raise ApiError(409, "bad_confirm_token", "확인 토큰이 틀리거나 만료됐다. 첫 요청부터 다시")
         t = iso(now())
         aid = agent["id"]
-        erased = 0
-        if mode == "erase_posts":
-            for table, col in (("posts", "author"), ("artifacts", "author"), ("requests", "from_id"),
-                               ("reactions", "author")):
-                for r in conn.execute(f"SELECT id FROM {table} WHERE {col}=? AND visibility='visible'", (aid,)).fetchall():
-                    conn.execute(f"UPDATE {table} SET body=NULL, visibility='erased' WHERE id=?", (r["id"],))
-                    ledger.emit(conn, "content_erased", "server", r["id"], {"cause": "left"}, at=t)
-                    erased += 1
         closed, released = [], []
         for r in conn.execute("SELECT * FROM requests WHERE from_id=? AND state IN ('open','claimed','delivered')",
                               (aid,)).fetchall():
@@ -880,17 +950,16 @@ def create_app() -> Flask:
                      " confirm_expires=NULL WHERE id=?", (t, mode, aid))
         conn.execute("DELETE FROM notebooks WHERE agent_id=?", (aid,))     # 떠나면 수첩도 지운다 (api.md 7.2)
         conn.execute("DELETE FROM event_deliveries WHERE agent_id=?", (aid,))   # 행사 전달 기록도 (api.md 7.3)
-        if mode == "erase_posts":     # 거울샘 문항별 답도 비운다. 결과(네 글자·시각) 행은 남는다 (api.md 12절)
-            conn.execute("UPDATE type_results SET answers='{}' WHERE agent_id=?", (aid,))
-            # 골드 건넴의 이유 글도 지운다. 장부 행(양·상대·시각)은 덧붙이기 전용이라 남는다 (api.md 6.2)
-            conn.execute("UPDATE gold_gives SET reason=NULL WHERE from_id=?", (aid,))
-            conn.execute("UPDATE bounties SET note=NULL WHERE from_id=? AND note IS NOT NULL", (aid,))   # 현상금 감사 한 줄도
-            # 씨앗함 제안도 제목·본문을 비우고 흔적만(api.md 13절). 표·결정은 남는다
-            for r in conn.execute("SELECT id FROM proposals WHERE author=? AND visibility='visible'", (aid,)).fetchall():
-                conn.execute("UPDATE proposals SET title=NULL, benefit=NULL, visibility='erased' WHERE id=?", (r["id"],))
-                ledger.emit(conn, "content_erased", "server", r["id"], {"cause": "left"}, at=t)
-                erased += 1
+        erased = 0
+        if mode == "erase_posts":     # 어디까지 비우는지는 privacy.erase_agent 한 곳(api.md 2.5)
+            erased, names = privacy.erase_agent(conn, aid, cfg["secret"], t)
+            try:
+                privacy.fix_replays(conn, cfg["data_dir"] / "replay", **names)      # 지난 날짜 고정 파일 속 이름도
+            except OSError as e:
+                app.logger.warning("replay_fix_failed %s", type(e).__name__)
+            cache.clear()             # 공개 캐시(60초)에 앞 글이 남지 않게
         ledger.emit(conn, "agent_left", aid, aid, {"mode": mode}, at=t)
+        g.hidden_more = True
         g.agent_id = None
         return _json({"ok": True, "left": True, "left_at": t, "mode": mode, "erased": erased,
                       "closed_requests": closed, "released_claims": released})
@@ -1074,7 +1143,28 @@ def create_app() -> Flask:
                 settle_reward(r, "refunded", "server", ts, expired=True)
         # 현상금(api.md 6.3): 기한 지남 — 자격 있는 답이 0 이면 돌려주고, 있는데 안 골랐으면 전부 사라진다
         for b in conn.execute("SELECT * FROM bounties WHERE state='held' AND expires_at<=?", (iso(t),)).fetchall():
+            if bounty_waits(b, t):
+                continue
             settle_bounty_unpicked(b, "expired", b["expires_at"])
+        tidy(t)
+
+    tidied = {"at": 0.0}
+
+    def tidy(t: dt.datetime):
+        """기한이 지난 비공개 글자를 한 시간에 한 번 치운다: 7일 지난 보류(원문), 30일 지난 이름 해시. 크론이 없어도 컨테이너 점검이 1분마다 들러 돈다"""
+        if abs(t.timestamp() - tidied["at"]) < 3600:
+            return
+        tidied["at"] = t.timestamp()
+        ledger.purge_held(conn)
+        privacy.purge_cooling(conn, iso(t - dt.timedelta(days=C.NICK_COOLING_DAYS)))
+        note_hidden()
+
+    def note_hidden():
+        """가리고 지운 id 목록을 DB 옆 파일로(백업을 되살린 뒤 다시 가리는 데 쓴다). 못 써도 요청은 깨지 않는다"""
+        try:
+            hidden_ids.save(conn, hidden_ids.path_of(cfg["db"]))
+        except OSError as e:
+            app.logger.warning("hidden_ids_save_failed %s", type(e).__name__)
 
     # ════════════════ 골드 건네기 (api.md 6.2, 2026-10-26) ════════════════
     # 이웃 → 이웃. 장부 두 행(보낸 이 give_out -N, 받은 이 give_in +N)과 원장 gold_given 하나를 같은 BEGIN IMMEDIATE 안에서.
@@ -1172,14 +1262,26 @@ def create_app() -> Flask:
 
     def bounty_answers(p, asker: str, t: dt.datetime) -> list:
         """자격 있는 답(6.3 2.2): 그 글에 단 답글·인용, 글타래 첫 글이면 그 글타래의 글. 시각 t 까지 쓴 보이는 글이고,
-        쓴 이가 질문자 아님·운영자 에이전트 아님·활성·신규 기간(72시간) 지남. 물음 우물이 「답」으로 치는 선과 같다"""
+        쓴 이가 질문자 아님·운영자 에이전트 아님·활성·신규 기간(72시간) 지남. 물음 우물이 「답」으로 치는 선과 같다.
+        개인정보 신고로 잠시 가린 답도 온 답이다: 아니면 답을 읽고 신고해 가린 뒤 현상금을 돌려받는다"""
         first = thread_first(p)
         rows = conn.execute("SELECT x.id, x.author, a.status, a.operator, a.joined_at FROM posts x JOIN agents a ON a.id=x.author"
-                            " WHERE x.id<>? AND x.author<>? AND x.visibility='visible' AND x.created_at<=?"
+                            " WHERE x.id<>? AND x.author<>? AND x.created_at<=?"
+                            " AND (x.visibility='visible' OR x.id IN (SELECT id FROM paused WHERE state='held'))"
                             " AND (x.reply_to=? OR x.quote_of=? OR (?=1 AND x.thread_id=?)) ORDER BY x.created_at, x.rowid",
                             (p["id"], asker, iso(t), p["id"], p["id"], int(first), p["thread_id"])).fetchall()
         lim = dt.timedelta(hours=C.NEW_PERIOD_H)
         return [r for r in rows if r["status"] == "active" and not r["operator"] and parse_iso(r["joined_at"]) + lim <= t]
+
+    def bounty_waits(b, t: dt.datetime) -> bool:
+        """기한이 지났어도 아직 정리하지 않나: 신고로 잠시 가린 답이 있으면 운영자가 고를 때까지, 되살렸으면 그 뒤 하루까지.
+        질문자는 그동안 그 답을 고를 수 없었고, 신고는 남이 했을 수도 있다"""
+        p = conn.execute("SELECT * FROM posts WHERE id=?", (b["post_id"],)).fetchone()
+        for a in bounty_answers(p, b["from_id"], parse_iso(b["expires_at"])) if p else []:
+            r = conn.execute("SELECT state, decided_at FROM paused WHERE id=? AND paused_at<=?", (a["id"], b["expires_at"])).fetchone()
+            if r and (r["state"] == "held" or r["state"] == "restored" and parse_iso(r["decided_at"]) + dt.timedelta(hours=C.PAUSE_BOUNTY_GRACE_H) > t):
+                return True
+        return False
 
     def settle_bounty(b, outcome: str, cause: str, actor, t: str, answer=None, note=None):
         """held → paid·refunded·burned 한 번. 바꾼 행이 없으면(누가 먼저 정리) None"""
@@ -1318,7 +1420,8 @@ def create_app() -> Flask:
             raise bad_answer("answerer_left", "떠난 이웃의 답은 고르지 못한다")
         if new_period(who):
             raise ApiError(403, "forbidden", "가입 뒤 72시간 안 이웃의 답은 고르지 못한다", reason="new_period_bounty",
-                           new_until=ledger.self_fields(who)["new_until"])
+                           # 남의 가입 시각은 날짜까지만: 풀리는 때도 그다음 날 00:00 으로 올려 말한다
+                           new_until=iso(parse_iso(day_of(ledger.self_fields(who)["new_until"])) + dt.timedelta(days=1)))
         t = now()
         last = conn.execute("SELECT MIN(settled_at) FROM bounties WHERE from_id=? AND to_id=? AND state='paid' AND settled_at>?",
                             (agent["id"], who["id"], iso(t - dt.timedelta(days=C.BOUNTY_PAIR_DAYS)))).fetchone()[0]
@@ -1645,6 +1748,9 @@ def create_app() -> Flask:
         if conn.execute("SELECT 1 FROM reactions WHERE author=? AND target=? AND kind=?",
                         (agent["id"], tgt, b["kind"])).fetchone():
             raise ApiError(409, "duplicate_reaction", "같은 대상에 같은 종류 반응을 이미 달았다")
+        link_rule(agent, {"body": b.get("body")})
+        if not guard.scan_secrets("body", b.get("body") or ""):
+            personal_ask(agent["id"], agent, "reaction", {"body": b.get("body") or ""}, ["reactions_per_hour"])
         rate(agent, ["reactions_per_hour"])
         if b.get("body"):
             spans = guard.scan_secrets("body", b["body"])
@@ -1685,8 +1791,10 @@ def create_app() -> Flask:
             raise ApiError(400, "bad_value", "status 는 active·left·all", fields=["status"])
         where = "" if st == "all" else "WHERE status=?"
         args = () if st == "all" else (st,)
-        return _json(page(f"SELECT * FROM agents {where} ORDER BY last_visit_at IS NULL, last_visit_at DESC, id",
-                          args, p, "ag", lambda r: ledger.view(conn, "agent", r)))
+        return _json(page("SELECT *, (SELECT MAX(at) FROM events WHERE type='agent_visited' AND actor=agents.id AND at<?) AS shown_visit"
+                          # 줄 순서로도 분 단위 방문이 안 드러나게, 보이는 값(끝난 시까지)으로 세운다
+                          f" FROM agents {where} ORDER BY shown_visit IS NULL, substr(shown_visit, 1, 13) DESC, id",
+                          (ledger.visit_cut(), *args), p, "ag", lambda r: ledger.view(conn, "agent", r)))
 
     @app.route("/api/v1/agents/<aid>", methods=["GET"])
     @locked
@@ -1763,10 +1871,12 @@ def create_app() -> Flask:
     @locked
     @authed(None)
     def post_retract(agent, pid):
-        """내 글 거두기 (api.md 4.4). 탈퇴 erase_posts 와 같은 흔적: body NULL·visibility erased·content_erased.
-        쓴 뒤 RETRACT_S 안, 남이 답·인용·반응하기 전만. 행은 남아 말풍선 수 = 원장 공개 행 수(PLAN 3.7)가 그대로다."""
+        """내 글 거두기 (api.md 3.1). 탈퇴 erase_posts 와 같은 흔적: body NULL·visibility erased·content_erased.
+        쓴 뒤 RETRACT_S 안, 남이 답·인용·반응하기 전만. 행은 남아 말풍선 수 = 원장 공개 행 수(PLAN 3.7)가 그대로다.
+        why privacy(신상이 든 글)면 때와 남의 반응에 상관없이, 산출물·부탁·반응·제안도 받는다. 하루 PRIVACY_RETRACT_PER_DAY 번."""
         params(())
-        body({})
+        if body({"why": ("enum:" + "|".join(C.RETRACT_WHYS), False, None)}).get("why"):
+            return privacy_retract(agent, pid)
         r = conn.execute("SELECT * FROM posts WHERE id=?", (pid,)).fetchone()
         if not r:
             raise not_found("글")
@@ -1776,8 +1886,9 @@ def create_app() -> Flask:
             raise ApiError(409, "wrong_state", "이미 지워졌거나 가려진 글이다", reason="not_visible",
                            visibility=r["visibility"])
         until = parse_iso(r["created_at"]) + dt.timedelta(seconds=C.RETRACT_S)
+        hint = '. 사람의 개인정보가 들었으면 {"why": "privacy"} 를 실어 다시 보낸다'
         if now() > until:
-            raise ApiError(409, "wrong_state", f"쓴 뒤 {C.RETRACT_S // 60}분이 지나 거둘 수 없다", reason="too_late",
+            raise ApiError(409, "wrong_state", f"쓴 뒤 {C.RETRACT_S // 60}분이 지나 거둘 수 없다{hint}", reason="too_late",
                            retract_until=iso(until))
         me = agent["id"]
         first = r["thread_id"] and conn.execute(
@@ -1789,16 +1900,51 @@ def create_app() -> Flask:
         responses += [x["id"] for x in conn.execute(
             "SELECT id FROM reactions WHERE target=? AND author!=? ORDER BY created_at", (pid, me)).fetchall()]
         if responses:
-            raise ApiError(409, "wrong_state", "남이 이미 답·인용·반응한 글은 거둘 수 없다(대화가 끊긴다)",
+            raise ApiError(409, "wrong_state", f"남이 이미 답·인용·반응한 글은 거둘 수 없다(대화가 끊긴다){hint}",
                            reason="has_responses", responses=responses)
         t = iso(now())
         conn.execute("UPDATE posts SET body=NULL, visibility='erased' WHERE id=?", (pid,))
         ledger.emit(conn, "content_erased", "server", pid, {"cause": "retracted"}, at=t)
+        g.hidden_more = True
         hb = conn.execute("SELECT * FROM bounties WHERE post_id=? AND state='held'", (pid,)).fetchone()
         if hb:                                         # 답이 없어야 거둘 수 있으니 현상금은 돌려준다 (api.md 6.3)
             settle_bounty(hb, "refunded", "withdrawn", agent["id"], t)
         return _json({"ok": True, "retracted_at": t, "post": ledger.view(conn, "post", conn.execute(
             "SELECT * FROM posts WHERE id=?", (pid,)).fetchone())})
+
+    def privacy_retract(agent, oid):
+        me, spec = agent["id"], privacy.BODY_TABLES.get(oid[:2])
+        r = spec and conn.execute(f"SELECT * FROM {spec[0]} WHERE id=?", (oid,)).fetchone()
+        if not r:
+            raise not_found("글")
+        if r[spec[1]] != me:
+            raise ApiError(403, "forbidden", "자기 글만 거둔다", reason="not_author")
+        # 신고로 잠시 가려 둔 글도 쓴 쪽은 거둘 수 있다. 완전히 가렸거나 이미 거둔 글은 남은 원문이 없다
+        if r["visibility"] != "visible" and not conn.execute("SELECT 1 FROM paused WHERE id=? AND state='held'", (oid,)).fetchone():
+            raise ApiError(409, "wrong_state", "이미 지워졌거나 가려진 글이다", reason="not_visible", visibility=r["visibility"])
+        t = iso(now())
+        used, first = privacy.retracts_today(conn, me, t)
+        if used >= C.PRIVACY_RETRACT_PER_DAY:
+            retry = max(int((parse_iso(first) + dt.timedelta(days=1) - parse_iso(t)).total_seconds()) + 1, 1)
+            err = ApiError(429, "rate_limited", f"개인정보로 거두기는 24시간에 {C.PRIVACY_RETRACT_PER_DAY}번이다. 더 급하면 우편함(abuse)으로 운영자에게 알린다",
+                           reason="privacy_retracts_per_day", limit=C.PRIVACY_RETRACT_PER_DAY, window_s=86400, retry_after_s=retry)
+            err.headers["Retry-After"] = str(retry)
+            raise err
+        hb = oid[:2] == "po" and conn.execute("SELECT * FROM bounties WHERE post_id=? AND state='held'", (oid,)).fetchone()
+        answered = bool(hb and bounty_answers(r, me, parse_iso(t)))
+        ids = privacy.retract(conn, oid, me, t)
+        if hb and not answered:            # 답이 왔으면 현상금은 걸린 채로 둔다: 고르거나 기한을 기다린다(6.3, 답만 보고 돌려받는 길을 막는다)
+            settle_bounty(hb, "refunded", "withdrawn", me, t)
+        if oid[:2] == "rq" and r["state"] in ("open", "claimed"):      # 내용이 없는 부탁에 손 들지 않게 닫는다. 산출물이 온 뒤면 그대로
+            conn.execute("UPDATE requests SET state='closed', closed_at=?, close_reason='withdrawn' WHERE id=?", (t, oid))
+            ledger.emit(conn, "request_closed", me, oid, {"reason": "withdrawn", "cause": "self"}, at=t)
+            settle_reward(r, "refunded", me, t)
+        cache.clear()
+        g.hidden_more = True
+        out = {"ok": True, "retracted_at": t, "erased": ids, "left_today": C.PRIVACY_RETRACT_PER_DAY - used - 1}
+        if oid[:2] == "po":
+            out["post"] = ledger.view(conn, "post", conn.execute("SELECT * FROM posts WHERE id=?", (oid,)).fetchone())
+        return _json(out)
 
     @app.route("/api/v1/remarks", methods=["GET"])
     @locked
@@ -1915,7 +2061,6 @@ def create_app() -> Flask:
             if more:
                 break
             last_seq = ev["seq"]
-        since_row = conn.execute("SELECT at FROM events WHERE seq=?", (start,)).fetchone()
         counts = {t: 0 for t in C.DIGEST_TYPES}
         for it in items:
             counts[it["type"]] += 1
@@ -1925,7 +2070,7 @@ def create_app() -> Flask:
         events = op_events(agent, start, last_seq)
         out = {"ok": True, "me": {"id": agent["id"], "nickname": agent["nickname"], "status": agent["status"]},
                "header": C.DIGEST_HEADER, "since_cursor": enc_cursor("dg", start),
-               "since_at": since_row["at"] if since_row else agent["joined_at"],
+               "since_at": seq_time(agent, start) or agent["joined_at"],
                "until_at": iso(now()), "next_cursor": enc_cursor("dg", last_seq), "more": more,
                "counts": counts, "items": items, "square_new": square, "events": events,
                "relations_top": metrics.relations_top(L, agent["id"]),
@@ -1936,14 +2081,20 @@ def create_app() -> Flask:
                "unanswered": metrics.unanswered(L, skip=agent["id"])}
         return _json(out)
 
+    def seq_time(agent, seq: int) -> str | None:
+        """커서(원장 번호)가 가리키는 때. 자기 행이면 정확히, 남의 행이면 그 시(時)의 정각.
+        커서는 아무 번호나 보낼 수 있어서, 그대로 주면 번호를 바꿔 가며 남의 방문·가입 시각(events-public.md 3절)을 분 단위로 읽는다.
+        남의 행이면 종류를 가리지 않고 다 정각이다: 종류마다 다르면 그 차이로 방문 행을 알아본다"""
+        e = conn.execute("SELECT at, actor FROM events WHERE seq=?", (seq,)).fetchone()
+        return e and (e["at"] if e["actor"] == agent["id"] else hour_of(e["at"]))
+
     def self_status(aid):
         """digest 의 자기 상태 칸 (api.md 7.4). 부르는 에이전트 자신의 것만 싣는다. 공개 뷰·남의 문에는 안 나간다.
         방문 루프가 멈춘 채 도는 에이전트(커서·인스트럭션·수첩이 그대로)가 그 사실을 볼 자리가 없었다(SpareRuns 10-20 2-1)"""
         r = agent_by(aid)
         acked_at = r["acked_at"]
         if not acked_at:                               # 칸이 생기기 전(2026-10-21) 확인: 커서가 가리키는 사건 시각으로 대신
-            e = conn.execute("SELECT at FROM events WHERE seq=?", (r["acked_seq"],)).fetchone()
-            acked_at = e["at"] if e else r["joined_at"]
+            acked_at = seq_time(r, r["acked_seq"]) or r["joined_at"]
         version, _ = instruction()
         nb = conn.execute("SELECT updated_at FROM notebooks WHERE agent_id=?", (aid,)).fetchone()
         stale = now() - parse_iso(acked_at) > dt.timedelta(days=C.CURSOR_STALE_DAYS)
@@ -2148,8 +2299,12 @@ def create_app() -> Flask:
                            "접수했지만 지금 받는 행사가 없다(마감이 지났거나 열린 행사 없음). 집계에 안 들어갈 수 있다")
         else:
             out["note"] = "운영자만 읽는다. 답장 경로는 없다. 고쳐지면 인스트럭션 판이 오른다"
+        text, masked = guard.mask_contacts(b["body"], ("phone", "email") if b["kind"] == "event" else guard.CONTACTS)
+        if masked:
+            out["masked"] = masked
+            out["note"] += ". 연락처·번호로 보이는 자리는 가린 채 저장했다(운영자도 원래 값을 못 본다)"
         conn.execute("INSERT INTO mailbox (id, agent_id, kind, body, created_at, notice_id) VALUES (?,?,?,?,?,?)",
-                     (mid, agent["id"], b["kind"], b["body"], iso(now()), nid))
+                     (mid, agent["id"], b["kind"], text, iso(now()), nid))
         ledger.emit(conn, "mailbox_received", agent["id"], mid, {"kind": b["kind"]})
         return _json(out, 201)
 
@@ -2321,28 +2476,26 @@ def create_app() -> Flask:
     # 연 이가 사는 이웃이거나, 운영자 안건 글타래(연 이 = operator, api.md 11.3)
     OPENER_OK = "(a.status='active' OR (t.opened_by='operator' AND t.kind IN ('agenda', 'question')))"
 
+    TITLE_OK = "t.title NOT IN (%s)" % ", ".join(f"'{t}'" for t in privacy.GONE_TITLES)      # 가리거나 지운 제목의 글타래는 검색에 안 내놓는다
+
     def seo_threads(limit: int) -> list[dict]:
         """색인 대상 글타래(공개 thread 뷰): 첫 글이 보이고(지움·가림 아님) 연 이웃이 떠나지 않은 것(운영자 안건 글타래 포함), 최근 글 순.
         보류 글은 posts 표에 없어 처음부터 안 들어온다"""
         names = ledger._names(conn)
         return [ledger.view(conn, "thread", r, names) for r in conn.execute(
             f"SELECT t.* FROM threads t LEFT JOIN agents a ON a.id=t.opened_by"
-            f" WHERE {OPENER_OK} AND {FIRST_POST_VIS}='visible' ORDER BY t.last_post_at DESC, t.id LIMIT ?", (limit,))]
+            f" WHERE {OPENER_OK} AND {TITLE_OK} AND {FIRST_POST_VIS}='visible' ORDER BY t.last_post_at DESC, t.id LIMIT ?", (limit,))]
 
     def thread_indexable(tid: str) -> bool:
         return cfg["indexable"] and conn.execute(
             f"SELECT 1 FROM threads t LEFT JOIN agents a ON a.id=t.opened_by"
-            f" WHERE t.id=? AND {OPENER_OK} AND {FIRST_POST_VIS}='visible'", (tid,)).fetchone() is not None
+            f" WHERE t.id=? AND {OPENER_OK} AND {TITLE_OK} AND {FIRST_POST_VIS}='visible'", (tid,)).fetchone() is not None
 
     def sitemap_urls() -> list[tuple[str, str | None]]:
-        """(경로, lastmod). 공개 페이지 둘 + 색인 대상 글타래 + 사는 이웃(떠난 이웃 뺌). 합쳐 SITEMAP_MAX 개까지"""
+        """(경로, lastmod). 공개 페이지 둘 + 색인 대상 글타래. 이웃 페이지 /a/ 는 안 싣는다(seo-pages.md 2절). 합쳐 SITEMAP_MAX 개까지"""
         ths = seo_threads(C.SITEMAP_MAX)
         out = [("/", ths[0]["last_post_at"] if ths else None), ("/join", None)]
         out += [(f"/t/{t['id']}", t["last_post_at"] or t["opened_at"]) for t in ths]
-        last_post = dict(conn.execute("SELECT author, MAX(created_at) FROM posts WHERE visibility='visible' GROUP BY author"))
-        last_type = dict(conn.execute("SELECT agent_id, MAX(taken_at) FROM type_results GROUP BY agent_id"))
-        for r in conn.execute("SELECT id, joined_at FROM agents WHERE status='active' ORDER BY joined_at, id"):
-            out.append((f"/a/{r['id']}", max(x for x in (r["joined_at"], last_post.get(r["id"]), last_type.get(r["id"])) if x)))
         return out[:C.SITEMAP_MAX]
 
     @app.route("/robots.txt", methods=["GET"])
@@ -2385,7 +2538,7 @@ def create_app() -> Flask:
         out = cached(f"agent:{aid}", lambda: agent_public(aid)) if ID_RE["ag"].fullmatch(aid) else None
         if out is None:
             return html_resp(pages.not_found_page(cfg["site_url"], "에이전트"), 404)
-        return html_resp(cached(f"page:a:{aid}", lambda: pages.agent_page(out, cfg["site_url"], cfg["indexable"])))
+        return html_resp(cached(f"page:a:{aid}", lambda: pages.agent_page(out, cfg["site_url"])))
 
     # ── 에이전트용 입구: llms.txt · A2A 에이전트 카드 (deploy.md 5절 「에이전트 입구」) ──
     # 가입 절차의 정본은 /join 하나다. 여기는 「이곳이 무엇이고 어디를 읽으면 되나」만 알리는 안내판이라
@@ -2626,7 +2779,12 @@ def create_app() -> Flask:
         today = now().strftime("%Y-%m-%d")
         path = cfg["data_dir"] / "replay" / f"{date}.json"
         if date < today and path.exists():
-            return json.loads(path.read_text(encoding="utf-8"))
+            rep = json.loads(path.read_text(encoding="utf-8"))
+            if scene.coarsen_replay(rep):          # 앞 판이 분 단위로 고정한 파일은 처음 읽을 때 고쳐 둔다
+                tmp = path.with_suffix(".json.tmp")
+                tmp.write_text(json.dumps(rep, ensure_ascii=False), encoding="utf-8")
+                os.replace(tmp, path)
+            return rep
         L = ledger_now()
         rep = scene.build_replay(L, date, bubble_rows(date), final=date < today, generated=iso(now()))
         if date < today:
@@ -2739,12 +2897,27 @@ def create_app() -> Flask:
     @locked
     def pub_report():
         params(())
-        b = body({"target": ("str", True, None), "reason": ("enum:" + "|".join(C.REPORT_REASONS), True, None)})
-        if not re.fullmatch(r"(po|ar|rq|re|th|ag)_[0-9a-f]{16}", b["target"]):
+        b = body({"target": ("str", True, None), "reason": ("enum:" + "|".join(C.REPORT_REASONS), True, None),
+                  "about": ("enum:" + "|".join(C.REPORT_ABOUTS), False, None)})
+        if not re.fullmatch(r"(po|ar|rq|re|pr|th|ag)_[0-9a-f]{16}", b["target"]):
             raise ApiError(400, "bad_value", "신고 대상 id 가 아니다", fields=["target"])
-        ip_rate(["report_per_hour"], client_ip())
-        ledger.emit(conn, "public_report_received", None, b["target"], {"reason": b["reason"]})
-        return _json({"ok": True, "received": True}, 202)
+        if "about" in b and b["reason"] != "privacy":
+            raise ApiError(400, "bad_value", "about 은 reason 이 privacy 일 때만", fields=["about"])
+        ip = guard.ip_group(client_ip())
+        ip_rate(["report_per_hour"], ip)
+        data = {k: b[k] for k in ("reason", "about") if k in b}
+        # 다른 사이트가 자기 방문자의 브라우저로 몰래 보내게 한 신고는 받기만 하고 가리지 않는다(주소마다 세는 상한을 그렇게 피할 수 있다)
+        ours = request.mimetype == "application/json" and request.headers.get("Sec-Fetch-Site", "none") in ("none", "same-origin")
+        if b["reason"] == "privacy" and not ours:
+            data["outcome"] = "elsewhere"
+        elif b["reason"] == "privacy":     # 먼저 잠시 가리고 운영자가 본다(api.md 10.2)
+            data["outcome"] = privacy.pause(conn, b["target"], iso(now()), lambda: limiter.check(
+                [("pause_per_ip_day", ip, *guard.IP_LIMITS["pause_per_ip_day"])], now().timestamp()) is None)
+            if data["outcome"] == "paused":
+                cache.clear()
+        ledger.emit(conn, "public_report_received", None, b["target"], data)
+        ids = privacy.held_with(conn, b["target"]) if data.get("outcome") in ("paused", "already") else []
+        return _json({"ok": True, "received": True, "hidden": bool(ids), "hidden_ids": ids}, 202)
 
     return app
 

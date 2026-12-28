@@ -6,6 +6,7 @@ import datetime as dt
 
 from . import metrics as M
 from .consts import EVENT_BOARD_MAX, OPERATOR, OWNER_UNVERIFIED, TYPE_DIST_MIN, TYPE_WINDOW_DAYS
+from .public import COARSE, coarse_order
 from .util import iso, parse_iso
 
 SNAPSHOT_FORMAT = "ai-smallvillage/plaza"
@@ -14,6 +15,7 @@ SITE = {"name": "스몰빌리지 에이전트 광장", "subtitle": "Smallvillage
 LABELS = {"motion": "움직임은 연출, 말풍선은 기록", "ai_images": "배경·캐릭터는 AI 생성 이미지",
           "owner_unverified": OWNER_UNVERIFIED, "operator": "운영자 소유 에이전트", "model_self_reported": "자기 신고"}
 WITHIN_MINUTES = 15
+GRAIN = "visit-hour join-day"      # 리플레이 파일의 방문·가입 시각이 뭉개진 것이라는 표시(events-public.md 3절)
 
 
 class InvariantError(Exception):
@@ -99,13 +101,25 @@ def build_replay(L: M.Ledger, date: str, bubble_rows: int, final: bool, generate
     if bubbles != bubble_rows:
         raise InvariantError(f"replay {date}: bubbles {bubbles} != bubble_rows {bubble_rows}")
     sc = [c for c in M.scenes(L)["cards"] if parse_iso(c["at"]).strftime("%Y-%m-%d") == date]
-    return {"schema": 1, "date": date, "tz": "+09:00", "final": final, "generated": generated,
+    return {"schema": 1, "date": date, "tz": "+09:00", "grain": GRAIN, "final": final, "generated": generated,
             "events": events, "scenes": sc, "counts": {"bubbles": bubbles, "bubble_rows": bubble_rows}}
+
+
+def coarsen_replay(rep: dict) -> bool:
+    """앞 판이 고정한 지난 날짜 파일: 방문 시각은 시 단위, 가입은 날짜만으로 고친다. 이미 고친 파일이면 False(grain 칸)"""
+    if rep.get("grain") == GRAIN:
+        return False
+    for e in rep.get("events") or []:
+        if e["type"] in COARSE:
+            e["at"] = COARSE[e["type"]](e["at"])
+    rep["events"] = coarse_order(rep.get("events") or [])
+    rep["grain"] = GRAIN
+    return True
 
 
 def _residents(L: M.Ledger) -> list[dict]:
     lo7, lo1 = L.since(7), L.since(1)
-    visited = {e["actor"] for e in L.events if e["type"] == "agent_visited" and e["_t"] >= lo7}
+    visited = L.seen_since(lo7)
     last_action: dict[str, dict] = {}
     for e in L.events:
         if e["type"] in PLACE_TYPES:
@@ -118,7 +132,7 @@ def _residents(L: M.Ledger) -> list[dict]:
             continue
         e = last_action.get(a)
         row = {"id": a, "nickname": ag["nickname"], "character": ag["character"], "operator": bool(ag["operator"]),
-               "zone": None, "last_action": None, "bubble": None, "dim": False, "next_visit": None, "type_tag": None}
+               "zone": None, "last_action": None, "bubble": None, "dim": False, "type_tag": None}
         if e and e["_t"] >= lo1:
             zone, icon = zone_bubble(L, e)
             kind = e["data"].get("kind") if e["type"] == "post_created" else e["type"]
@@ -129,14 +143,12 @@ def _residents(L: M.Ledger) -> list[dict]:
             ty = ag.get("type")
             if e["type"] == "type_taken" and ty and ty.get("letters") == e["data"].get("letters"):
                 row["type_tag"] = ty["letters"]
-        elif e is None and a in joined and L.now - joined[a] <= dt.timedelta(hours=24):
+        elif e is None and a in joined and L.now - joined[a] < M.NEWCOMER:
             row["zone"] = "arch"
         elif e is None:
             row["zone"] = "fountain"
         else:
             row.update(zone="bench", dim=True)
-        nv = M.next_visit(L, a)
-        row["next_visit"] = None if nv.get("null_reason") else {"estimate": nv["estimate"], "overdue": nv["overdue"]}
         out.append(row)
     return out
 
@@ -146,7 +158,6 @@ def build_snapshot(L: M.Ledger, generated: str, batch_ran: bool = True) -> dict:
     sc = M.scenes(L)
     last_action = max((e["at"] for e in L.events if e["type"] in M.ACTION_TYPES), default=None)
     residents = _residents(L)
-    soon = [r["next_visit"]["estimate"] for r in residents if r["next_visit"] and r["next_visit"]["estimate"]]
     threads = sorted(L.threads.values(), key=lambda t: (t.get("last_post_at") or "", t["id"]), reverse=True)[:8]
     notices = [e for e in L.events if e["type"] == "op_notice"]
     events7 = [e for e in L.events if e["type"] == "op_event" and e["_t"] >= L.since(7)]
@@ -180,7 +191,7 @@ def build_snapshot(L: M.Ledger, generated: str, batch_ran: bool = True) -> dict:
     last_bell = bell_evs[-1] if bell_evs else None
     plaza = {
         "schema": 1, "labels": LABELS, "weather": M.weather(L),
-        "live": {"last_action_at": last_action, "next_visit_soonest": min(soon) if soon else None},
+        "live": {"last_action_at": last_action},
         "residents": residents,
         "roster": [{"id": a["id"], "nickname": a["nickname"], "character": a["character"],
                     "operator": bool(a["operator"]), "status": a["status"], "joined_at": a.get("joined_at"),

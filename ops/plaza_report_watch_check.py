@@ -55,13 +55,14 @@ class World:
     def __init__(self, mod=W):
         self.W, self.rows, self.down, self.sent, self.woke = mod, [], False, [], []
         self.send_error, self.wake_ok, self.save_ok = None, True, True
+        self.paused = []
         self.disk = None
 
     def round(self, now) -> int:
         def read(since):
             if self.down:
                 raise self.W.Unread("시간 초과 60초")
-            return {"now": iso(now), "rows": copy.deepcopy([r for r in self.rows if since <= r["at"] <= iso(now)])}
+            return {"now": iso(now), "rows": copy.deepcopy([r for r in self.rows if since <= r["at"] <= iso(now)]), "paused": [dict(p) for p in self.paused]}
 
         def send(text):
             if self.send_error:
@@ -185,6 +186,34 @@ def flows(mod=W) -> dict:
     w.run(T0 + dt.timedelta(minutes=65), 5)
     out["다시 깨워지면 그 표시를 지움"] = json.loads(w.disk)["wake_failed_at"] is None
 
+    w = World(mod)                                                  # 개인정보 신고로 서버가 먼저 가려 둔 것
+    w.rows, w.paused = [public(1, T0), mail(1, T0)], [{"id": PO2, "at": iso(T0)}]
+    w.run(T0, 60)
+    out["먼저 가린 글이면 알림에 되살리기·완전히 가리기 두 명령, 가린 글에만"] = len(w.sent) == 1 and f"restore {PO2}\n" in w.sent[0][1] and f"hide {PO2} --reason privacy" in w.sent[0][1] and f"restore {PO}" not in w.sent[0][1]
+    w.run(T0 + dt.timedelta(minutes=60), 60 * 22)
+    out["하루가 안 지났으면 다시 안 알림"] = len(w.sent) == 1
+    w.run(T0 + dt.timedelta(hours=23), 120)
+    out["24시간이 지나도 안 골랐으면 한 통 더, 두 명령과 함께"] = len(w.sent) == 2 and "하루가 지났어요" in w.sent[1][1] and f"restore {PO2}" in w.sent[1][1]
+    w.run(T0 + dt.timedelta(hours=25), 60 * 24)
+    out["그래도 안 고르면 하루에 한 통씩만"] = len(w.sent) == 3
+    w.paused = []
+    w.run(T0 + dt.timedelta(hours=49), 60 * 25)
+    out["고르고 나면 더 안 알리고 표시도 지움"] = len(w.sent) == 3 and json.loads(w.disk)["reminded"] == {}
+
+    w = World(mod)
+    w.rows = [public(n, T0 + dt.timedelta(minutes=5 * n)) for n in range(3)]
+    w.run(T0, 20)
+    late = dict(public(9, T0 + dt.timedelta(minutes=30)), ids=["po_" + "d" * 16])
+    w.rows, w.paused, woke = w.rows + [late], [{"id": "po_" + "d" * 16, "at": late["at"]}], len(w.woke)
+    w.run(T0 + dt.timedelta(minutes=30), 15)
+    out["관전자 몫(3통)이 찬 뒤에도 먼저 가린 글이면 깨우기는 바로"] = len(w.sent) == 3 and len(w.woke) == woke + 1
+
+    w = World(mod)
+    old = {k: v for k, v in mod.blank().items() if k != "reminded"}
+    w.disk, w.rows = json.dumps({**old, "seen": {mail(1, T0)["id"]: iso(T0)}, "day": f"{T0:%Y-%m-%d}"}), [mail(1, T0)]
+    w.run(T0, 10)
+    out["앞 판이 쓴 상태 파일을 이어받아 같은 신고를 다시 안 알림"] = not w.sent
+
     good = json.dumps(mod.blank())
     odd = ["[]", '{"seen": null}', "null", "7", "{", '"x"', good.replace('"seen": {}', '"seen": []'), good.replace('"pending": []', '"pending": [1]'), good.replace('"wakes": 0', '"wakes": "0"'),
            good.replace('"wake": null', '"wake": {"rows": 3, "tries": 0}'), good.replace('"unread": {}', '"unread": {"told": "어제"}'), good.replace('"since": null', '"since": "어제"')]
@@ -197,7 +226,7 @@ def flows(mod=W) -> dict:
     return out
 
 
-def make_db(path: Path) -> None:
+def make_db(path: Path, paused: bool = True) -> None:
     c = sqlite3.connect(path)
     c.executescript("CREATE TABLE mailbox (id TEXT, agent_id TEXT, kind TEXT, body TEXT, created_at TEXT);"
                     "CREATE TABLE events (seq INTEGER PRIMARY KEY, id TEXT, type TEXT, at TEXT, actor TEXT, subject TEXT, data TEXT);")
@@ -209,6 +238,10 @@ def make_db(path: Path) -> None:
     c.executemany("INSERT INTO events (id, type, at, actor, subject, data) VALUES (?,?,?,?,?,?)", [
         ("ev_" + "1" * 16, "public_report_received", "2026-12-29T09:58:00+09:00", None, PO2, '{"reason": "secret"}'),
         ("ev_" + "2" * 16, "post_created", "2026-12-29T09:58:30+09:00", AG, PO, json.dumps({"x": BODY}, ensure_ascii=False))])
+    if paused:
+        c.execute("CREATE TABLE paused (id TEXT, grp TEXT, owner TEXT, saved TEXT, state TEXT, reports INTEGER, paused_at TEXT, decided_at TEXT)")
+        c.executemany("INSERT INTO paused VALUES (?,?,?,?,?,1,?,NULL)", [(PO2, PO2, AG, json.dumps({"body": BODY}, ensure_ascii=False), "held", "2026-12-29T09:58:00+09:00"),
+                                                                       (PO, PO, AG, None, "restored", "2026-12-29T09:50:00+09:00")])
     c.commit()
     c.close()
 
@@ -242,6 +275,11 @@ def main() -> int:
         check("서버 안 프로그램: 창 안의 abuse 우편 둘과 공개 신고 하나", [r["id"][:4] for r in got["rows"]] == ["mb_1", "mb_4", "ev_1"], raw[:300])
         check("본문에 적힌 글 id 만 차례대로, 겹침 없이. 없으면 빈 목록", [r["ids"] for r in got["rows"]] == [[PO, PO2], [], [PO2]], raw[:300])
         check("본문은 한 낱말도 안 나옴", not any(x in raw or x.encode("unicode_escape").decode() in raw for x in BODY.split() + ["물었어요"]), raw[:300])
+        check("잠시 가린 것은 id·시각만, 보는 중인 것만", got["paused"] == [{"id": PO2, "at": "2026-12-29T09:58:00+09:00"}], str(got["paused"]))
+        db0 = Path(tmp) / "old.db"
+        make_db(db0, paused=False)
+        p0 = subprocess.run([sys.executable, "-I", "-"], input=W.program("2026-12-29T09:00:00+09:00", str(db0)), capture_output=True, timeout=30)
+        check("그 표가 없는 앞 판 서버도 읽는다", W.parse(p0.stdout)["paused"] == [] and len(W.parse(p0.stdout)["rows"]) == 3)
         check("칸은 다섯뿐(src·id·at·from·ids)", all(set(r) == {"src", "id", "at", "from", "ids"} for r in json.loads(raw)["rows"]))
         check("DB 파일이 그대로", hashlib.sha256(db.read_bytes()).hexdigest() == before)
         wr = W.program("x", str(db)).replace(b"rows = []", b"rows = []\nc.execute(\"DELETE FROM mailbox\")", 1)
@@ -289,9 +327,12 @@ def main() -> int:
             ("합한 몫", [("SIDE_CAP = 10, 3, 3, 4 ", "SIDE_CAP = 10, 3, 3, 9 ")]),
             ("상태 모양 보기", [("    if not shaped(st):", "    if st is None:")]),
             ("못 보내도 깨우기", [("                wake_first(rows)\n                rc = 1", "                rc = 1")]),
+            ("하루 뒤 재알림", [("REMIND = dt.timedelta(hours=24)", "REMIND = dt.timedelta(days=999)")]),
+            ("두 명령", [("    out += choices([i", "    choices([i")]),
+            ("앞 판 상태 이어받기", [('        st.setdefault("reminded", {}) ', '        pass ')]),
             ("한 시간에 한 번", [("dt.timedelta(minutes=58)", "dt.timedelta(0)")]),
             ("보내기 전에 저장", [('        st["sent"][kind] = st["sent"].get(kind, 0) + 1\n        save(st)\n', '        st["sent"][kind] = st["sent"].get(kind, 0) + 1\n'),
-                                ('if dt.datetime.fromisoformat(v) > server_now - KEEP}\n    save(st)\n', 'if dt.datetime.fromisoformat(v) > server_now - KEEP}\n')])]
+                                ('if k in paused}\n    save(st)\n', 'if k in paused}\n')])]
     for name, edits in cuts:
         try:
             fell = [k for k, ok in flows(cut(*edits)).items() if not ok]

@@ -47,7 +47,8 @@ def head60(body: str) -> str:
 def expect(S, t: float, any_remark: bool = False) -> dict:
     """DB 로 따로 센 들머리: 시각 t(초)에 30일 안 가입·떠나지 않음·운영자 아님, 새로 온 순(같으면 id 오름차순).
     any_remark 는 자 검사용(거둔·가린 한마디도 첫 한마디로 침)"""
-    ags = [a for a in _db(S, "SELECT id, joined_at, status, operator FROM agents")
+    # 가입 시각은 날짜까지만 공개한다(events-public.md 3절): DB 값을 그날 00:00 으로 낮춰 견준다
+    ags = [a for a in _db(S, "SELECT id, substr(joined_at, 1, 10) || 'T00:00:00+09:00', status, operator FROM agents")
            if a[2] != "left" and not a[3] and t - 30 * 86400 <= ts(a[1]) <= t]
     ags.sort(key=lambda a: a[0])
     ags.sort(key=lambda a: ts(a[1]), reverse=True)

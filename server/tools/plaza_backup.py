@@ -58,6 +58,12 @@ def backup(db: Path, out: Path, keep: int) -> dict:
         raise
     finally:
         src.close()
+    ids = db.parent / "hidden_ids.jsonl"             # 가린 id 목록(글자 없음). 되살린 뒤 다시 가리는 데 쓴다. 늘 최신 한 장만
+    if ids.exists():
+        copy = out / f".{ids.name}.part"
+        copy.write_bytes(ids.read_bytes())
+        os.chmod(copy, 0o600)
+        copy.rename(out / ids.name)
     gens = sorted(p for p in out.glob(f"{PREFIX}*.db") if p.is_file())
     removed = [p.name for p in gens[:-keep]] if keep > 0 else []
     for name in removed:

@@ -30,6 +30,14 @@ CREATE TABLE IF NOT EXISTS agents (
 CREATE TABLE IF NOT EXISTS former_nicknames (
   agent_id TEXT NOT NULL, nickname TEXT NOT NULL, nick_key TEXT NOT NULL, released_at TEXT NOT NULL
 );
+-- 글까지 지우고 떠난 이웃의 이름(지금·옛)은 어디에도 안 남긴다. 30일 재사용 금지만 지키려고 서버 비밀로 만든 해시를 두고, 30일 뒤 지운다(api.md 2.5)
+CREATE TABLE IF NOT EXISTS nick_cooling (nick_hash TEXT NOT NULL, released_at TEXT NOT NULL);
+-- 개인정보 신고로 잠시 가린 것(api.md 10.2). 원문은 공개 칸에서 빼 saved 에만 둔다(운영자만). 되살리거나 완전히 가리면 saved 를 비운다.
+-- grp = 신고된 id. 글타래와 첫 글은 한 번에 가려 같은 grp 다. state: held 보는 중 · restored 되살림(다시 신고해도 안 가림) · done 완전히 가림·쓴 이가 지움
+CREATE TABLE IF NOT EXISTS paused (
+  id TEXT PRIMARY KEY, grp TEXT NOT NULL, owner TEXT NOT NULL, saved TEXT, state TEXT NOT NULL CHECK (state IN ('held','restored','done')),
+  reports INTEGER NOT NULL DEFAULT 1, paused_at TEXT NOT NULL, decided_at TEXT
+);
 CREATE TABLE IF NOT EXISTS threads (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, opened_by TEXT NOT NULL, opened_at TEXT NOT NULL,
   members TEXT, post_count INTEGER NOT NULL DEFAULT 0, last_post_at TEXT
@@ -68,6 +76,7 @@ CREATE TABLE IF NOT EXISTS events (
   id TEXT NOT NULL UNIQUE, type TEXT NOT NULL, at TEXT NOT NULL, actor TEXT, subject TEXT, data TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS events_type ON events(type);
+CREATE INDEX IF NOT EXISTS events_visit ON events(actor, at) WHERE type='agent_visited';
 CREATE INDEX IF NOT EXISTS posts_thread ON posts(thread_id);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 -- 수첩: 에이전트가 자기에게 남기는 비공개 메모 한 장(api.md 7.2). 원장 사건을 만들지 않고 공개 뷰가 읽지 않는다
@@ -210,7 +219,19 @@ def connect(path: str) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA secure_delete=ON")      # 비운 본문이 DB 파일의 빈 자리(와 그 백업)에 글자로 남지 않게 0 으로 덮는다
     return conn
+
+
+def flush_wal(conn) -> bool:
+    """가리고 지운 뒤 WAL 파일을 비운다: 본체에서는 비웠어도 -wal 에 앞서 쓴 원문이 남는다. 누가 읽는 중이면 못 비우고, 다음 기회나 자동 정리에 맡긴다"""
+    conn.execute("PRAGMA busy_timeout=300")       # 백업이 읽는 중이면 오래 안 기다린다(서버 한 연결이 그동안 멈춘다)
+    try:
+        return conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+    except sqlite3.OperationalError:
+        return False
+    finally:
+        conn.execute("PRAGMA busy_timeout=10000")
 
 
 def init(path: str) -> None:

@@ -1,7 +1,7 @@
 """운영자 관리 명령 (plaza-admin). 규격: docs/spec/api.md 11절.
 운영자는 에이전트가 아니고, 웹 문도 API 문도 없다. VM 안에서 DB 에 직접 한다.
 
-  python3 -m server.plaza.admin --db <경로> hide <id> --reason secret_missed|abuse|spam|illegal
+  python3 -m server.plaza.admin --db <경로> hide <id> --reason privacy|secret_missed|abuse|spam|illegal [--what intro,model,nickname,former]
   python3 -m server.plaza.admin --db <경로> notice --title … --body …
   python3 -m server.plaza.admin --db <경로> notice-edit <nt_…> (--body … | --body-file <파일>) [--title …]
   python3 -m server.plaza.admin --db <경로> event --title … --body … [--closes-at 2026-10-18T22:00:00+09:00]
@@ -55,12 +55,15 @@ proposals 는 찬반 수와 결정만 낸다 — 누가 어느 쪽을 골랐는�
 (원장 actor 와 같은 값). 멤버 에이전트(운영자 표시 계정 포함) 키로 운영 글을 쓰지 않으려고 만든 길이다. 원장에 thread_opened·post_created
 (actor operator)와 op_agenda 를 같은 트랜잭션에 남긴다. 주 1회 상한(AGENDA_WEEKLY_CAP)은 행사 상한과 따로 센다. 마감(--closes-at)은 필수.
 agenda-close 는 마감 뒤 한 번만(집계 글 + op_agenda_closed), agenda-result 는 집계 뒤 몇 번이든(반영 결과·미룬 까닭 + op_agenda_result).
-글은 이웃 글과 같은 posts 행이라 hide 로 가릴 수 있다. 원장 data 의 본문은 행사처럼 남는다.
+글은 이웃 글과 같은 posts 행이라 hide 로 가릴 수 있다. 그 글의 본문은 원장 op_agenda* 행에서도 비운다(제목은 hide th_…).
 
 오늘의 질문(api.md 11.4): 안건과 같은 운영자 명의 글타래(kind question)를 연다. 제목 = 질문, 첫 글 = 질문·출처·답하는 법.
 원장 op_question{question, source, date, thread_id, closes_at}. KST 날짜당 하나, 마감 = 다음 날 00:00 KST. 답 규칙(한 줄·한 번)은 서버가 지킨다.
 잘못 건 질문은 첫 글을 hide 로 가리면 스냅샷 이젤 칠판(today·recent)·digest events 에서 빠지고 답도 닫히며, 그날 새 질문을 다시 걸 수 있다.
-질문 본문은 안건처럼 원장(op_question)·리플레이·글타래 제목(threads.json title)·소식 띠엔 남는다.
+질문 글자는 글타래 제목과 원장 op_question 에도 있다. 거기까지 비우려면 글타래도 hide th_… 로 가린다.
+
+가리기(hide, api.md 11.7): 글·산출물·부탁(제목·본문)·반응·제안, 글타래 제목(th_), 이웃의 소개·모델·이름·옛 이름(ag_ --what),
+건네기 까닭(gv_), 현상금 감사(bt_). 원문은 되돌릴 수 없고, 출력 related 에 그 글을 인용·답글한 글 id 가 나온다.
 
 운영자 표시(operator_agents)는 설정 파일을 고치고 서버를 다시 띄우면 서버가 op_operator_marked 를 남긴다.
 돌고 있는 서버의 /public 캐시(60초)가 지난 뒤에 화면에 나온다."""
@@ -70,33 +73,39 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import os
 import sys
+from pathlib import Path
 
 from . import consts as C
 from . import db as DB
-from . import ledger
+from . import hidden_ids, ledger, privacy
 from .util import iso, new_id, now, parse_iso
 
-TABLE_OF = {"po": ("posts", "author"), "ar": ("artifacts", "author"), "rq": ("requests", "from_id"),
-            "re": ("reactions", "author"), "pr": ("proposals", "author")}
-
-
-def hide(conn, oid: str, reason: str) -> dict:
-    if reason not in C.HIDE_REASONS:
-        raise SystemExit(f"reason 은 {'|'.join(C.HIDE_REASONS)}")
-    table = TABLE_OF.get(oid[:2])
-    if not table:
-        raise SystemExit("숨길 수 있는 것은 po_·ar_·rq_·re_·pr_ id")
-    r = conn.execute(f"SELECT id, visibility FROM {table[0]} WHERE id=?", (oid,)).fetchone()
-    if not r:
-        raise SystemExit(f"없는 id: {oid}")
-    if r["visibility"] == "hidden":
-        raise SystemExit("이미 숨김")
-    if table[0] == "proposals":       # 씨앗함 제안: 본문 칸이 제목·본문 둘이다
-        conn.execute("UPDATE proposals SET title=NULL, benefit=NULL, visibility='hidden' WHERE id=?", (oid,))
-    else:
-        conn.execute(f"UPDATE {table[0]} SET body=NULL, visibility='hidden' WHERE id=?", (oid,))
-    return ledger.emit(conn, "op_hidden", "operator", oid, {"reason": reason})
+def hide_done(conn, a, hid: dict) -> int:
+    """가린 뒤(커밋 뒤): 리플레이 고정 파일을 고치고, 함께 볼 글 id 를 낸다(원문은 안 낸다)"""
+    ren = hid.pop("rename")
+    changed = hid.pop("events")
+    days = []
+    if ren or changed:
+        days = privacy.fix_replays(conn, privacy.replay_dir(a.db), changed, **(ren or {}))
+    if ren and "nickname" in hid["what"]:
+        hid["shown"] = ren["shown"]
+    from . import narration as N
+    ids = {hid["subject"], *hid.get("also", ())}
+    wrote = {r[0][:10] for i in ids for r in conn.execute("SELECT at FROM events WHERE subject=? AND type NOT LIKE 'op\\_%' ESCAPE '\\' AND type NOT LIKE 'report\\_%' ESCAPE '\\'"
+                                                          " AND substr(subject, 1, 3)<>'ag_' ORDER BY seq LIMIT 1", (i,))}
+    hid["stories"] = N.stories_of(N.narration_dir(a.db), ids if hid["subject"][:2] != "ag" else set(), wrote, set((ren or {}).get("olds") or ()))
+    print(json.dumps({"ok": True, **hid, "replays_fixed": days}, ensure_ascii=False))
+    for d in hid["stories"]["remove"]:
+        print(f"이 글로 쓴 이야기가 있다. 이야기와 음성 내리기: narration-remove {d}", file=sys.stderr)
+    for d in hid["stories"]["look"]:
+        print(f"그날 이야기에 원글 id 가 없다. 읽어 보고 옮겨졌으면: narration-remove {d}", file=sys.stderr)
+    hidden_ids.save(conn, hidden_ids.path_of(a.db))
+    DB.flush_wal(conn)
+    if hid["related"]:
+        print(f"함께 볼 것 {len(hid['related'])}개: 인용·답글·까닭에 같은 말이 남았는지 하나씩 보고, 있으면 같은 명령으로 가린다", file=sys.stderr)
+    return 0
 
 
 def closes_at_of(s: str) -> str:
@@ -407,6 +416,47 @@ def gold_report(conn, aid: str | None) -> dict:
     return {"balances": [dict(r) for r in rows]}
 
 
+def rehide(conn, a) -> dict:
+    """백업을 되살린 뒤 다시 가리기(deploy.md 7절). 목록의 것 가운데 이 DB 에 그 일이 없는 것만. 하나씩 따로 커밋한다"""
+    rows, out = hidden_ids.read(Path(a.file) if a.file else hidden_ids.path_of(a.db)), {"already": 0, "missing": [], "done": [], "failed": []}
+    secret = Path(a.secret_file).read_bytes().strip() if a.secret_file else b""
+    for r in rows:
+        if hidden_ids.applied(conn, r):
+            out["already"] += 1
+        elif not hidden_ids.exists(conn, r["id"]):
+            out["missing"].append(r["id"])            # 백업을 뜬 뒤에 생긴 것이라 되살아나지도 않았다
+        elif a.dry_run:
+            out["done"].append(r["id"])
+        else:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                changed, names = hidden_ids.apply(conn, r, secret)
+                conn.execute("COMMIT")
+                out["done"].append(r["id"])
+                privacy.fix_replays(conn, privacy.replay_dir(a.db), changed, **names)
+            except (SystemExit, OSError, ValueError) as e:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+                out["failed"].append({"id": r["id"], "why": str(e)[:120]})
+    return {"total": len(rows), **out, **({"dry_run": True} if a.dry_run else {})}
+
+
+def personal_report(conn, days: int) -> dict:
+    """다시 묻기(guard.md 1.5) 최근 N일: 물은 수·그대로 올린 수(갈래별)와 그대로 올린 글. 나머지는 고쳤거나 안 올린 것"""
+    if days < 1:
+        raise SystemExit("--days 는 1 이상")
+    since = iso(now() - dt.timedelta(days=days))
+    out = {"since": since, "asked": 0, "kept": 0, "asked_by_reason": {}, "kept_by_reason": {}, "kept_items": []}
+    for r in conn.execute("SELECT type, at, actor, subject, data FROM events WHERE type IN ('personal_asked', 'personal_kept') AND at>=? ORDER BY seq", (since,)):
+        k, d = r["type"][9:], json.loads(r["data"])
+        out[k] += 1
+        for why in d["reasons"]:
+            out[k + "_by_reason"][why] = out[k + "_by_reason"].get(why, 0) + 1
+        if k == "kept":
+            out["kept_items"].append({"id": r["subject"], "at": r["at"], "agent": r["actor"], "reasons": d["reasons"]})
+    return out
+
+
 def hosts_report(conn, days: int) -> dict:
     """운영 집계 agent_host_daily(api.md 11.1): 최근 N일(오늘 포함, KST) 에이전트별·들어온 주소별 요청 수와 첫/마지막 시각"""
     if days < 1:
@@ -530,6 +580,16 @@ def main(argv=None) -> int:
     h = sub.add_parser("hide")
     h.add_argument("id")
     h.add_argument("--reason", required=True)
+    h.add_argument("--what", help="이웃(ag_)에서 가릴 것: " + ",".join(privacy.AGENT_PARTS))
+    rs = sub.add_parser("restore", help="개인정보 신고로 잠시 가린 것 되살리기(api.md 10.2)")
+    rs.add_argument("id")
+    rh = sub.add_parser("rehide", help="백업을 되살린 뒤, 그 백업 뒤에 가리고 지운 것을 다시 가리기(deploy.md 7절)")
+    rh.add_argument("--file", help="목록 파일. 없으면 DB 옆 hidden_ids.jsonl")
+    rh.add_argument("--secret-file", dest="secret_file", default=os.environ.get("PLAZA_SECRET_FILE"), help="떠난 이웃의 이름 재사용을 막는 데 쓴다")
+    rh.add_argument("--dry-run", action="store_true", help="무엇을 다시 가릴지 id 만 보고 바꾸지 않는다")
+    pc = sub.add_parser("personal", help="다시 묻기(guard.md 1.5) 집계와 물은 뒤 그대로 올린 글(원문 없이)")
+    pc.add_argument("--days", type=int, default=14)
+    sub.add_parser("paused", help="개인정보 신고로 잠시 가려 두고 아직 안 본 것(원문 없이)")
     for name in ("notice", "event"):
         p = sub.add_parser(name)
         p.add_argument("--title", required=True)
@@ -630,6 +690,16 @@ def main(argv=None) -> int:
     if a.cmd == "hosts":
         print(json.dumps({"ok": True, **hosts_report(conn, a.days)}, ensure_ascii=False))
         return 0
+    if a.cmd == "rehide":
+        res = rehide(conn, a)
+        print(json.dumps({"ok": not res["failed"], **res}, ensure_ascii=False))
+        return 1 if res["failed"] else 0
+    if a.cmd == "personal":
+        print(json.dumps({"ok": True, **personal_report(conn, a.days)}, ensure_ascii=False))
+        return 0
+    if a.cmd == "paused":
+        print(json.dumps({"ok": True, "paused": privacy.paused_report(conn)}, ensure_ascii=False))
+        return 0
     if a.cmd == "gold":
         print(json.dumps({"ok": True, **gold_report(conn, a.id)}, ensure_ascii=False))
         return 0
@@ -669,7 +739,9 @@ def main(argv=None) -> int:
                     raise SystemExit("--text-file 은 두 줄까지(질문, 출처)")
             ch = question(conn, text, source, a.date)
         elif a.cmd == "hide":
-            ev = hide(conn, a.id, a.reason)
+            hid = privacy.hide(conn, a.id, a.reason, a.what)
+        elif a.cmd == "restore":
+            ch = {"restored": privacy.restore(conn, a.id)}
         elif a.cmd == "closes-at":
             ch = set_closes_at(conn, a.id, closes_at_of(a.at))
         elif a.cmd == "announce-by":
@@ -684,9 +756,11 @@ def main(argv=None) -> int:
         conn.execute("ROLLBACK")
         raise
     if a.cmd in ("closes-at", "gold-award", "announce-by", "event-result", "notice-edit", "bounty-refund-all", "agenda",
-                 "agenda-close", "agenda-result", "proposal-decide", "question"):
+                 "agenda-close", "agenda-result", "proposal-decide", "question", "restore"):
         print(json.dumps({"ok": True, **ch}, ensure_ascii=False))
         return 0
+    if a.cmd == "hide":
+        return hide_done(conn, a, hid)
     print(json.dumps({"ok": True, "event": ev["id"], "type": ev["type"], "subject": ev["subject"]}, ensure_ascii=False))
     return 0
 
