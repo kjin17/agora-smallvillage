@@ -1897,7 +1897,7 @@
           // PC 는 이웃 이름표를 먼저 정한다: 이야기꾼 이름표를 따라 이웃 이름표가 옮겨 가면 꽉 찬 광장에서 이야기꾼의 길이 막힌다(시험 N17)
           else lift = () => { const ok = free && !hitAny(up, figs.map((q) => q.tag).filter(Boolean), 1); if (ok) done.push(ntag = up); put(ok ? "above" : "off"); };
         } else put("");
-      }
+      } else if (mine && NR.el && NR.el.dataset.tag) NR.el.dataset.tag = "";   // 이웃 뒤로 빠져나가는 동안은 이름표를 숨긴다: 「머리 위」를 남겨 두면 다시 보일 때 잠깐 남의 이름표에 걸친다
       // 문 팻말은 늘 보인다. PC 는 무대 끝에 걸리지 않게 안으로 당긴다
       for (const e of document.querySelectorAll(`#pzThings .pz-door[data-d="${d.id}"]`)) {
         const w = (e.lw = e.lw || e.offsetWidth) * u, hh = (e.lh = e.lh || e.offsetHeight) * u, x0 = +e.dataset.x, y = +e.dataset.y;
