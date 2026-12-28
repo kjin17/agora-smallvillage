@@ -590,7 +590,7 @@ def patrol_map() -> dict:
 BEAM = """() => { const e = document.getElementById('pzPatrol'), svg = e.querySelector('.pz-beam'), s = Plaza.stats().patrol, on = getComputedStyle(svg).display !== 'none', st = document.getElementById('pzStage').getBoundingClientRect(), k = st.width / document.getElementById('pzStage').offsetWidth, foot = e.getBoundingClientRect();
   const z = (q) => { const v = getComputedStyle(q).zIndex; return v === 'auto' ? 0 : +v; };
   const up = [...document.querySelectorAll('#pzFigures .pz-agent:not([hidden]) .pz-body, #pzFigures .pz-under, #pzFigures .pz-bubble, #pzFigures .pz-nbody, #pzFigures .pz-ntag, #pzFigures .pz-vbody, #pzFigures .pz-vtag, #pzThings .iso-l, #pzThings .pz-door:not(.behind), #pzThings .pz-occ:not(.pz-seed)')].filter((q) => !q.closest('[hidden]')).map(z);      // pz-seed 는 바닥에 그려진 흙이라 빛이 위다
-  const o = {s, on, z: z(svg), low: Math.min(...up), press: getComputedStyle(svg).pointerEvents, light: on ? [getComputedStyle(svg).opacity, svg.querySelector('stop').getAttribute('stop-opacity'), e.style.opacity] : null};
+  const o = {s, on, z: z(svg), low: Math.min(...up), press: getComputedStyle(svg).pointerEvents, over: (() => { const t = e.querySelectorAll('.pz-beam')[1], a = t.firstChild.getBBox(), b = e.querySelector('.pz-spr'), l = parseFloat(b.style.left), w = parseFloat(b.style.width), f = e.classList.contains('flip'); return getComputedStyle(t).display === 'none' ? null : [a.x, a.x + a.width, f ? -l - w : l, f ? -l : l + w]; })(), light: on ? [getComputedStyle(svg).opacity, svg.querySelector('stop').getAttribute('stop-opacity'), e.style.opacity] : null};
   if (on) { const m = svg.getScreenCTM(), n = svg.querySelector('path').getAttribute('d').match(/-?[\\d.]+/g).map(Number), g = svg.querySelector('ellipse'), at = (x, y) => [m.a * x + m.e, m.d * y + m.f]; o.from = at((n[0] + n[6]) / 2, (n[1] + n[7]) / 2); o.to = at(+g.getAttribute('cx'), +g.getAttribute('cy')); o.foot = [foot.left, foot.top]; o.k = k; o.hit = !!document.elementFromPoint(...o.to)?.closest('.pz-beam'); }
   return o; }"""
 
@@ -646,7 +646,7 @@ def kit_checks(B: Bench) -> None:
         for x in w:
             if x["on"]:
                 pose, K = x["s"]["pose"], {"west": 63.704, "center": 57.572, "east": 63.704}[x["s"]["district"]]
-                lx, ly, aim = M["l"][pose[:-2]][int(pose[-1])]
+                lx, ly, aim, _ = M["l"][pose[:-2]][int(pose[-1])]
                 s = -1 if x["s"]["flip"] else 1
                 far.append((((x["from"][0] - x["foot"][0] - s * lx * K * x["k"]) ** 2 + (x["from"][1] - x["foot"][1] - ly * K * x["k"]) ** 2) ** .5, (x["to"][0] - x["from"][0]) * s * (1 if abs(aim) < 90 else -1)))
         return far
@@ -654,6 +654,8 @@ def kit_checks(B: Bench) -> None:
     far = lens(night)
     C.check(G, "P12 빛은 렌즈에서 2px 안에서 나가고, 걷는 쪽(뒤로 걷기·좌우 뒤집기까지)을 비춘다", len(far) > 100 and max(f for f, _ in far) <= 2 and sum(d > 0 for _, d in far) > len(far) * .9, f"표본 {len(far)} · 가장 먼 것 {max((f for f, _ in far), default=0):.2f}px · 뒤집힘 {sorted({x['s']['flip'] for x in night if x['on']})}")
     C.check(G, "P12 빛은 모든 몸·물건 조각·이름표·말풍선·팻말 아래이고 누르기를 안 받는다", all(x["z"] < x["low"] and x["press"] == "none" and not x["hit"] for x in night if x["on"]), next(((x["z"], x["low"]) for x in night if x["on"]), None))
+    crossed = [x["over"] for x in night if x["on"] and x["over"]]
+    C.check(G, "P12 살펴보다 제 몸 앞을 가로지르는 빛은 제 몸 폭 안에서만 몸 위에 얹힌다(이웃 얼굴은 안 덮음)", bool(crossed) and all(a >= l - 4 and b <= r + 4 for a, b, l, r in crossed), (len(crossed), crossed[:1]))
     jump = [round(max(abs(b["to"][0] - b["foot"][0] - a["to"][0] + a["foot"][0]), abs(b["to"][1] - b["foot"][1] - a["to"][1] + a["foot"][1]))) for a, b in zip(night, night[1:]) if a["on"] and b["on"]]
     C.check(G, "P12 빛의 세기는 늘 같고(문을 드나드는 0.5초 말고), 빛 끝은 튀지 않고 미끄러진다", len({tuple(x["light"][:2]) for x in night if x["on"]}) == 1 and max(jump) <= 150, (max(jump), {tuple(x["light"][:2]) for x in night if x["on"]}))
     # 그림에서 렌즈: 그 자리의 색이 밝고 따뜻하다
@@ -663,11 +665,11 @@ def kit_checks(B: Bench) -> None:
         im, x0, cells = Image.open(REPO / "images" / "gemini" / "iso" / "chars" / f"patrol_a_{a}.webp").convert("RGBA"), 0, M["a"][a]
         for i in range(0, len(cells), 4):
             cw, ch, ax, ay = cells[i:i + 4]
-            lx, ly, _ = M["l"][a][i // 4]
+            lx, ly, _, face = M["l"][a][i // 4]
             cx, cy = x0 + ax + lx * 124, ay + ly * 124
             px = [im.getpixel((round(cx + dx), round(cy + dy))) for dx in (-2, 0, 2) for dy in (-2, 0, 2) if 0 <= cx + dx < im.width and 0 <= cy + dy < im.height]
             best = max((p for p in px if p[3] > 200), key=lambda p: p[0] + p[1], default=(0, 0, 0, 0))
-            if not (best[0] > 200 and best[1] > 170):
+            if face and not (best[0] > 200 and best[1] > 170):      # 뒷걸음은 렌즈가 저쪽을 봐서 그림에 안 보인다
                 dim.append((a, i // 4, best))
             x0 += cw + 2
     C.check(G, "P12 지도에 적힌 렌즈 자리가 그림에서 정말 켜진 렌즈다(밝고 노란 점)", flash and not dim, dim)

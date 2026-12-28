@@ -205,7 +205,7 @@ VENDOR_ACTS = ["call", "show", "doze"]
 
 # 순찰대원이 하는 동작: 지나가며 인사, 받아 적기, 둘러보기, 끄덕이기
 PATROL_ACTS = ["salute", "write", "look", "nod"]
-# 밤과 비의 걷기, 날씨 따라 섞는 동작. 없으면 화면이 평소 걷기와 있는 동작으로 대신한다. 손전등을 든 칸은 조각마다 lens(렌즈 가운데)와 aim(비추는 쪽, 도: 오른쪽이 0, 아래로 +)
+# 밤과 비의 걷기, 날씨 따라 섞는 동작. 없으면 화면이 평소 걷기와 있는 동작으로 대신한다. 손전등을 든 칸은 조각마다 lens(렌즈 가운데), aim(비추는 쪽, 도: 오른쪽이 0, 아래로 +), lens_visible(렌즈가 이쪽을 보나)
 PATROL_MORE = {"walkflashf": 4, "walkflashb": 4, "flash": 2, "walkrainf": 4, "walkrainb": 4, "whistle": 2, "guide": 2, "stretch": 2, "cocoa": 2}
 
 
@@ -225,7 +225,7 @@ def patrol(cut, final):
     e["s"], sizes["s"], tall = sheet(M, [("stand", "stand_patrol")], OUT / "chars" / "patrol_s.webp", 86)
     e["tall"] = round(tall, 3)
     if not any(n in miss for _, n in walk):
-        e["w"], sizes["w"], _ = sheet(M, walk, OUT / "chars" / "patrol_w.webp", 84)
+        e["w"], sizes["w"], _ = sheet(M, walk, OUT / "chars" / "patrol_w.webp", 80)      # 걸음 한 장(선 모습과 합쳐 60 KB 안)
     gone = [a for a, v in more.items() if any(n not in M or not M[n]["path"].exists() for _, n in v)]
     print("아직 없는 덧모습:", gone or "없음")
     acts.update({a: v for a, v in more.items() if a not in gone})
@@ -235,8 +235,8 @@ def patrol(cut, final):
         if any("lens" in M[n] for _, n in names):          # 렌즈: 발에서 몇 m(화면 기준 오른쪽, 아래)와 비추는 쪽
             if not all("lens" in M[n] and "aim" in M[n] for _, n in names):
                 sys.exit(f"{a}: 칸마다 lens 와 aim 이 있어야 함")
-            e.setdefault("l", {})[a] = [[round((M[n]["lens"][j] - M[n]["anchor"][j]) * M[n]["scale"] * UNIT, 3) for j in (0, 1)] + [M[n]["aim"]] for _, n in names]
-        sh, sizes[f"a_{a}"], _ = sheet(M, names, OUT / "chars" / f"patrol_a_{a}.webp", 84)
+            e.setdefault("l", {})[a] = [[round((M[n]["lens"][j] - M[n]["anchor"][j]) * M[n]["scale"] * UNIT, 3) for j in (0, 1)] + [M[n]["aim"], int(M[n].get("lens_visible", True))] for _, n in names]
+        sh, sizes[f"a_{a}"], _ = sheet(M, names, OUT / "chars" / f"patrol_a_{a}.webp", 80)
         e["a"]["p"].update(sh["p"])
     return {**pack_vendor(e), **({"l": e["l"]} if "l" in e else {})}, sizes
 

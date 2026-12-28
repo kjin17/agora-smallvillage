@@ -42,7 +42,7 @@
     C.s = cels(C.s, () => "stand");
     if (C.w) C.w = cels(C.w, (i) => `walk${i < 4 ? "f" : "b"}_${i % 4}`);
     for (const n in C.a) { const o = cels(C.a[n], (i) => `${n}_${i}`); a.f[n] = [o.w, o.h]; Object.assign(a.p, o.p); }
-    C.a = a; ISO.chars[name] = C;   // C.l = 손전등 렌즈(순찰대원): 동작마다 칸마다 [발에서 오른쪽 m, 아래 m, 비추는 쪽(도, 오른쪽이 0, 아래로 +)]
+    C.a = a; ISO.chars[name] = C;   // C.l = 손전등 렌즈(순찰대원): 동작마다 칸마다 [발에서 오른쪽 m, 아래 m, 비추는 쪽(도, 오른쪽이 0, 아래로 +), 렌즈가 이쪽을 보나]
   }
   if (ISO) for (const D of Object.values(ISO.districts)) {   // 설 수 있는 칸(build.py runs) → [[x, y]…]
     const [y0, ...q] = D.free; D.free = [];
@@ -7341,10 +7341,11 @@
     el.setAttribute("role", "button"); el.tabIndex = 0;
     el.title = `${patWho()} 누르면 글을 골라 신고할 수 있어요.`;
     body.append(node("i", "pz-shade"), node("i", "pz-spr"));
-    el.insertAdjacentHTML("beforeend", PAT_BEAM);
     el.append(node("span", "pz-nfx"));
     tag.append(node("span", "pz-patrole", `${PAT_ROLE} `), PAT_NAME, node("em", "", PAT_OPEN));   // 폰에서 「접수 확인 중」이 붙으면 이름만(plaza.css)
-    el.append(body, tag);
+    el.append(body);
+    el.insertAdjacentHTML("beforeend", PAT_BEAM);   // 몸 다음에: 같은 깊이인 .over 가 제 몸 바로 위에 온다
+    el.append(tag);
     el.hidden = true;
     document.getElementById("pzFigures").appendChild(el);
     return (PT.el = el);
@@ -7503,11 +7504,11 @@
   // ── 손전등 빛: 렌즈(build.py 가 조각의 lens 에서 옮긴 자리)에서 나가는 부드러운 부채꼴과 바닥의 둥근 빛. 모든 몸과 글자 아래, 바닥 위에 그리고 누르기를 안 받는다.
   // 세기는 늘 같다(깜박이지 않는다). 비추는 데가 바뀌면 빛 끝만 미끄러져 간다 ──
   const PAT_BEAM = '<svg class="pz-beam" aria-hidden="true" style="display:none"><defs><radialGradient id="pzBeamS"><stop offset="0" stop-color="#fff0bd" stop-opacity=".66"/><stop offset=".5" stop-color="#ffe49a" stop-opacity=".4"/><stop offset="1" stop-color="#ffdc86" stop-opacity="0"/></radialGradient>' +
-    '<linearGradient id="pzBeamC" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff3c9" stop-opacity=".62"/><stop offset="1" stop-color="#ffe49a" stop-opacity=".1"/></linearGradient></defs><path fill="url(#pzBeamC)"/><ellipse fill="url(#pzBeamS)"/></svg>';
-  const PAT_REACH = 1.3, PAT_SPOT = 0.52;   // 빛이 닿는 거리와 바닥 빛의 반지름(m)
+    '<linearGradient id="pzBeamC" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff3c9" stop-opacity=".62"/><stop offset="1" stop-color="#ffe49a" stop-opacity=".1"/></linearGradient></defs><path fill="url(#pzBeamC)"/><ellipse fill="url(#pzBeamS)"/></svg><svg class="pz-beam over" aria-hidden="true" style="display:none"><path fill="url(#pzBeamC)"/></svg>';
+  const PAT_REACH = 1.3, PAT_SPOT = 0.52, PAT_WAIST = 0.17;   // 빛이 닿는 거리와 바닥 빛의 반지름, 몸 폭의 반(m)
   function patBeam(el, pose, K, flip) {
-    const svg = el.querySelector(".pz-beam"), L = (ISO.chars.patrol.l || {})[pose.slice(0, -2)], q = L && L[+pose.slice(-1)], ts = performance.now();
-    if (!q) { if (PT.spot) { PT.spot = null; svg.style.display = "none"; } return null; }
+    const [svg, top] = el.querySelectorAll(".pz-beam"), L = (ISO.chars.patrol.l || {})[pose.slice(0, -2)], q = L && L[+pose.slice(-1)], ts = performance.now();
+    if (!q) { if (PT.spot) { PT.spot = null; svg.style.display = top.style.display = "none"; } return null; }
     const s = flip ? -1 : 1, a = q[2] * Math.PI / 180, x = s * q[0] * K, y = q[1] * K, to = [x + s * Math.cos(a) * PAT_REACH * K, Math.sin(a) * PAT_REACH * K];   // 빛 끝은 렌즈 바로 아래 바닥에서 비추는 쪽으로
     const was = PT.spot, k = was && S.motion ? 1 - Math.exp(-Math.min(200, ts - was.ts) / 150) : 1, p = was ? [was.p[0] + (to[0] - was.p[0]) * k, was.p[1] + (to[1] - was.p[1]) * k] : to;
     PT.spot = { p, ts };
@@ -7516,6 +7517,10 @@
     for (const [n, c] of [["x1", x], ["y1", y], ["x2", p[0]], ["y2", p[1]]]) g.setAttribute(n, v(c));
     for (const [n, c] of [["cx", p[0]], ["cy", p[1]], ["rx", rx], ["ry", ry]]) oval.setAttribute(n, v(c));
     if (!was) svg.style.display = "";
+    // 렌즈가 이쪽을 보고 빛이 제 몸 앞을 가로지르면(살펴보기에서 반대쪽을 비출 때) 몸을 벗어날 때까지의 짧은 토막만 몸 위에 한 번 더 얹는다. 그 밖은 모두 몸 아래라 이웃의 얼굴은 안 덮는다
+    const cross = q[3] && x * dx < 0 && Math.abs(dx) > K * 0.6 ? Math.min(1, (Math.abs(x) + PAT_WAIST * K) / Math.abs(dx)) : 0, over = cross ? "" : "none";
+    if (cross) { const [ex, ey, ew] = [x + dx * cross, y + dy * cross, 2 + (w - 2) * cross]; top.firstChild.setAttribute("d", `M${v(x + nx * 2)} ${v(y + ny * 2)}L${v(ex + nx * ew)} ${v(ey + ny * ew)}L${v(ex - nx * ew)} ${v(ey - ny * ew)}L${v(x - nx * 2)} ${v(y - ny * 2)}Z`); }
+    if (top.style.display !== over) top.style.display = over;
     return { from: [x, y], to: p };
   }
   function patPaint(el, st, p) {

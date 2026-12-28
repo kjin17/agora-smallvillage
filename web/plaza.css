@@ -917,6 +917,7 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 /* 손전등 빛: 바닥 위, 모든 몸과 물건 조각과 글자 아래(z-index 1). 누르기를 안 받는다 */
 .pz-beam { position: absolute; left: 0; top: 0; z-index: 1; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .pz-beam path { filter: blur(2.5px); }
+.pz-beam.over { z-index: var(--z); opacity: .75; }
 .pz-pat.still .pz-beam { opacity: .7; }
 /* 코코아의 김(그림에 없다) */
 .pz-iso .pz-pat .pz-nfx { left: calc(var(--h) * .06); top: calc(var(--h) * -.5); }
