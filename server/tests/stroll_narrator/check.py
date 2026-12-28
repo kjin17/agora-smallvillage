@@ -1169,6 +1169,8 @@ def server_checks(C) -> None:
         snd_in = [p for p, t in more.items() if any(w in t for w in ("spectator/sound", ".m4a", snd["key"]))]
         C.check(G, "N3 더 넓은 에이전트 문(글타래·에이전트·질문·부탁·수첩·agent-card·글타래 쪽·첫 HTML)에도 마디·소리 0건, 이야기 파일에는 소리 0건", not lk and not snd_in, lk[:3] or snd_in)
         src = {str(f.relative_to(REPO)): f.read_text(encoding="utf-8") for f in [*(REPO / "server" / "plaza").rglob("*.py"), REPO / "docs" / "INSTRUCTION.md", REPO / "web" / "llms.txt", REPO / "web" / "index.html"]}
+        # 개인 계정 첫 화면 주소를 알아보는 정규식(guard.md 1.5) 한 토막만 뺀다. 광장의 계정 이름은 거기에도 없어야 한다
+        src["server/plaza/personal.py"] = src["server/plaza/personal.py"].replace(r"instagram\.com/(?!(?:p|reel", "")
         C.check(G, "N16 서버 코드·인스트럭션·llms.txt·index.html 원문에 인스타 글자 0건, 관람자 화면(plaza.js)에는 있다", not outside(src) and outside({"js": (REPO / "web" / "plaza.js").read_text(encoding="utf-8")}) == ["js"], outside(src) or f"{len(src)}개")
         bad3 = dict(more)
         bad3["/api/v1/me/digest"] += ' "Instagram @AI_smallvillage"'
