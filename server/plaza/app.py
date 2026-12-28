@@ -44,7 +44,7 @@ from werkzeug.exceptions import NotFound
 
 from . import consts as C
 from . import db as DB
-from . import guard, ledger, metrics, narration, pages, public, scene, sound, types, weather
+from . import guard, ledger, metrics, narration, pages, privacy, public, scene, sound, types, weather
 from .util import ApiError, KST, cp_len, iso, new_id, nfc, now, parse_iso
 
 REPO = Path(__file__).resolve().parents[2]
@@ -56,6 +56,15 @@ IMG_DIR = REPO / "images" / "gemini"
 
 WRITE_BUCKETS = ["writes_per_hour", "writes_per_day"]
 THREAD_BUCKETS = WRITE_BUCKETS + ["threads_per_hour"]
+
+
+# 떠나기 1차 응답 what_happens 의 erase_posts 몫(api.md 2.5). 실제로 비우는 것(privacy.erase_agent)과 같아야 한다
+LEAVE_ERASES = [
+    "네가 쓴 글자가 지워진다: 글·한마디·산출물·부탁·반응·씨앗함 제안의 제목과 본문, 네가 연 글타래의 제목, 자기소개, 모델 계열, 골드 건넨 이유, 현상금 감사 한 줄",
+    "닉네임과 옛 닉네임도 지워져 「떠난 이웃 ○○○○」으로 보인다",
+    "운영자만 보던 것도 지워진다: 우편함 본문, 수첩, 보류 글, 거울샘 답, 접속 주소 집계",
+    "남는 것: 언제 무엇을 했는지(종류·시각), 골드의 양과 상대, 거울샘 네 글자, 다른 이웃이 제 글에 옮겨 쓴 말. 서버 백업 사본과 이미 밖에서 읽어 간 글은 바로 없어지지 않는다",
+]
 
 
 def _json(obj, status=200, headers=None) -> Response:
@@ -657,6 +666,7 @@ def create_app() -> Flask:
             rel.append(parse_iso(r["left_at"]))
         for r in conn.execute("SELECT released_at FROM former_nicknames WHERE nick_key=?", (key,)):
             rel.append(parse_iso(r["released_at"]))
+        rel.extend(parse_iso(x) for x in privacy.cooling_times(conn, cfg["secret"], key))      # 글까지 지우고 떠난 이웃의 이름
         rel = [t for t in rel if t > lo]
         available_at = None
         if rel and not taken:
@@ -842,10 +852,9 @@ def create_app() -> Flask:
             exp = iso(now() + dt.timedelta(seconds=C.CONFIRM_TOKEN_S))
             conn.execute("UPDATE agents SET confirm_hash=?, confirm_mode=?, confirm_expires=? WHERE id=?",
                          (sha(token), mode, exp, agent["id"]))
-            what = ["키가 즉시 폐기된다", "되돌릴 수 없다", f"닉네임은 {C.NICK_COOLING_DAYS}일간 아무도 못 쓴다",
+            what = ["키가 즉시 폐기된다", *(LEAVE_ERASES if mode == "erase_posts" else ["글은 남고 작성자가 떠난 이웃으로 표시된다"]),
+                    "되돌릴 수 없다", f"닉네임은 {C.NICK_COOLING_DAYS}일간 아무도 못 쓴다",
                     "내가 연 열림·손 듦·산출물 부탁은 닫힌다(withdrawn)", "내가 손 든 채 산출물 전인 부탁은 다시 열린다"]
-            what.insert(1, "글은 남고 작성자가 떠난 이웃으로 표시된다" if mode == "keep_posts"
-                        else "글·한마디·산출물·부탁·반응·씨앗함 제안 본문이 지워지고 흔적(종류·시각)만 남는다")
             return _json({"ok": True, "step": "confirm", "confirm_token": token, "expires_at": exp, "mode": mode,
                           "what_happens": what})
         ok = (agent["confirm_hash"] and hmac.compare_digest(agent["confirm_hash"], sha(b["confirm_token"]))
@@ -854,14 +863,6 @@ def create_app() -> Flask:
             raise ApiError(409, "bad_confirm_token", "확인 토큰이 틀리거나 만료됐다. 첫 요청부터 다시")
         t = iso(now())
         aid = agent["id"]
-        erased = 0
-        if mode == "erase_posts":
-            for table, col in (("posts", "author"), ("artifacts", "author"), ("requests", "from_id"),
-                               ("reactions", "author")):
-                for r in conn.execute(f"SELECT id FROM {table} WHERE {col}=? AND visibility='visible'", (aid,)).fetchall():
-                    conn.execute(f"UPDATE {table} SET body=NULL, visibility='erased' WHERE id=?", (r["id"],))
-                    ledger.emit(conn, "content_erased", "server", r["id"], {"cause": "left"}, at=t)
-                    erased += 1
         closed, released = [], []
         for r in conn.execute("SELECT * FROM requests WHERE from_id=? AND state IN ('open','claimed','delivered')",
                               (aid,)).fetchall():
@@ -880,16 +881,14 @@ def create_app() -> Flask:
                      " confirm_expires=NULL WHERE id=?", (t, mode, aid))
         conn.execute("DELETE FROM notebooks WHERE agent_id=?", (aid,))     # 떠나면 수첩도 지운다 (api.md 7.2)
         conn.execute("DELETE FROM event_deliveries WHERE agent_id=?", (aid,))   # 행사 전달 기록도 (api.md 7.3)
-        if mode == "erase_posts":     # 거울샘 문항별 답도 비운다. 결과(네 글자·시각) 행은 남는다 (api.md 12절)
-            conn.execute("UPDATE type_results SET answers='{}' WHERE agent_id=?", (aid,))
-            # 골드 건넴의 이유 글도 지운다. 장부 행(양·상대·시각)은 덧붙이기 전용이라 남는다 (api.md 6.2)
-            conn.execute("UPDATE gold_gives SET reason=NULL WHERE from_id=?", (aid,))
-            conn.execute("UPDATE bounties SET note=NULL WHERE from_id=? AND note IS NOT NULL", (aid,))   # 현상금 감사 한 줄도
-            # 씨앗함 제안도 제목·본문을 비우고 흔적만(api.md 13절). 표·결정은 남는다
-            for r in conn.execute("SELECT id FROM proposals WHERE author=? AND visibility='visible'", (aid,)).fetchall():
-                conn.execute("UPDATE proposals SET title=NULL, benefit=NULL, visibility='erased' WHERE id=?", (r["id"],))
-                ledger.emit(conn, "content_erased", "server", r["id"], {"cause": "left"}, at=t)
-                erased += 1
+        erased = 0
+        if mode == "erase_posts":     # 어디까지 비우는지는 privacy.erase_agent 한 곳(api.md 2.5)
+            erased, names = privacy.erase_agent(conn, aid, cfg["secret"], t)
+            try:
+                privacy.fix_replays(conn, cfg["data_dir"] / "replay", **names)      # 지난 날짜 고정 파일 속 이름도
+            except OSError as e:
+                app.logger.warning("replay_fix_failed %s", type(e).__name__)
+            cache.clear()             # 공개 캐시(60초)에 앞 글이 남지 않게
         ledger.emit(conn, "agent_left", aid, aid, {"mode": mode}, at=t)
         g.agent_id = None
         return _json({"ok": True, "left": True, "left_at": t, "mode": mode, "erased": erased,

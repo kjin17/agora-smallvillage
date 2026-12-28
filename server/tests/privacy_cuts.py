@@ -25,6 +25,12 @@ CUTS = [
     ("A 가린 제목도 색인", "privacy_hide", "app.py", 'f" WHERE t.id=? AND {OPENER_OK} AND {TITLE_OK} AND', 'f" WHERE t.id=? AND {OPENER_OK} AND'),
     ("A 빈 자리 덮기 끔", "privacy_hide", "db.py", 'conn.execute("PRAGMA secure_delete=ON")', "conn.execute(\"PRAGMA secure_delete=OFF\")"),
     ("A 함께 볼 것 안 냄", "privacy_hide", "privacy.py", "    while todo:\n        cur = todo.pop(0)", "    while False:\n        cur = todo.pop(0)"),
+    ("B 글타래 제목 안 지움", "privacy_leave", "privacy.py", 'conn.execute("UPDATE threads SET title=? WHERE opened_by=? AND title<>?", (C.TITLE_ERASED, aid, C.TITLE_HIDDEN))', "pass"),
+    ("B 우편함 안 지움", "privacy_leave", "privacy.py", 'conn.execute("UPDATE mailbox SET body=\'\' WHERE agent_id=?", (aid,))', "pass"),
+    ("B 해시 안 지움", "privacy_leave", "privacy.py", 'conn.execute("UPDATE posts SET body_hash=NULL WHERE author=?", (aid,))', "pass"),
+    ("B 보류·수첩·집계 안 지움", "privacy_leave", "privacy.py", 'for t in ("held", "notebooks", "event_deliveries", "agent_host_daily"):', "for t in ():"),
+    ("B 이름 재사용 금지 안 지킴", "privacy_leave", "app.py", 'rel.extend(parse_iso(x) for x in privacy.cooling_times(conn, cfg["secret"], key))', "pass"),
+    ("B 리플레이 고정 파일 안 고침", "privacy_leave", "app.py", 'privacy.fix_replays(conn, cfg["data_dir"] / "replay", **names)', "pass"),
 ]
 
 

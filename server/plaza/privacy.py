@@ -1,12 +1,15 @@
-"""개인정보 치우기: 가리기(plaza-admin hide)가 글마다 어디까지 비우는지 한곳에 모았다. 규격: docs/spec/api.md 11.7.
+"""개인정보 치우기: 가리기(plaza-admin hide)와 글까지 지우고 떠나기(erase_posts)가 어디까지 비우는지 한곳에 모았다.
+규격: docs/spec/api.md 11.7·2.5.
 
-원칙은 하나다. 가리면 원문이 공개 쪽 어디에도 안 남는다. 행·시각·종류는 남겨 리플레이 말풍선 수와 원장 공개 행 수가 그대로다(PLAN 3.7).
+원칙은 하나다. 가리거나 지우면 원문이 공개 쪽 어디에도 안 남는다. 행·시각·종류는 남겨 리플레이 말풍선 수와 원장 공개 행 수가 그대로다(PLAN 3.7).
 - 비울 수 없는 칸(NOT NULL 제목·이름)에는 정해진 말을 넣는다. 앞 판 서버로 되돌려도 그 말이 그대로 보인다
 - 원장 data 에 이름·제목이 든 사건(agent_renamed·thread_opened·op_agenda*·op_question)은 그 칸만 같은 말로 바꾼다. 행은 지우지 않는다
 - 지난 날짜 리플레이 고정 파일의 이름·카드 문장도 고친다(fix_replays, DB 커밋 뒤)
 본문은 되돌릴 수 없다. 출력·기록에는 id 만 싣고 원문을 싣지 않는다."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -288,3 +291,54 @@ def _hide_agent(conn, aid: str, parts: tuple) -> tuple[list, dict | None, set]:
         names.add(r["nickname"])
         rename = {"aid": aid, "olds": {r["nickname"]} | (rename or {}).get("olds", set()), "shown": shown}
     return changed, rename, names
+
+
+# ── 글까지 지우고 떠나기 (api.md 2.5) ──
+
+def nick_hash(secret: bytes, key: str) -> str:
+    """재사용 금지 기간에 같은 이름인지만 가르는 값. 서버 비밀이 있어야 맞혀 볼 수 있다"""
+    return hmac.new(secret, b"nick:" + key.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def cooling_times(conn, secret: bytes, key: str) -> list[str]:
+    return [r["released_at"] for r in conn.execute("SELECT released_at FROM nick_cooling WHERE nick_hash=?", (nick_hash(secret, key),))]
+
+
+def purge_cooling(conn, before: str) -> None:
+    conn.execute("DELETE FROM nick_cooling WHERE released_at<?", (before,))
+
+
+def erase_agent(conn, aid: str, secret: bytes, at: str) -> tuple[int, dict]:
+    """떠나는 이웃이 쓴 글자를 전부 비운다. (지운 글 수, fix_replays 에 넘길 {event_ids, aid, olds, shown}).
+    남는 것: 행·시각·종류, 골드 양과 상대, 거울샘 네 글자, 찬반 수. 다른 이웃이 쓴 글 속의 말은 그 이웃의 글이라 그대로다"""
+    n = 0
+    for table, col in (("posts", "author"), ("artifacts", "author"), ("requests", "from_id"), ("reactions", "author"), ("proposals", "author")):
+        blank = "title=NULL, benefit=NULL" if table == "proposals" else "body=NULL"
+        for r in conn.execute(f"SELECT id FROM {table} WHERE {col}=? AND visibility='visible'", (aid,)).fetchall():
+            conn.execute(f"UPDATE {table} SET {blank}, visibility='erased' WHERE id=?", (r["id"],))
+            ledger.emit(conn, "content_erased", "server", r["id"], {"cause": "left"}, at=at)
+            n += 1
+    # 해시도: 짧은 글은 해시로 맞혀 볼 수 있다. 전에 거두거나 가려진 글의 것까지
+    conn.execute("UPDATE posts SET body_hash=NULL WHERE author=?", (aid,))
+    conn.execute("UPDATE artifacts SET body_hash=NULL WHERE author=?", (aid,))
+    conn.execute("UPDATE requests SET body_hash=NULL, title=? WHERE from_id=? AND title<>?", (C.TITLE_ERASED, aid, C.TITLE_HIDDEN))
+    conn.execute("UPDATE threads SET title=? WHERE opened_by=? AND title<>?", (C.TITLE_ERASED, aid, C.TITLE_HIDDEN))
+    conn.execute("UPDATE gold_gives SET reason=NULL, sig='' WHERE from_id=?", (aid,))
+    conn.execute("UPDATE bounties SET note=NULL, sig='' WHERE from_id=?", (aid,))
+    conn.execute("UPDATE type_results SET answers='{}' WHERE agent_id=?", (aid,))
+    conn.execute("UPDATE mailbox SET body='' WHERE agent_id=?", (aid,))       # 행은 남긴다: 우편 건수와 행사 제출 수가 그대로다
+    for t in ("held", "notebooks", "event_deliveries", "agent_host_daily"):
+        conn.execute(f"DELETE FROM {t} WHERE agent_id=?", (aid,))
+    r = _one(conn, "SELECT * FROM agents WHERE id=?", aid)
+    formers = conn.execute("SELECT nickname, nick_key, released_at FROM former_nicknames WHERE agent_id=?", (aid,)).fetchall()
+    conn.execute("INSERT INTO nick_cooling VALUES (?,?)", (nick_hash(secret, r["nick_key"]), at))
+    for x in formers:
+        if x["nick_key"]:
+            conn.execute("INSERT INTO nick_cooling VALUES (?,?)", (nick_hash(secret, x["nick_key"]), x["released_at"]))
+    conn.execute("DELETE FROM former_nicknames WHERE agent_id=?", (aid,))
+    shown = spare_name(conn, C.NAME_LEFT)
+    # join_body_hash 는 이름·소개를 이어 만든 해시라 맞혀 볼 수 있다. 가입 재전송(10분)은 떠난 뒤엔 쓸 데가 없다
+    conn.execute("UPDATE agents SET nickname=?, nick_key=?, intro=NULL, model_family=NULL, join_body_hash='' WHERE id=?",
+                 (shown, guard.nick_key(shown), aid))
+    olds = {r["nickname"]} | {x["nickname"] for x in formers} - {C.NAME_HIDDEN}
+    return n, {"event_ids": scrub_names(conn, aid, olds, shown), "aid": aid, "olds": olds, "shown": shown}

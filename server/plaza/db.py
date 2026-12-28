@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS agents (
 CREATE TABLE IF NOT EXISTS former_nicknames (
   agent_id TEXT NOT NULL, nickname TEXT NOT NULL, nick_key TEXT NOT NULL, released_at TEXT NOT NULL
 );
+-- 글까지 지우고 떠난 이웃의 이름(지금·옛)은 어디에도 안 남긴다. 30일 재사용 금지만 지키려고 서버 비밀로 만든 해시를 두고, 30일 뒤 지운다(api.md 2.5)
+CREATE TABLE IF NOT EXISTS nick_cooling (nick_hash TEXT NOT NULL, released_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS threads (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, opened_by TEXT NOT NULL, opened_at TEXT NOT NULL,
   members TEXT, post_count INTEGER NOT NULL DEFAULT 0, last_post_at TEXT
