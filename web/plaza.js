@@ -2025,9 +2025,10 @@
       if (!nar && mine && NR.el && !NR.el.hidden && NR.st && NR.st.d === d.id && NR.st.b) {
         const [nx, ny] = NR.st.b, e = NR.el.querySelector(".pz-nbubble.on"), r = e && e.getBoundingClientRect();
         nstill = { left: nx - 28, right: nx + 28, top: ny - heightAt(0, nx), bottom: ny - 26 };
-        if (NR.el.dataset.tag !== "off" && NR.el.dataset.tag !== "above") done.push({ left: nx - 44 * tu, right: nx + 44 * tu, top: ny + 4, bottom: ny + 4 + 20 * tu });
+        if (NR.el.dataset.tag !== "off" && NR.el.dataset.tag !== "above") done.push({ left: nx - 44 * tu, right: nx + 44 * tu, top: ny + 4, bottom: ny + 4 + (S.phone ? 20 : 25) * tu });
         if (r && r.width) done.push({ left: V.left + (r.left - wr.left) * u, right: V.left + (r.right - wr.left) * u, top: V.top + (r.top - wr.top) * u, bottom: V.top + (r.bottom - wr.top) * u });
       }
+      if (ntag && !S.phone) done.push(NR.el.dataset.tag === "above" ? { ...ntag, top: ntag.bottom - 25 * tu } : { ...ntag, bottom: ntag.top + 25 * tu });   // PC 의 이야기꾼 이름표는 24 px 높이다: 위의 20 으로는 물건 이름표가 모서리에 걸친다
       // 4) 물건·장소 이름표, 팻말: 전부 → 이름만 → 한 줄 위 → 숨김. 폰 시작 배율에서는 물건이 작아 이름만
       const still = faces.map((q) => box(q.x, q.h * 0.72, q.y - q.h - 4, q.y + 8)).concat(nface ? [nface] : [], nstill ? [nstill] : [], sfaces, coming.flatMap((o) => o.b)), all = figs.map((q) => q.face).concat(snow);
       for (const e of document.querySelectorAll(`#pzThings .iso-l[data-d="${d.id}"]`)) {
