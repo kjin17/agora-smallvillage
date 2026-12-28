@@ -7,11 +7,12 @@
  - 지붕 있는 물건(ROOF) 뒤에서는 발밑 바닥이 보여야 한다. 지붕 바로 위에 발이 놓이면 지붕에 올라선 것처럼 보인다(지나가는 것은 괜찮다)
  - 빈 땅(LOTS)과 이야기꾼 자리(NARR)는 이웃 자리와 떨어뜨린다
  - 지낼 자리(roam, 12-27)는 조용해진 이웃이 흩어져 서는 곳이다: 서로 몸·이름표가 안 겹치게 가장 많이 놓은 묶음. 이름표는 폰 시작 화면의 실제 글자(9 px)로 잰다
- - 지낼 자리는 물건 이름표(SIGN) 둘레를 비운다(12-28). 이름표 자리를 화면이 이웃보다 나중에 고르기 때문에, 옆에 서면 이름표가 꺼진다. 가리는 자리는 다른 자리가 다 찬 뒤에만 쓴다(차례 -1)
+ - 지낼 자리는 물건 이름표(SIGN) 둘레를 비운다(12-28). 이름표 자리를 화면이 이웃보다 나중에 고르기 때문에, 옆에 서면 이름표가 꺼진다. 가리는 자리는 멀쩡한 자리가 다 찬 뒤에만 쓴다(차례 1)
  - 노점 상인(geo.VENDORS)은 물건이다: 발자국에서 0.35 m 넘게, 몸과 발밑 한 줄(VENDOR_TAG)을 이웃 몸·이름표가 안 덮는다. 그 한 줄이 있어야 앞에 선 이웃의 말풍선이 상인 얼굴 아래에 들어간다
 """
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import random
@@ -33,6 +34,8 @@ VENDOR_TAG = (100, 26)
 SIGN = {"west": {"arch": ("arch", 6, 47), "market": ("stall", 6, 47), "gold": ("ledger", 6, 69), "doorway": ("entry", 6, 57)},
         "center": {"board": ("board", 6, 57), "bell": ("bell", 6, 38), "stele": ("stele", 6, 47), "fountain": ("fountain", 6, 47), "stage": ("stage", 6, 47), "daily_q": ("easel", 6, 69)},
         "east": {"spring": ("spring", 6, 57), "cafe": ("cafe", -26, 47), "bench": ("bench", 2, 47), "rumor": ("tree", 6, 69), "well": ("well", 6, 69), "seedbox": ("seed", 6, 57)}}
+EASE = {"west": 7, "center": 16, "east": 13}      # web/plaza.js 의 ROAM_EASE: 여기까지 차도 이야기꾼이 다녀야 한다(시험 N25)
+LANE = 25                        # 이야기꾼이 이어 다니는 칸이 이만큼은 남아야 한다. 시장 거리의 27칸이면 3분 내내 걸었고 샘과 정원의 네 칸이면 갇혔다
 BUBBLE, LIFT = (140, 46), 26     # 폰의 두 줄 말풍선(화면 px). 자리가 막히면 12·26 px 위로 간다(isoLabels. 44 px 까지 가는 일은 드물어 안 친다)
 SIGN_H, SIGN_TALL = 17, 1.2      # 이름표 높이(화면 px), 가장 큰 캐릭터(모자·귀까지)의 키 / TALL
 LOTS = {"west": {"W1": (452, 706, 150, 130), "W2": (1092, 734, 150, 130)}, "center": {}, "east": {}}
@@ -243,14 +246,13 @@ def search(d):
 
 def roam(d, G, grid, S, slots, rounds=5000):
     """지낼 자리 [x, y, 차례]. 차례가 큰 자리부터 찬다. 서로 몸·이름표가 안 겹치게 가장 많이 놓는다: 한 군데를 비우고 다시 채우기를 되풀이해 나아지면 남긴다(씨앗이 정해져 있어 늘 같은 답).
-    차례: 3 폰 시작 화면 안, 2 그 밖, 0 폰 시작 화면에서 확대 단추 밑(다른 자리가 없을 때만),
-    4 다시 보기에서만 「따라가기」 단추 밑(「지금」에서는 3, 다시 보기에서는 0),
-    -1 물건 이름표를 가리는 자리(다른 자리가 다 찬 뒤에만). S = signs()"""
+    차례: 3 폰 시작 화면 안, 2 그 밖, 1 물건 이름표를 가리는 자리, 0 폰 시작 화면에서 확대 단추 밑(몸이 가려진다, 시험 K3), -1 이야기꾼의 길을 막는 자리(yields 가 고른다),
+    4 다시 보기에서만 「따라가기」 단추 밑(「지금」에서는 3, 다시 보기에서는 0). S = signs()"""
     h, (tw, th), k, st = TALL[d], ROAM_TAG[d], G["k"], G["start"]
     span, top = st["span"] * k, (st["top"] - G["view"][1]) * k
     cx, u = (st["u"] - G["view"][0]) * k, span / 368
     l, r, b = cx - span / 2, cx + span / 2, top + 300 * u
-    under = [(r - 150 * u, b - 58 * u, r, b + 90), (l, b - 58 * u, l + 100 * u, b + 90)]      # 확대 단추, 다시 보기의 따라가기
+    under = [(r - 150 * u, b - 58 * u, r, b + 16 * u), (l, b - 58 * u, l + 100 * u, b + 16 * u)]      # 확대 단추, 다시 보기의 따라가기
     gates = [geo.px(G, *p) for o in geo.DOORS[d] if o for p in o]
     # 문 앞은 비우고, 이름표가 그림 양 끝에 걸리는 칸은 안 쓴다
     pts = [p for p in grid if all(math.hypot(p[0] - x, (p[1] - y) * 1.5) > 70 for x, y in gates) and tw / 2 + 12 <= p[0] <= geo.W - tw / 2 - 12]
@@ -305,7 +307,7 @@ def roam(d, G, grid, S, slots, rounds=5000):
     def weight(i):
         x, y = pts[i]
         if veil[i]:
-            return -1
+            return 1
         if hit(bs[i][0], under[0]):
             return 0
         if low[i]:
@@ -314,13 +316,70 @@ def roam(d, G, grid, S, slots, rounds=5000):
     return sorted([[*pts[i], weight(i)] for i in best], key=lambda p: (p[1], p[0]))
 
 
+def lane(G, folk, cells):
+    """이웃이 folk 자리에 섰을 때 이야기꾼이 곧은 걸음으로 이어 다니는 가장 큰 덩이의 칸 수. web/plaza.js isoNarrCells 의 셈(PC 1440 에서 잰 이름표 크기)을 옮겼다"""
+    h, u, g = TALL[G["id"]], 1.573, 12
+    B = np.array([b for x, y in folk for b in ((x - .35 * h, y - h, x + .35 * h, y), (x - 21.5 * u, y + 4, x + 21.5 * u, y + 4 + 16 * u))], float)
+
+    def clear(P):
+        P, ok = np.asarray(P, float), True
+        for l, t, w, b in ((.3 * h, h, .3 * h, 0), (58, -4, 58, 39)):                   # 몸, 「이야기꾼」 이름표
+            q = np.stack([P[:, 0] - l, P[:, 1] - t, P[:, 0] + w, P[:, 1] + b], 1)[:, None]
+            ok = ok & ~((q[..., 0] < B[:, 2] + g) & (B[:, 0] < q[..., 2] + g) & (q[..., 1] < B[:, 3] + g) & (B[:, 1] < q[..., 3] + g)).any(1)
+        return ok
+    solid = []
+    for it in G["items"]:
+        if it["t"] not in ("arch", "mound"):
+            x, y = geo.px(G, *it["c"])
+            solid.append((x, y * 2, 14 + max(math.hypot(a - x, (b - y) * 2) for a, b in (geo.px(G, *q) for q in it["poly"]))))
+
+    def way(a, b):
+        n = math.ceil(math.dist(a, b) / 36)
+        if n > 1 and not clear([a + (b - a) * i / n for i in range(1, n)]).all():
+            return False
+        ax, ay, dx, dy = a[0], a[1] * 2, b[0] - a[0], (b[1] - a[1]) * 2
+        for x, y, r in solid:
+            r, t = min(r, math.hypot(ax - x, ay - y) - 1, math.hypot(ax + dx - x, ay + dy - y) - 1), ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)
+            if r > 0 and 0 < t < 1 and math.hypot(ax + dx * t - x, ay + dy * t - y) < r - .5:
+                return False
+        return True
+    P = np.array(cells, float)
+    P = P[clear(P)]
+    best, left = 0, set(range(len(P)))
+    while left:
+        todo, n = [left.pop()], 1
+        while todo:
+            a = P[todo.pop()]
+            near = [j for j in left if 22 <= math.dist(a, P[j]) < 240 and way(a, P[j])]
+            left -= set(near)
+            todo += near
+            n += len(near)
+        best = max(best, n)
+    return best
+
+
+def yields(G, seats, cells):
+    """이야기꾼이 다닐 수가 남는 수(EASE)만큼 차례대로 찼을 때 길이 막히면(LANE 칸 미만), 길을 막는 자리들을 맨 끝(-1)으로 보낸다. 이름표를 덜 가리고 폰 화면에 많이 보이는 묶음 가운데 길이 가장 트인 것"""
+    n, line = EASE[G["id"]], sorted(seats, key=lambda p: -(2.5 if p[2] == 4 else p[2]))
+    if len(seats) <= n or lane(G, [p[:2] for p in line[:n]], cells) >= LANE:
+        return seats
+    best = None
+    for drop in itertools.combinations(range(len(seats)), len(seats) - n):
+        keep = [p for i, p in enumerate(seats) if i not in drop]
+        open_ = lane(G, [p[:2] for p in keep], cells)
+        rank = (open_ >= LANE, *((sum(p[2] >= 2 for p in keep), sum(p[2] >= 3 for p in keep)) if open_ >= LANE else (0, 0)), open_)
+        if best is None or rank > best[0]:
+            best = rank, drop
+    return [[x, y, -1 if i in best[1] else w] for i, (x, y, w) in enumerate(seats)]
+
+
 def main():
     out = {}
     for d in ("west", "center", "east"):
         G, B, grid, r, miss = search(d)
-        r["roam"] = roam(d, G, B.wide, signs(B), r["slots"])
+        r["roam"] = yields(G, roam(d, G, B.wide, signs(B), r["slots"]), r["free"] + r["narr"])
         out[d] = r
-        print(d, "설 수 있는 칸", len(grid), {z: len(v) for z, v in r["slots"].items()}, "이야기꾼", len(r["narr"]), "못 채운", miss, "지낼 자리", len(r["roam"]), "무게", [sum(p[2] == w for p in r["roam"]) for w in (4, 3, 2, 0, -1)])
+        print(d, "설 수 있는 칸", len(grid), {z: len(v) for z, v in r["slots"].items()}, "이야기꾼", len(r["narr"]), "못 채운", miss, "지낼 자리", len(r["roam"]), "무게", [sum(p[2] == w for p in r["roam"]) for w in (4, 3, 2, 1, 0, -1)])
         if "--view" in sys.argv:
             i = sys.argv.index("--view")
             bg, od = sys.argv[i + 1], sys.argv[i + 2]

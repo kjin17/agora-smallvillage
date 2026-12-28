@@ -2975,8 +2975,8 @@ def spread_checks(b, work, errs):
     views = (("PC 1440", PC), ("PC 1280", PC2), ("폰", PHONE))
     S = {d: iso_seats.signs(iso_seats.Board(geo.load(d))) for d in X0}
     n = sum(len(v) for v in S.values())
-    # 옆이면 차례 -1. -1 인 까닭은 둘뿐이다: 이름표를 가리거나(hides), 말하는 이웃의 말풍선을 이름표 위로 밀거나(lifts)
-    veil = [(d, x, y, w, z) for d in X0 for x, y, w in seats[d]["roam"] if (z := iso_seats.hides(d, x, y, S[d])) and w >= 0 or w < 0 and not z and not iso_seats.lifts(geo.load(d), x, y, S[d], seats[d]["slots"])]
+    # 옆이면 차례 1 이하. 1 인 까닭은 둘뿐이다: 이름표를 가리거나(hides), 말하는 이웃의 말풍선을 이름표 위로 밀거나(lifts)
+    veil = [(d, x, y, w, z) for d in X0 for x, y, w in seats[d]["roam"] if (z := iso_seats.hides(d, x, y, S[d])) and w >= 2 or w == 1 and not z and not iso_seats.lifts(geo.load(d), x, y, S[d], seats[d]["slots"])]
     far = []
     for nm, dv in views:
         g, srv = opened(quiet, dev=dv)
@@ -2991,7 +2991,7 @@ def spread_checks(b, work, errs):
                     far.append((nm, z, [round(v) for v in (x, y, w, h)], q))
         g.context.close()
         srv.shutdown()
-    C.check("Z10", "자리표: 이름표 열여섯의 네모가 화면의 이름표와 같고(3px 안), 그 옆 자리는 모두 맨 나중 차례다", n == 16 and not far and not veil, f"이름표 {n} · 어긋남 {far[:3]} · 차례가 틀린 자리 {veil[:3]} · 안 가리는 자리 { {d: sum(w >= 0 for *_, w in seats[d]['roam']) for d in X0} }")
+    C.check("Z10", "자리표: 이름표 열여섯의 네모가 화면의 이름표와 같고(3px 안), 그 옆 자리는 모두 나중 차례다", n == 16 and not far and not veil, f"이름표 {n} · 어긋남 {far[:3]} · 차례가 틀린 자리 {veil[:3]} · 안 가리는 자리 { {d: sum(w >= 2 for *_, w in seats[d]['roam']) for d in X0} }")
 
     def dark(rows, subs=(), hours=range(0, 24, 2)):
         """꺼진 이름표 가운데 나눠 선 이웃이 없으면 보였을 것: {(화면, 구역): 때의 수}. 견줄 화면은 같은 자료에서 나눠 선 이웃만 뺀 사본"""
@@ -3027,7 +3027,7 @@ def spread_checks(b, work, errs):
     talk = [("board", .1, 1)] + quiet[1:]                  # 하나는 방금 글을 써서 게시판 앞에서 말하는 중
     o = {k: dark(q) for k, q in (("열넷", quiet), ("스물", twenty), ("하나가 말하는 열넷", talk))}
     C.check("Z10", "조용한 열넷·스물이 하루 열두 때 나눠 서도(PC 1440·1280·폰) 그 이웃들 때문에 꺼지는 물건 이름표 0", not any(o.values()), str(o))
-    x = dark(quiet, [("(w === 4 ? (rp ? 0 : 2.5) : w)", "(w === 4 ? (rp ? 0 : 2.5) : w < 0 ? 3 : w)")])
+    x = dark(quiet, [("(w === 4 ? (rp ? 0 : 2.5) : w)", "(w === 4 ? (rp ? 0 : 2.5) : w === 1 ? 3 : w)")])
     C.check("Z10", "자 검사: 이름표를 가리는 자리부터 쓰는 사본(앞 판의 모양)은 걸린다", sum(x.values()) > 10, str(x))
 
 
