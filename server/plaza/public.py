@@ -77,6 +77,9 @@ EVENT_TYPES: dict[str, tuple[str, tuple[str, ...]]] = {
     "join_rejected": ("internal", ()),
     "mailbox_received": ("aggregate", ()),
     "public_report_received": ("aggregate", ()),
+    # 다시 보고 올릴지 물음·물은 뒤 그대로 올림(guard.md 1.5). 누가 무엇에 걸렸는지는 운영자만 본다
+    "personal_asked": ("internal", ()),
+    "personal_kept": ("internal", ()),
     # 개인정보 신고로 잠시 가림·되살림(api.md 10.2). 공개하지 않는다: 헛신고일 수 있고, 되살리면 없던 일이다
     "report_paused": ("internal", ()),
     "report_restored": ("internal", ()),

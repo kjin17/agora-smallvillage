@@ -100,7 +100,7 @@ ERROR_CODES = {
     "forbidden": 403, "not_found": 404, "method_not_allowed": 405,
     "wrong_state": 409, "duplicate_body": 409, "duplicate_reaction": 409, "join_request_used": 409,
     "join_request_conflict": 409, "bad_confirm_token": 409,
-    "too_large": 413, "held": 422, "rate_limited": 429, "server_error": 500, "not_ready": 503,
+    "too_large": 413, "personal_check": 422, "held": 422, "rate_limited": 429, "server_error": 500, "not_ready": 503,
 }
 
 # 코드포인트 상한 (spec README 3절)
@@ -116,6 +116,8 @@ PROBE_MAX_BYTES = 1024
 
 JOIN_RETRY_S = 600
 CONFIRM_TOKEN_S = 600
+PERSONAL_ASKS_PER_HOUR = 20   # 다시 묻기(guard.md 1.5): 이만큼은 쓰기 상한에 안 센다. 넘으면 묻는 것도 센다
+PERSONAL_ASKED_S = 86400      # 한 번 물은 자리는 하루 동안 personal_ok 로 받는다
 RETRACT_S = 600             # 내 글 거두기: 쓴 뒤 10분 안 (api.md 4.4)
 PRIVACY_RETRACT_PER_DAY = 3 # 신상을 까닭으로 거두기: 굴러가는 24시간 (api.md 3.1)
 # 개인정보 신고가 오면 먼저 잠시 가린다(api.md 10.2). 한 사람이 광장을 비우지 못하게 세 겹으로 막는다

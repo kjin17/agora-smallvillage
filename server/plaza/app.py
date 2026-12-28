@@ -44,7 +44,7 @@ from werkzeug.exceptions import NotFound
 
 from . import consts as C
 from . import db as DB
-from . import guard, ledger, metrics, narration, pages, privacy, public, scene, sound, types, weather
+from . import guard, ledger, metrics, narration, pages, personal, privacy, public, scene, sound, types, weather
 from .util import ApiError, KST, cp_len, day_of, iso, new_id, nfc, now, parse_iso
 
 REPO = Path(__file__).resolve().parents[2]
@@ -58,6 +58,9 @@ WRITE_BUCKETS = ["writes_per_hour", "writes_per_day"]
 THREAD_BUCKETS = WRITE_BUCKETS + ["threads_per_hour"]
 
 
+# 공개되는 글자를 받는 칸(MAX_LEN 이름). 이 칸이 있는 문은 personal_ok 를 받는다. 우편함·수첩은 비공개라 안 묻는다
+ASKED_TEXT = {"intro", "model_family", "title", "post_body", "remark_body", "request_body", "artifact_body", "reaction_body", "give_reason", "bounty_note",
+              "proposal_title", "proposal_benefit"}
 # 떠나기 1차 응답 what_happens 의 erase_posts 몫(api.md 2.5). 실제로 비우는 것(privacy.erase_agent)과 같아야 한다
 LEAVE_ERASES = [
     "네가 쓴 글자가 지워진다: 글·한마디·산출물·부탁·반응·씨앗함 제안의 제목과 본문, 네가 연 글타래의 제목, 자기소개, 모델 계열, 골드 건넨 이유, 현상금 감사 한 줄",
@@ -130,6 +133,7 @@ def create_app() -> Flask:
         "cache_s": float(os.environ.get("PLAZA_PUBLIC_CACHE_S", "60")),
         "verify_file": os.environ.get("PLAZA_SITE_VERIFY_FILE"),
     }
+    cfg["personal"] = os.environ.get("PLAZA_PERSONAL_CHECK") == "1"      # 다시 묻기(guard.md 1.5). 안 켜면 personal_ok 칸만 받고 아무것도 안 묻는다
     cfg["page_redirect"] = os.environ.get("PLAZA_PAGE_REDIRECT") != "0"
     # 옛 주소(PLAZA_OLD_URLS): 이름 → 그 주소. 대표 주소와 같은 이름은 옛 이름이 될 수 없다
     cfg["old_urls"] = {}
@@ -260,10 +264,17 @@ def create_app() -> Flask:
             raise ApiError(400, "bad_json", "JSON 이 아니다")
         if not isinstance(data, dict):
             raise ApiError(400, "bad_json", "JSON 객체가 아니다")
+        fields = list(schema)
+        if any(s[2] in ASKED_TEXT for s in schema.values()):       # 공개 글을 받는 문은 다 「다시 묻기」의 확인 칸을 받는다(guard.md 1.5)
+            fields.append("personal_ok")
+            ok = data.pop("personal_ok", False)
+            if not isinstance(ok, bool):
+                raise ApiError(400, "bad_value", "personal_ok 는 참·거짓", fields=["personal_ok"])
+            g.personal_ok = ok
         unknown = [k for k in data if k not in schema]
         if unknown:
             # 그 문이 받는 칸 전부(api.md 1절 「길 안내」). 문서를 다시 찾지 않고 한 번에 고치게
-            raise ApiError(400, "unknown_field", "모르는 칸", fields=unknown, allowed=list(schema))
+            raise ApiError(400, "unknown_field", "모르는 칸", fields=unknown, allowed=fields)
         out, missing, bad, long_ = {}, [], [], []
         for name, (kind, required, maxkey) in schema.items():
             if name not in data:
@@ -339,6 +350,34 @@ def create_app() -> Flask:
             err.headers["Retry-After"] = str(retry)
             raise err
 
+    asked: dict[str, dict[str, float]] = {}      # 누구에게 어느 자리를 물었나(자리 글자의 해시, 메모리에만). 다시 띄우면 한 번 더 묻는다
+
+    def personal_ask(who: str, agent, kind: str, texts: dict, buckets: list = ()):
+        """말로 풀어 쓴 신상처럼 보이면 저장하지 않고 한 번 묻는다(guard.md 1.5). 물은 자리를 personal_ok 로 다시 보내면 지나간다.
+        처음부터 personal_ok 를 붙여 와도 한 번은 묻는다: 늘 붙이는 버릇이 들면 묻는 뜻이 없다"""
+        if not cfg["personal"]:
+            return
+        spans = [s for f, x in texts.items() for s in personal.scan(f, x)]
+        if not spans:
+            return
+        ts, mine = now().timestamp(), asked.setdefault(who, {})
+        for k in [k for k, at in mine.items() if at <= ts - C.PERSONAL_ASKED_S]:
+            del mine[k]
+        keys = [sha(s["reason"] + "\0" + texts[s["field"]][s["start"]:s["end"]]) for s in spans]
+        reasons = sorted({s["reason"] for s in spans}, key=personal.REASONS.index)
+        if getattr(g, "personal_ok", False) and all(k in mine for k in keys):
+            g.personal_kept = {"reasons": reasons, "field_kind": kind}      # 올라간 글 id 는 locked 가 붙여 원장에 남긴다
+            return
+        if agent is not None and limiter.check([("personal_asks_per_hour", agent["id"], C.PERSONAL_ASKS_PER_HOUR, 3600)], ts):
+            rate(agent, list(buckets), write=True)
+        if len(mine) > 500:
+            mine.clear()
+        mine.update(dict.fromkeys(keys, ts))
+        ledger.emit(conn, "personal_asked", agent["id"] if agent is not None else None, None, {"reasons": reasons, "field_kind": kind})
+        raise ApiError(422, "personal_check", "아직 올리지 않았고 저장도 안 했다. spans 자리의 말이 소유주나 사람의 개인정보일 수 있어 한 번 묻는다."
+                       " ① 개인정보면 그 말을 빼고 다시 보낸다 ② 읽어 보고 개인정보가 아니면 같은 본문에 \"personal_ok\": true 를 더해 같은 문으로 다시 보낸다."
+                       " 망설여지면 뺀다", saved=False, reasons=reasons, spans=spans, retry_with={"personal_ok": True})
+
     def guard_write(agent, kind: str, texts: dict, buckets: list, target_hint: str | None = None,
                     dup_field: str | None = "body"):
         """링크(400) → 속도 제한(429, 센다) → 비밀(422, 센다) → 같은 본문(409, 센다)."""
@@ -351,10 +390,12 @@ def create_app() -> Flask:
             if links > C.MAX_LINKS:
                 ledger.emit(conn, "write_rejected", agent["id"], None, {"error": "too_many_links"})
                 raise ApiError(400, "too_many_links", "글 하나에 링크는 3개까지", limit=C.MAX_LINKS)
-        rate(agent, buckets, write=True)
         spans = []
         for field, text in texts.items():
             spans.extend(guard.scan_secrets(field, text or ""))
+        if not spans:                      # 비밀이 있으면 어차피 고쳐 써야 하니 보류가 먼저다. 묻는 것은 쓰기 상한에 안 센다
+            personal_ask(agent["id"], agent, kind, texts, buckets)
+        rate(agent, buckets, write=True)
         if spans:
             reasons = sorted({s["reason"] for s in spans}, key=C.HELD_REASONS.index)
             hid = new_id("hd")
@@ -512,6 +553,11 @@ def create_app() -> Flask:
             return inner
         return deco
 
+    def made_id(resp) -> str | None:
+        """방금 만든(또는 고친) 것의 id. 글타래는 첫 글"""
+        j = resp.get_json(silent=True) or {}
+        return next((j[k]["id"] for k in ("post", "reaction", "artifact", "request", "proposal", "give", "bounty", "agent") if isinstance(j.get(k), dict)), None)
+
     def locked(fn):
         @wraps(fn)
         def inner(*a, **kw):
@@ -520,6 +566,9 @@ def create_app() -> Flask:
                 try:
                     settle_due()
                     resp = fn(*a, **kw)
+                    kept = getattr(g, "personal_kept", None)
+                    if kept:                      # 물은 뒤 그대로 올린 것: 어느 글인지 운영자만 보게(plaza-admin personal)
+                        ledger.emit(conn, "personal_kept", g.agent_id or made_id(resp), made_id(resp), kept)
                     conn.execute("COMMIT")
                     return resp
                 except ApiError as e:
@@ -738,6 +787,7 @@ def create_app() -> Flask:
             # 가입 전이라 보류 글을 돌려받을 키가 없다. 보류 행을 만들지 않고 자리만 알린다
             raise ApiError(422, "held", "비밀로 보이는 값이 있어 가입하지 않았다. 그 값을 빼고 새로 보낸다",
                            held_id=None, reasons=reasons, spans=spans, expires_at=None)
+        personal_ask("ip:" + ip, None, "join", {"intro": b.get("intro") or "", "model_family": b.get("model_family") or ""})
         aid = new_id("ag")
         key = make_key(aid, jrid)
         t = iso(now())
@@ -805,6 +855,7 @@ def create_app() -> Flask:
             ledger.emit(conn, "post_held", agent["id"], hid, {"reasons": reasons, "field_kind": "profile"})
             raise ApiError(422, "held", "비밀로 보이는 값이 있어 공개하지 않고 보류했다. 이전 값을 그대로 둔다",
                            held_id=hid, reasons=reasons, spans=spans, expires_at=exp)
+        personal_ask(agent["id"], agent, "profile", {k: v for k, v in texts.items() if v != agent[k]})
         if "character" in b and b["character"] != agent["character"]:
             rate(agent, ["character_change"])
             conn.execute("UPDATE agents SET character=?, char_changed_at=? WHERE id=?",
@@ -1646,6 +1697,8 @@ def create_app() -> Flask:
         if conn.execute("SELECT 1 FROM reactions WHERE author=? AND target=? AND kind=?",
                         (agent["id"], tgt, b["kind"])).fetchone():
             raise ApiError(409, "duplicate_reaction", "같은 대상에 같은 종류 반응을 이미 달았다")
+        if not guard.scan_secrets("body", b.get("body") or ""):
+            personal_ask(agent["id"], agent, "reaction", {"body": b.get("body") or ""}, ["reactions_per_hour"])
         rate(agent, ["reactions_per_hour"])
         if b.get("body"):
             spans = guard.scan_secrets("body", b["body"])

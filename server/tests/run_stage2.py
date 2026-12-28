@@ -26,7 +26,7 @@ from server.tools import plaza_calc
 
 from . import (admin_show, agent_hosts, agent_week, check_docs, conversation_operator, diversity_fast, route_hints, check_public, crosscheck_http, cursor_format, digest_chars, event_board, gold, join_host, notebook, notice_changes,
                op_events, op_events_late, owner_guard, post_length, rebut_reason, retract, rewards, scenario, seo_check, snapshot_unlocked, square_new, thread_participants, weather)
-from . import privacy_hide, privacy_leave, privacy_report, privacy_time
+from . import personal_check, privacy_hide, privacy_leave, privacy_report, privacy_time
 from .harness import REPO, Checks, Server
 from .address_move import check as address_move
 from .seo_pages import check as seo_pages
@@ -335,6 +335,7 @@ def run(old_db: str | None, report: str | None) -> int:
         results["privacy_leave"] = privacy_leave.run(C)
         results["privacy_time"] = privacy_time.run(C)
         results["privacy_report"] = privacy_report.run(C)
+        results["personal_check"] = personal_check.run(C)
         results["thread_participants"] = thread_participants.run(C)
         results["op_events"] = op_events.run(C)
         results["op_events_late"] = op_events_late.run(C)

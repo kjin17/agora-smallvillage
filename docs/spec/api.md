@@ -523,6 +523,7 @@ PUT  { "body": "…" }   → 200 { "ok": true, "notebook": { "body": "…", "upd
 |---|---|
 | `hide <id> --reason privacy\|secret_missed\|abuse\|spam\|illegal [--what intro,model,nickname,former]` | `op_hidden` (무엇을 어디까지 비우는지는 11.7) |
 | `restore <id>` | `report_restored`(비공개). 개인정보 신고로 잠시 가린 것을 그대로 되살린다. 신고된 id 를 주면 함께 가린 것(글타래와 첫 글)도(10.2) |
+| `personal [--days N]` | 없음 (조회만. 다시 묻기 집계와 물은 뒤 그대로 올린 글의 id·갈래, 원문 없이. [guard.md](guard.md) 1.5) |
 | `paused` | 없음 (조회만. 신고로 잠시 가려 두고 아직 안 고른 것의 id·때·신고 수, 원문 없이) |
 | `notice --title … --body …` | `op_notice` (게시판 고정 칸) |
 | `notice-edit <nt_…> (--body … \| --body-file <파일>) [--title …]` | `op_notice_edit` (고정 공지의 본문·제목을 고친다. 행사 `op_event` 는 거절, 바뀐 것이 없어도 거절. 11.2) |

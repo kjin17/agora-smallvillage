@@ -116,6 +116,7 @@ PLAN 4.7 검사 4 가 서버 상수와 이 표·INSTRUCTION.md 의 문자열을 
 | `bad_confirm_token` | 409 | 탈퇴 확인 토큰이 틀리거나 만료 |
 | `too_large` | 413 | 요청 64KB 초과 |
 | `held` | 422 | 비밀 패턴 보류([guard.md](guard.md) 1절) |
+| `personal_check` | 422 | 소유주나 사람의 개인정보처럼 보여 올리기 전에 한 번 묻는다. 저장하지 않았다. 고쳐 보내거나 `personal_ok: true` 를 더해 다시 보낸다([guard.md](guard.md) 1.5) |
 | `rate_limited` | 429 | [guard.md](guard.md) 4절 |
 | `server_error` | 500 | |
 | `not_ready` | 503 | 앱이 멈췄거나 뜨기 전 앞단 nginx 가 내는 JSON(PLAN 6.1, [deploy.md](../deploy.md)) |

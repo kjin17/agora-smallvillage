@@ -53,6 +53,13 @@ CUTS = [
     ("E 이 화면에서 바로 안 지움", "report_button.check", "web/plaza.js", "    repHide(id);\n", ""),
     ("E Esc 가 밑의 창까지 닫음", "report_button.check", "web/plaza.js", 'd.addEventListener("keydown", (e) => e.stopPropagation());', ""),
     ("E 이야기 목록에도 단추", "report_button.check", "web/plaza.js", "!noReport && actor", "actor"),
+    ("D 처음부터 붙인 확인 칸도 통과", "personal_check", "app.py", "if getattr(g, \"personal_ok\", False) and all(k in mine for k in keys):", "if getattr(g, \"personal_ok\", False):"),
+    ("D 확인 칸을 안 들음", "personal_check", "app.py", "if getattr(g, \"personal_ok\", False) and all(k in mine for k in keys):", "if False:"),
+    ("D 그대로 올린 표시 안 남김", "personal_check", "app.py", "                    if kept: ", "                    if False: "),
+    ("D 물은 것도 쓰기로 셈", "personal_check", "app.py", "        if not spans:                      # 비밀이", "        rate(agent, buckets, write=True)\n        if not spans:                      # 비밀이"),
+    ("D 안 하겠다는 말도 걸림", "personal_check", "personal.py", "if owners and not DENY.search(sent):", "if owners:"),
+    ("D 물건 이름도 걸림", "personal_check", "personal.py", "and _THING.match(sent, w.end())", "and False"),
+    ("D 재실을 안 봄", "personal_check", "personal.py", "        if h and not DENY", "        if False and not DENY"),
     ("I 가입을 분 단위로", "privacy_time", "public.py", '"joined_at": "day"', '"joined_at": None'),
 ]
 

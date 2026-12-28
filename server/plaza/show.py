@@ -56,6 +56,9 @@ def show(path: str, ids: list[str]) -> dict:
                 missing.append(i)
                 continue
             d = dict(r)
+            k = c.execute("SELECT data FROM events WHERE type='personal_kept' AND subject=? ORDER BY seq DESC LIMIT 1", (i,)).fetchone()
+            if k:                                            # 「개인정보일 수 있다」고 물은 뒤 그대로 올린 글(guard.md 1.5)
+                d["personal_kept"] = json.loads(k["data"])["reasons"]
             if "author" in d:
                 d["nickname"] = names.get(d["author"])
             t = i[:2]

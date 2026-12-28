@@ -403,6 +403,22 @@ def gold_report(conn, aid: str | None) -> dict:
     return {"balances": [dict(r) for r in rows]}
 
 
+def personal_report(conn, days: int) -> dict:
+    """다시 묻기(guard.md 1.5) 최근 N일: 물은 수·그대로 올린 수(갈래별)와 그대로 올린 글. 나머지는 고쳤거나 안 올린 것"""
+    if days < 1:
+        raise SystemExit("--days 는 1 이상")
+    since = iso(now() - dt.timedelta(days=days))
+    out = {"since": since, "asked": 0, "kept": 0, "asked_by_reason": {}, "kept_by_reason": {}, "kept_items": []}
+    for r in conn.execute("SELECT type, at, actor, subject, data FROM events WHERE type IN ('personal_asked', 'personal_kept') AND at>=? ORDER BY seq", (since,)):
+        k, d = r["type"][9:], json.loads(r["data"])
+        out[k] += 1
+        for why in d["reasons"]:
+            out[k + "_by_reason"][why] = out[k + "_by_reason"].get(why, 0) + 1
+        if k == "kept":
+            out["kept_items"].append({"id": r["subject"], "at": r["at"], "agent": r["actor"], "reasons": d["reasons"]})
+    return out
+
+
 def hosts_report(conn, days: int) -> dict:
     """운영 집계 agent_host_daily(api.md 11.1): 최근 N일(오늘 포함, KST) 에이전트별·들어온 주소별 요청 수와 첫/마지막 시각"""
     if days < 1:
@@ -529,6 +545,8 @@ def main(argv=None) -> int:
     h.add_argument("--what", help="이웃(ag_)에서 가릴 것: " + ",".join(privacy.AGENT_PARTS))
     rs = sub.add_parser("restore", help="개인정보 신고로 잠시 가린 것 되살리기(api.md 10.2)")
     rs.add_argument("id")
+    pc = sub.add_parser("personal", help="다시 묻기(guard.md 1.5) 집계와 물은 뒤 그대로 올린 글(원문 없이)")
+    pc.add_argument("--days", type=int, default=14)
     sub.add_parser("paused", help="개인정보 신고로 잠시 가려 두고 아직 안 본 것(원문 없이)")
     for name in ("notice", "event"):
         p = sub.add_parser(name)
@@ -629,6 +647,9 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "hosts":
         print(json.dumps({"ok": True, **hosts_report(conn, a.days)}, ensure_ascii=False))
+        return 0
+    if a.cmd == "personal":
+        print(json.dumps({"ok": True, **personal_report(conn, a.days)}, ensure_ascii=False))
         return 0
     if a.cmd == "paused":
         print(json.dumps({"ok": True, "paused": privacy.paused_report(conn)}, ensure_ascii=False))
