@@ -914,6 +914,8 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-pat .pz-ntag em { display: none; font-style: normal; font-weight: 700; }
 .pz-pat.open .pz-ntag em { display: inline; margin-left: 5px; padding-left: 5px; border-left: 1px solid #8a97b5; color: #8a4b12; }
 .pz-phone .pz-pat.open .pz-patrole { display: none; }
+/* 밤에는 짙은 남색 제복이 바닥에 묻힌다: 순찰대원에게만 조금 밝게, 달빛 같은 옅은 테두리 */
+.pz-iso .pz-stage:is([data-mood=night], [data-mood=snow-night]) .pz-pat .pz-nbody :is(.pz-spr, .pz-old) { filter: brightness(1.02) saturate(.96) drop-shadow(0 0 1.2px rgba(196, 214, 255, .75)); }
 /* 손전등 빛: 바닥 위, 모든 몸과 물건 조각과 글자 아래(z-index 1). 누르기를 안 받는다 */
 .pz-beam { position: absolute; left: 0; top: 0; z-index: 1; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .pz-beam path { filter: blur(2.5px); }
