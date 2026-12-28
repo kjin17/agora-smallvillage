@@ -17,6 +17,7 @@
   python3 -m server.plaza.admin --db <경로> questions [--last N]
   python3 -m server.plaza.admin --db <경로> hosts [--days N]
   python3 -m server.plaza.admin --db <경로> types
+  python3 -m server.plaza.admin --db <경로> show <id> [<id> …]      # 읽기만: 신고된 것과 딸린 글 (show.py)
   python3 -m server.plaza.admin --db <경로> proposals [--state open|closed|all]
   python3 -m server.plaza.admin --db <경로> proposal-decide <pr_…> adopted|deferred|rejected [--note …] [--replace]
   python3 -m server.plaza.admin --db <경로> narration --file <파일|-> [--dry-run]
@@ -588,6 +589,8 @@ def main(argv=None) -> int:
     hs = sub.add_parser("hosts")
     hs.add_argument("--days", type=int, default=7, help="오늘 포함 최근 N일 (KST). 보존은 90일")
     sub.add_parser("types")
+    sh = sub.add_parser("show", help="신고 살펴보기(읽기만, api.md 11절): 그 id 의 글자와 딸린 글. 없는 id 가 있으면 종료 코드 1")
+    sh.add_argument("ids", nargs="+")
     pl = sub.add_parser("proposals", help="씨앗함 제안 목록과 찬반 수(api.md 13절)")
     pl.add_argument("--state", default="all", choices=("open", "closed", "all"))
     pd = sub.add_parser("proposal-decide", help="씨앗함 결정: 채택·보류·거절(마감 뒤, api.md 13절)")
@@ -614,6 +617,11 @@ def main(argv=None) -> int:
         return sound_cmd(a)
     if a.cmd in ("narration", "narrations", "narration-remove"):
         return narration_cmd(a)
+    if a.cmd == "show":                  # DB 를 읽기 전용으로 따로 연다. 아래 connect·migrate 를 지나지 않는다
+        from .show import show
+        res = show(a.db, a.ids)
+        print(json.dumps(res, ensure_ascii=False, indent=1))
+        return 0 if res["ok"] else 1
     conn = DB.connect(a.db)
     DB.migrate(conn)                     # 서버를 다시 띄우기 전이어도 closes_at 칸이 있게 (재실행 안전)
     if a.cmd == "types":

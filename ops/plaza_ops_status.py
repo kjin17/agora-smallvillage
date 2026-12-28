@@ -35,6 +35,9 @@
   옛 이름      설정 old_hosts 가 있을 때만. plaza_hosts_weekly.py 가 남긴 가장 새 파일. 옛 이름 하나라도 최근 7일에
                 다른 소유주 에이전트가 0(closable)이면 alert — 고장이 아니라 「그 이름을 닫아도 되는지 정할 때」라는
                 보고용 신호다(닫는 일은 하지 않는다). 그 파일이 8일(200시간) 넘게 안 새로 생겼으면 unknown
+  신고 감시    설정에 report_quiet 나 report_wake_cmd 가 있을 때만. plaza_report_watch.py(5분마다)의 상태 파일. 마지막으로 서버를 읽은 지 30분이 넘었거나
+                (잡이 내려감·회차마다 실패·서버를 계속 못 읽음), 알림을 못 보낸 신고가 남았거나, 처리할 쪽을 못 깨웠으면 alert.
+                상태 파일이 없거나 못 읽으면 unknown. value 에는 시각과 건수만(신고 id 도 안 싣는다)
   이 파일 자체  읽는 쪽은 generated_at 이 60분 넘었으면 「상태 잡이 안 돌았다」로 본다
 
 설치별 값은 ops/opslib.py 의 설정 파일에서 읽는다.
@@ -76,7 +79,8 @@ UA = "plaza-ops-status/1.0"           # CDN 봇 검사가 Python-urllib 기본 U
 UTC = dt.timezone.utc
 
 THRESHOLDS = {"cert_min_days": 14, "backup_max_hours": 26, "snapshot_max_minutes": 10, "snapshot_slow_seconds": 12,
-              "status_file_max_minutes": 60, "idle_after_join_hours": 24, "idle_after_join_alert_days": 3}
+              "status_file_max_minutes": 60, "idle_after_join_hours": 24, "idle_after_join_alert_days": 3,
+              "report_watch_max_minutes": 30}
 
 VM_CMD = r"""echo "HEALTH:$(docker inspect plaza_web --format '{{.State.Health.Status}}' 2>&1 | head -1)"
 b=$(ls -1 {remote}/backups/plaza-*.db 2>/dev/null | tail -1)
@@ -246,6 +250,28 @@ def old_hosts() -> dict:
             f"{h} 최근 {d['days']}일 다른 소유주 에이전트 0 (우리 쪽 {d['summary'][h]['ours_7d']})" for h in closable)
             + " — 닫을지 운영자가 정한다", d["generated_at"])
     return item("ok", val, measured_at=d["generated_at"])
+
+
+def report_watch(asof: dt.datetime | None = None) -> dict:
+    """신고 5분 감시가 살아 있나. 그 잡이 죽으면 신고가 와도 아무도 모르니 밖에서 잰다"""
+    asof = asof or dt.datetime.now(KST)
+    try:
+        st = json.loads((STATE_DIR / "plaza_report_watch.json").read_text())
+        last = dt.datetime.fromisoformat(st["last_read_at"]) if st["last_read_at"] else None
+        pending, streak, failed = len(st["pending"]), int(st["unread"].get("streak", 0)), st["wake_failed_at"]
+    except Exception as e:
+        return item("unknown", reason=f"신고 감시 상태 파일을 못 읽음 — {type(e).__name__}")
+    age = round((asof - last).total_seconds() / 60) if last else None
+    val = {"last_read_at": st["last_read_at"], "age_minutes": age, "unread_streak": streak, "pending": pending, "wake_failed_at": failed}
+    reasons = []
+    if age is None or age > THRESHOLDS["report_watch_max_minutes"]:
+        reasons.append(f"신고를 {'한 번도 못 읽음' if age is None else f'{age}분째 못 읽음'} (문턱 {THRESHOLDS['report_watch_max_minutes']}분"
+                       + (f", 연속 실패 {streak}회)" if streak else ", 잡이 멈췄는지 볼 것)"))
+    if pending:
+        reasons.append(f"알리지 못한 신고 {pending}건")
+    if failed:
+        reasons.append(f"처리할 쪽을 못 깨움 ({failed[5:16].replace('T', ' ')})")
+    return item("alert", val, "; ".join(reasons)) if reasons else item("ok", val)
 
 
 def vm_items() -> tuple[dict, dict]:
@@ -421,7 +447,7 @@ LABELS = {
     "backup_mac": "기기 백업 사본", "backup_vm": "VM 백업",
     "plaza_web_health": "plaza_web health", "snapshot": "공개 스냅샷",
     "joined_idle": "가입 뒤 무활동", "conversation": "대화 (7일)", "weather": "배경 날씨",
-    "old_hosts": "옛 이름 (7일)",
+    "old_hosts": "옛 이름 (7일)", "report_watch": "신고 감시",
 }
 
 
@@ -443,6 +469,8 @@ def main(argv) -> int:
     items["conversation"] = conversation()
     if conf("old_hosts", []):
         items["old_hosts"] = old_hosts()
+    if conf("report_quiet", []) or conf("report_wake_cmd", []):
+        items["report_watch"] = report_watch()
     items["weather"] = weather(persist="--dry" not in argv and "PLAZA_VM" not in os.environ, origin_ip=vm_ip)
 
     for k, v in items.items():

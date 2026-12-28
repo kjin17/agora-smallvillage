@@ -8,16 +8,17 @@
   신고 본문에 소유주의 신상이 그대로 있을 수 있어서다. 기록에도 id·건수·실패 종류만 남긴다.
 
 ■ 알림
-  새 신고가 있으면 텔레그램 한 통(건수 + 글 id). 그다음 설정 report_wake_cmd 로 처리할 쪽을 깨운다(없으면 건너뜀).
-  같은 신고는 한 번만. 하루(KST) 10통까지이고 그중 관전자 신고만 있는 알림은 3통, 「못 읽음」은 4통까지다.
-  관전자 신고는 가입 없이 누구나 할 수 있어, 쏟아부어 이웃 신고 알림을 막지 못하게 나눴다. 넘친 것은 쌓아 두었다가 다음 날 묶어 보낸다.
+  새 신고가 있으면 텔레그램 한 통(건수 + 글 id). 그다음(못 보냈어도) 설정 report_wake_cmd 로 처리할 쪽을 깨운다(없으면 건너뜀).
+  같은 신고는 한 번만. 하루(KST) 10통까지이고, 관전자 신고만 있는 알림(3통까지)과 「못 읽음」(3통까지)은 합해 4통까지다.
+  관전자 신고는 가입 없이 누구나 할 수 있어, 쏟아붓거나 서버가 끊겨도 이웃 신고 알림이 밀리지 않게 나눴다.
+  넘친 것은 쌓아 두었다가 다음 날 묶어 보낸다. 이웃 신고는 몫이 넘쳐도 깨우기는 바로 한다(하루 20번까지).
   두 번 이어서 못 읽으면(10분) 알리고, 계속 못 읽으면 한 시간에 한 번만. 그동안의 신고는 다시 읽힐 때 알린다.
   report_quiet 시간(공유기·게이트웨이 재시작 등)에는 서버도 안 읽는다. 끝난 뒤 첫 회차가 밀린 것을 읽는다.
   알림을 보내기 전에 상태 파일부터 쓴다. 못 쓰면 보내지 않고 1 로 끝난다(못 쓰는 채 보내면 5분마다 같은 알림이 간다).
   보냈는지 알 수 없는 실패(시간 초과)는 다음 회차에 다시 보내되 하루 몫에서 뺀다. 드물게 같은 알림이 두 번 갈 수 있다.
 
 ■ 설정 (opslib 의 설정 파일)
-  report_wake_cmd  ["명령", "인자", …, "{text}"]  없으면 깨우지 않는다
+  report_wake_cmd  ["명령", "인자", …, "{text}"]  없으면 깨우지 않는다. 60초 안에 끝나는 명령이어야 한다(일을 맡기고 바로 돌아오는 것)
   report_quiet     [{"weekday": 0, "from": "01:45", "to": "02:00"}, {"from": "03:40", "to": "03:55"}]  weekday 0 = 월, 없으면 매일
 
     python3 ops/plaza_report_watch.py              # 잡이 부르는 모양
@@ -38,7 +39,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from opslib import KST, conf, log, path_conf, save_json, send_telegram, vm  # noqa: E402
 
-DAILY_CAP, PUBLIC_CAP, UNREAD_CAP = 10, 3, 4
+DAILY_CAP, PUBLIC_CAP, UNREAD_CAP, SIDE_CAP = 10, 3, 3, 4        # SIDE_CAP = 관전자 신고 + 못 읽음
+WAKE_CAP = 20
 UNREAD_AFTER, UNREAD_EVERY = 2, dt.timedelta(minutes=58)     # 회차가 몇 초 일찍 돌아도 한 시간 칸을 넘기지 않게
 FIRST_LOOK, OVERLAP, KEEP = dt.timedelta(hours=24), dt.timedelta(hours=1), dt.timedelta(days=3)
 WAKE_TRIES = 3
@@ -113,16 +115,35 @@ def quiet(now: dt.datetime, windows: list) -> bool:
     return any(w["from"] <= hm <= w["to"] and w.get("weekday", now.weekday()) == now.weekday() for w in windows)
 
 
+def blank() -> dict:
+    return {"since": None, "last_read_at": None, "seen": {}, "pending": [], "day": "", "sent": {}, "wakes": 0, "unread": {}, "wake": None, "wake_failed_at": None}
+
+
+def shaped(st) -> bool:
+    """우리가 쓴 모양 그대로인가. 하나라도 다르면 통째로 새로 시작한다(반쯤 믿으면 회차마다 죽는다)"""
+    when = lambda v: isinstance(v, str) and AT.fullmatch(v) is not None  # noqa: E731
+    rows = lambda v: isinstance(v, list) and all(isinstance(r, dict) and clean(r) is not None for r in v)  # noqa: E731
+    count = lambda v: type(v) is int and v >= 0  # noqa: E731
+    try:
+        return (set(st) == set(blank()) and all(st[k] is None or when(st[k]) for k in ("since", "last_read_at", "wake_failed_at")) and isinstance(st["day"], str)
+                and isinstance(st["seen"], dict) and all(map(when, st["seen"].values())) and rows(st["pending"])
+                and isinstance(st["sent"], dict) and all(map(count, st["sent"].values())) and count(st["wakes"])
+                and isinstance(st["unread"], dict) and count(st["unread"].get("streak", 0)) and all(when(st["unread"][k]) for k in ("since", "told") if k in st["unread"])
+                and (st["wake"] is None or (rows(st["wake"]["rows"]) and count(st["wake"]["tries"]))))
+    except (TypeError, KeyError, AttributeError):
+        return False
+
+
 def load(path: Path) -> dict:
     try:
         st = json.loads(path.read_text())
     except FileNotFoundError:
-        st = {}
+        return blank()
     except (OSError, ValueError):
-        log("상태 파일을 못 읽어 새로 시작한다 (최근 24시간 신고가 다시 갈 수 있다)")
-        st = {}
-    for k, v in (("since", None), ("seen", {}), ("pending", []), ("day", ""), ("sent", {}), ("unread", {}), ("wake", None)):
-        st.setdefault(k, v)
+        st = None
+    if not shaped(st):
+        log("상태 파일이 우리 모양이 아니라 새로 시작한다 (최근 24시간 신고가 다시 갈 수 있다)")
+        return blank()
     return st
 
 
@@ -166,8 +187,9 @@ def surely_not_sent(e: Exception) -> bool:
 def step(st: dict, now: dt.datetime, read, send, wake, save) -> int:
     """한 회차. read(since)->dict, send(text)(실패는 예외), wake(text)->bool, save(st)(실패는 예외)"""
     if st["day"] != f"{now:%Y-%m-%d}":
-        st["day"], st["sent"] = f"{now:%Y-%m-%d}", {}
+        st["day"], st["sent"], st["wakes"] = f"{now:%Y-%m-%d}", {}, 0
     total = lambda: sum(st["sent"].values())  # noqa: E731
+    side_full = lambda: total() >= DAILY_CAP or st["sent"].get("public", 0) + st["sent"].get("unread", 0) >= SIDE_CAP  # noqa: E731
 
     def deliver(kind: str, text: str) -> bool:
         st["sent"][kind] = st["sent"].get(kind, 0) + 1
@@ -182,6 +204,15 @@ def step(st: dict, now: dt.datetime, read, send, wake, save) -> int:
                 save(st)
             return False
 
+    def wake_first(rows: list) -> None:
+        """알림이 밀리거나 안 가도 이웃 신고의 처리는 바로 시작한다. 이미 깨운 것은 표시해 두 번 안 깨운다"""
+        new = [r for r in rows if r["src"] == "mail" and not r.get("woken")]
+        if new and st["wakes"] < WAKE_CAP:
+            for r in new:
+                r["woken"] = True
+            st["wake"] = {"rows": (st["wake"] or {}).get("rows", []) + new, "tries": 0}
+            save(st)
+
     rc = 0
     try:
         got = read(st["since"] or (now - FIRST_LOOK).isoformat(timespec="seconds"))
@@ -191,7 +222,7 @@ def step(st: dict, now: dt.datetime, read, send, wake, save) -> int:
         u.setdefault("since", now.isoformat(timespec="seconds"))
         log(f"서버를 못 읽음: {e} — 연속 {u['streak']}회")
         due = not u.get("told") or now - dt.datetime.fromisoformat(u["told"]) >= UNREAD_EVERY
-        if u["streak"] >= UNREAD_AFTER and due and st["sent"].get("unread", 0) < UNREAD_CAP and total() < DAILY_CAP:
+        if u["streak"] >= UNREAD_AFTER and due and st["sent"].get("unread", 0) < UNREAD_CAP and not side_full():
             u["told"] = now.isoformat(timespec="seconds")
             if not deliver("unread", f"⚠️ 광장 신고 감시가 서버를 못 읽고 있어요\n{u['since'][5:16].replace('T', ' ')}부터 연속 {u['streak']}회 · {e}\n"
                                      "그동안 들어온 신고는 다시 읽히면 바로 알려 드려요."):
@@ -202,6 +233,7 @@ def step(st: dict, now: dt.datetime, read, send, wake, save) -> int:
     if st["unread"].get("streak"):
         log(f"다시 읽힘 (못 읽은 회차 {st['unread']['streak']})")
         st["unread"] = {"told": st["unread"]["told"]} if st["unread"].get("told") else {}   # 끊겼다 붙었다 해도 한 시간에 한 번
+    st["last_read_at"] = now.isoformat(timespec="seconds")
     known = set(st["seen"]) | {r["id"] for r in st["pending"]}
     fresh = [r for r in got["rows"] if r["id"] not in known]
     st["pending"] += fresh
@@ -214,33 +246,39 @@ def step(st: dict, now: dt.datetime, read, send, wake, save) -> int:
     if st["pending"]:
         rows = sorted(st["pending"], key=lambda r: (r["src"] != "mail", r["at"]))     # 이웃 신고 먼저
         kind = "mail" if rows[0]["src"] == "mail" else "public"
-        if total() >= DAILY_CAP or (kind == "public" and st["sent"].get("public", 0) >= PUBLIC_CAP):
+        if total() >= DAILY_CAP or (kind == "public" and (side_full() or st["sent"].get("public", 0) >= PUBLIC_CAP)):
             log(f"오늘 몫을 다 써서 {len(rows)}건은 쌓아 둠")
+            wake_first(rows)
         else:
             last = ("오늘 알림은 여기까지예요. 더 들어오면 내일 묶어서 알려 드려요." if total() + 1 >= DAILY_CAP else
                     "관전자 신고만 있는 알림은 오늘 여기까지예요. 더 들어오면 내일 묶어서 알려 드려요."
-                    if kind == "public" and st["sent"].get("public", 0) + 1 >= PUBLIC_CAP else "")
+                    if kind == "public" and (st["sent"].get("public", 0) + 1 >= PUBLIC_CAP or
+                                              st["sent"].get("public", 0) + st["sent"].get("unread", 0) + 1 >= SIDE_CAP) else "")
             if deliver(kind, message(rows, last)):
                 st["seen"].update({r["id"]: r["at"] for r in rows})
                 st["pending"] = []
-                old = (st["wake"] or {}).get("rows", [])
-                st["wake"] = {"rows": old + rows, "tries": 0}
+                fresh_rows = [r for r in rows if not r.get("woken")]
+                if fresh_rows:
+                    st["wake"] = {"rows": (st["wake"] or {}).get("rows", []) + fresh_rows, "tries": 0}
                 save(st)
                 log(f"알림 보냄: {len(rows)}건")
             else:
+                wake_first(rows)
                 rc = 1
     w = st["wake"]
     if w:
         if wake(wake_text(w["rows"])):
             st["wake"] = None
+            st["wakes"] += 1
+            st["wake_failed_at"] = None
             log("처리할 쪽을 깨움")
         else:
             w["tries"] += 1
             log(f"깨우기 실패 {w['tries']}회")
             if w["tries"] >= WAKE_TRIES:
-                if total() < DAILY_CAP:
-                    deliver("wake", f"⚠️ 광장 신고 {len(w['rows'])}건을 알렸지만 처리를 시작하지 못했어요. 직접 말씀해 주시면 바로 볼게요.")
-                st["wake"] = None
+                st["wake"], st["wake_failed_at"] = None, now.isoformat(timespec="seconds")
+                if total() < DAILY_CAP and not st["sent"].get("wake"):       # 하루 한 번(이웃 신고 몫을 안 먹게). 그 뒤로는 상태 한 장이 알린다
+                    deliver("wake", f"⚠️ 광장 신고 {len(w['rows'])}건의 처리를 시작하지 못했어요. 직접 말씀해 주시면 바로 볼게요.")
                 rc = 1
         save(st)
     return rc
@@ -254,8 +292,7 @@ def main(argv) -> int:
         return 0
     path = path_conf("state_dir") / "plaza_report_watch.json"
     if dry:
-        st = load(path)
-        return step(st, now, fetch, lambda t: log("[dry-run] 보낼 알림:\n" + t), lambda t: log("[dry-run] 깨울 글:\n" + t) or True, lambda s: None)
+        return step(load(path), now, fetch, lambda t: log("[dry-run] 보낼 알림:\n" + t), lambda t: log("[dry-run] 깨울 글:\n" + t) or True, lambda s: None)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.with_suffix(".lock"), "w") as lock:
         try:
