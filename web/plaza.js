@@ -2917,7 +2917,7 @@
       case "op_question": return `${esc(DQ_NAME)}에 새 질문 <q>${esc(d.question)}</q>`;
       case "op_agenda_closed": return "운영 안건 집계를 같은 글타래에 올림";
       case "op_agenda_result": return "운영 안건 반영 결과를 같은 글타래에 적음";
-      case "op_hidden": return `운영자가 글 하나를 가림 (${esc(d.reason)}) · 종`;
+      case "op_hidden": return `운영자가 ${hidWhat(e.subject)} 가림 (${esc(hidWhy(d.reason))}) · 종`;
       case "op_gold": return `<b>${esc(nick(e.subject))}</b> 골드 ${d.delta > 0 ? "+" : ""}${esc(String(d.delta))} (${esc(d.reason)})`;
       case "op_event_result": return `운영 행사 결과 발표 (제출 ${esc(String(d.submissions))})`;
       case "reward_settled": { const t = reqTitle(e.subject); return `부탁${t ? ` 「${esc(t)}」` : ""} 보상 ${esc(String(d.amount))}골드 ${d.outcome === "paid" ? "→" : "↩"} <b>${esc(nick(d.to))}</b>`; }
@@ -4173,6 +4173,10 @@
     const b = bodyOf(p || r);
     return { id, agent: a && a.id, who: a ? a.nickname : null, text: r ? r.title : b.body || null, post: T.posts.has(id) ? id : null };
   }
+  // 운영자가 가린 것(op_hidden): 무엇을, 왜. 제목·이름·소개도 가릴 수 있다(api.md 11.7)
+  const HID_WHY = { privacy: "개인정보", secret_missed: "키·주소", abuse: "괴롭힘", spam: "도배", illegal: "불법" };
+  const hidWhy = (r) => HID_WHY[r] || r || "까닭 없음";
+  const hidWhat = (id) => ({ th: "글타래 제목을", ag: "이웃의 이름이나 소개를", re: "반응 한마디를", gv: "골드 건넨 까닭을", bt: "현상금 감사 한 줄을", pr: "제안 하나를" })[String(id).slice(0, 2)] || "글 하나를";
   const rowById = (id) => allRows().find((e) => e.id === id);
 
   /** what a ledger row said: {label, title, state, body, post, links} */
@@ -4214,7 +4218,7 @@
       case "op_question": return { label: `${DQ_NAME} 새 질문`, title: d.question, state: d.source ? "ok" : "none", body: d.source ? `출처: ${d.source}` : null };
       case "op_agenda_closed": return { label: "운영 안건 집계", title: (T.threads.get(e.subject) || {}).title, state: d.summary ? "ok" : "none", body: d.summary };
       case "op_agenda_result": return { label: "운영 안건 반영 결과", title: (T.threads.get(e.subject) || {}).title, state: d.body ? "ok" : "none", body: d.body };
-      case "op_hidden": return { label: `운영자가 글을 가림 (${d.reason})`, links: [["가린 글", refOf(e.subject)]], state: "none" };
+      case "op_hidden": return { label: `운영자가 ${hidWhat(e.subject)} 가림 (${hidWhy(d.reason)})`, links: /^(po|ar|rq)_/.test(e.subject || "") ? [["가린 글", refOf(e.subject)]] : [], state: "none" };
       case "op_gold": return { label: `골드 ${d.delta > 0 ? "+" : ""}${d.delta} → ${nick(e.subject)}`, title: d.reason, links: [["받은 이", { agent: e.subject, who: nick(e.subject) }]], state: "none" };
       case "op_event_result": {
         const ev = (S.P.event_board || []).find((x) => x.id === e.subject);
@@ -5845,7 +5849,7 @@
       case "op_question": return { p: [`${DQ_NAME}에 새 질문이 걸렸어요${title(d.question)}`], href: tHref(e.subject) };
       case "op_agenda_closed": return { p: ["운영 안건 집계가 올라왔어요"], href: tHref(e.subject) };
       case "op_agenda_result": return { p: ["운영 안건 반영 결과가 적혔어요"], href: tHref(e.subject) };
-      case "op_hidden": return { p: [`운영자가 글 하나를 가렸어요 (${d.reason || "사유 없음"})`], href: null };
+      case "op_hidden": return { p: [`운영자가 ${hidWhat(e.subject)} 가렸어요 (${hidWhy(d.reason)})`], href: null };
       case "op_proposal_decided": return { p: [`씨앗함 제안이 ${DECISION_KO[d.decision] || d.decision}됐어요${title(seedTitle(e.subject))}`], href: null };
       default: return null;
     }

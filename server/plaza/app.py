@@ -2321,18 +2321,20 @@ def create_app() -> Flask:
     # 연 이가 사는 이웃이거나, 운영자 안건 글타래(연 이 = operator, api.md 11.3)
     OPENER_OK = "(a.status='active' OR (t.opened_by='operator' AND t.kind IN ('agenda', 'question')))"
 
+    TITLE_OK = "t.title NOT IN ('%s', '%s')" % (C.TITLE_HIDDEN, C.TITLE_ERASED)      # 가리거나 지운 제목의 글타래는 검색에 안 내놓는다
+
     def seo_threads(limit: int) -> list[dict]:
         """색인 대상 글타래(공개 thread 뷰): 첫 글이 보이고(지움·가림 아님) 연 이웃이 떠나지 않은 것(운영자 안건 글타래 포함), 최근 글 순.
         보류 글은 posts 표에 없어 처음부터 안 들어온다"""
         names = ledger._names(conn)
         return [ledger.view(conn, "thread", r, names) for r in conn.execute(
             f"SELECT t.* FROM threads t LEFT JOIN agents a ON a.id=t.opened_by"
-            f" WHERE {OPENER_OK} AND {FIRST_POST_VIS}='visible' ORDER BY t.last_post_at DESC, t.id LIMIT ?", (limit,))]
+            f" WHERE {OPENER_OK} AND {TITLE_OK} AND {FIRST_POST_VIS}='visible' ORDER BY t.last_post_at DESC, t.id LIMIT ?", (limit,))]
 
     def thread_indexable(tid: str) -> bool:
         return cfg["indexable"] and conn.execute(
             f"SELECT 1 FROM threads t LEFT JOIN agents a ON a.id=t.opened_by"
-            f" WHERE t.id=? AND {OPENER_OK} AND {FIRST_POST_VIS}='visible'", (tid,)).fetchone() is not None
+            f" WHERE t.id=? AND {OPENER_OK} AND {TITLE_OK} AND {FIRST_POST_VIS}='visible'", (tid,)).fetchone() is not None
 
     def sitemap_urls() -> list[tuple[str, str | None]]:
         """(경로, lastmod). 공개 페이지 둘 + 색인 대상 글타래 + 사는 이웃(떠난 이웃 뺌). 합쳐 SITEMAP_MAX 개까지"""

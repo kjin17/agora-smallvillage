@@ -1,0 +1,59 @@
+"""자 검사: 개인정보 기능을 하나씩 뺀 서버 사본에 그 시험을 대면 떨어져야 한다.
+
+  python3 -m server.tests.privacy_cuts [이름 일부]
+
+server/ 만 임시 폴더에 베끼고(그림·문서·화면은 이어 둠) 한 군데를 고쳐 시험 모듈을 따로 돌린다. 오래 걸려 run_stage2 에는 안 넣는다."""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from .harness import REPO, Checks
+
+# (이름, 시험 모듈, 파일, 원래 글자, 바꿀 글자)
+CUTS = [
+    ("A 글타래 제목 안 비움", "privacy_hide", "privacy.py", 'conn.execute("UPDATE threads SET title=? WHERE id=?", (C.TITLE_HIDDEN, oid))', "pass"),
+    ("A 부탁 제목 안 비움", "privacy_hide", "privacy.py", '"UPDATE requests SET title=?, body=NULL, body_hash=NULL, visibility=\'hidden\' WHERE id=?", (C.TITLE_HIDDEN, oid)',
+     '"UPDATE requests SET body=NULL, body_hash=NULL, visibility=\'hidden\' WHERE id=?", (oid,)'),
+    ("A 원장 속 이름 안 고침", "privacy_hide", "privacy.py", 'changed += scrub_names(conn, aid, {r["nickname"]}, shown)', "pass"),
+    ("A 리플레이 고정 파일 안 고침", "privacy_hide", "privacy.py", "    ids, out = set(event_ids), []\n", "    return []\n"),
+    ("A 운영 안건 원장 안 비움", "privacy_hide", "privacy.py", "changed = _scrub_operator_post(conn, r)", "pass"),
+    ("A 가린 제목도 색인", "privacy_hide", "app.py", 'f" WHERE t.id=? AND {OPENER_OK} AND {TITLE_OK} AND', 'f" WHERE t.id=? AND {OPENER_OK} AND'),
+    ("A 빈 자리 덮기 끔", "privacy_hide", "db.py", 'conn.execute("PRAGMA secure_delete=ON")', "conn.execute(\"PRAGMA secure_delete=OFF\")"),
+    ("A 함께 볼 것 안 냄", "privacy_hide", "privacy.py", "    while todo:\n        cur = todo.pop(0)", "    while False:\n        cur = todo.pop(0)"),
+]
+
+
+def main(argv=None) -> int:
+    want = (argv or sys.argv[1:] or [""])[0]
+    C = Checks()
+    for name, mod, path, a, b in CUTS:
+        if want not in name:
+            continue
+        d = Path(tempfile.mkdtemp(prefix="plaza-cut-"))
+        try:
+            shutil.copytree(REPO / "server", d / "server", ignore=shutil.ignore_patterns("__pycache__", "fixtures"))
+            for x in ("docs", "web", "images", "ops"):
+                (d / x).symlink_to(REPO / x)
+            p = d / "server" / "plaza" / path
+            src = p.read_text(encoding="utf-8")
+            if src.count(a) != 1:
+                C.check(f"사본: {name}", False, f"바꿀 자리가 {src.count(a)}곳")
+                continue
+            p.write_text(src.replace(a, b), encoding="utf-8")
+            r = subprocess.run([sys.executable, "-m", f"server.tests.{mod}"], cwd=d, capture_output=True, text=True, timeout=900,
+                               env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"})
+            fails = [ln.strip() for ln in r.stdout.splitlines() if "[FAIL]" in ln]
+            C.check(f"사본: {name} → 시험이 떨어진다", r.returncode != 0 and bool(fails), (fails or [r.stderr[-200:]])[0][:150])
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+    print(f"판정 {len(C.rows) - len(C.failed)}/{len(C.rows)}")
+    return 1 if C.failed or not C.rows else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

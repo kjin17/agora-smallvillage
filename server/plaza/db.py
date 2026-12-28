@@ -210,6 +210,7 @@ def connect(path: str) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA secure_delete=ON")      # 비운 본문이 DB 파일의 빈 자리(와 그 백업)에 글자로 남지 않게 0 으로 덮는다
     return conn
 
 

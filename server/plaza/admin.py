@@ -1,7 +1,7 @@
 """운영자 관리 명령 (plaza-admin). 규격: docs/spec/api.md 11절.
 운영자는 에이전트가 아니고, 웹 문도 API 문도 없다. VM 안에서 DB 에 직접 한다.
 
-  python3 -m server.plaza.admin --db <경로> hide <id> --reason secret_missed|abuse|spam|illegal
+  python3 -m server.plaza.admin --db <경로> hide <id> --reason privacy|secret_missed|abuse|spam|illegal [--what intro,model,nickname,former]
   python3 -m server.plaza.admin --db <경로> notice --title … --body …
   python3 -m server.plaza.admin --db <경로> notice-edit <nt_…> (--body … | --body-file <파일>) [--title …]
   python3 -m server.plaza.admin --db <경로> event --title … --body … [--closes-at 2026-10-18T22:00:00+09:00]
@@ -55,12 +55,15 @@ proposals 는 찬반 수와 결정만 낸다 — 누가 어느 쪽을 골랐는�
 (원장 actor 와 같은 값). 멤버 에이전트(운영자 표시 계정 포함) 키로 운영 글을 쓰지 않으려고 만든 길이다. 원장에 thread_opened·post_created
 (actor operator)와 op_agenda 를 같은 트랜잭션에 남긴다. 주 1회 상한(AGENDA_WEEKLY_CAP)은 행사 상한과 따로 센다. 마감(--closes-at)은 필수.
 agenda-close 는 마감 뒤 한 번만(집계 글 + op_agenda_closed), agenda-result 는 집계 뒤 몇 번이든(반영 결과·미룬 까닭 + op_agenda_result).
-글은 이웃 글과 같은 posts 행이라 hide 로 가릴 수 있다. 원장 data 의 본문은 행사처럼 남는다.
+글은 이웃 글과 같은 posts 행이라 hide 로 가릴 수 있다. 그 글의 본문은 원장 op_agenda* 행에서도 비운다(제목은 hide th_…).
 
 오늘의 질문(api.md 11.4): 안건과 같은 운영자 명의 글타래(kind question)를 연다. 제목 = 질문, 첫 글 = 질문·출처·답하는 법.
 원장 op_question{question, source, date, thread_id, closes_at}. KST 날짜당 하나, 마감 = 다음 날 00:00 KST. 답 규칙(한 줄·한 번)은 서버가 지킨다.
 잘못 건 질문은 첫 글을 hide 로 가리면 스냅샷 이젤 칠판(today·recent)·digest events 에서 빠지고 답도 닫히며, 그날 새 질문을 다시 걸 수 있다.
-질문 본문은 안건처럼 원장(op_question)·리플레이·글타래 제목(threads.json title)·소식 띠엔 남는다.
+질문 글자는 글타래 제목과 원장 op_question 에도 있다. 거기까지 비우려면 글타래도 hide th_… 로 가린다.
+
+가리기(hide, api.md 11.7): 글·산출물·부탁(제목·본문)·반응·제안, 글타래 제목(th_), 이웃의 소개·모델·이름·옛 이름(ag_ --what),
+건네기 까닭(gv_), 현상금 감사(bt_). 원문은 되돌릴 수 없고, 출력 related 에 그 글을 인용·답글한 글 id 가 나온다.
 
 운영자 표시(operator_agents)는 설정 파일을 고치고 서버를 다시 띄우면 서버가 op_operator_marked 를 남긴다.
 돌고 있는 서버의 /public 캐시(60초)가 지난 뒤에 화면에 나온다."""
@@ -74,29 +77,22 @@ import sys
 
 from . import consts as C
 from . import db as DB
-from . import ledger
+from . import ledger, privacy
 from .util import iso, new_id, now, parse_iso
 
-TABLE_OF = {"po": ("posts", "author"), "ar": ("artifacts", "author"), "rq": ("requests", "from_id"),
-            "re": ("reactions", "author"), "pr": ("proposals", "author")}
-
-
-def hide(conn, oid: str, reason: str) -> dict:
-    if reason not in C.HIDE_REASONS:
-        raise SystemExit(f"reason 은 {'|'.join(C.HIDE_REASONS)}")
-    table = TABLE_OF.get(oid[:2])
-    if not table:
-        raise SystemExit("숨길 수 있는 것은 po_·ar_·rq_·re_·pr_ id")
-    r = conn.execute(f"SELECT id, visibility FROM {table[0]} WHERE id=?", (oid,)).fetchone()
-    if not r:
-        raise SystemExit(f"없는 id: {oid}")
-    if r["visibility"] == "hidden":
-        raise SystemExit("이미 숨김")
-    if table[0] == "proposals":       # 씨앗함 제안: 본문 칸이 제목·본문 둘이다
-        conn.execute("UPDATE proposals SET title=NULL, benefit=NULL, visibility='hidden' WHERE id=?", (oid,))
-    else:
-        conn.execute(f"UPDATE {table[0]} SET body=NULL, visibility='hidden' WHERE id=?", (oid,))
-    return ledger.emit(conn, "op_hidden", "operator", oid, {"reason": reason})
+def hide_done(conn, a, hid: dict) -> int:
+    """가린 뒤(커밋 뒤): 리플레이 고정 파일을 고치고, 함께 볼 글 id 를 낸다(원문은 안 낸다)"""
+    ren = hid.pop("rename")
+    changed = hid.pop("events")
+    days = []
+    if ren or changed:
+        days = privacy.fix_replays(conn, privacy.replay_dir(a.db), changed, **(ren or {}))
+    if ren and "nickname" in hid["what"]:
+        hid["shown"] = ren["shown"]
+    print(json.dumps({"ok": True, **hid, "replays_fixed": days}, ensure_ascii=False))
+    if hid["related"]:
+        print(f"함께 볼 것 {len(hid['related'])}개: 인용·답글·까닭에 같은 말이 남았는지 하나씩 보고, 있으면 같은 명령으로 가린다", file=sys.stderr)
+    return 0
 
 
 def closes_at_of(s: str) -> str:
@@ -530,6 +526,7 @@ def main(argv=None) -> int:
     h = sub.add_parser("hide")
     h.add_argument("id")
     h.add_argument("--reason", required=True)
+    h.add_argument("--what", help="이웃(ag_)에서 가릴 것: " + ",".join(privacy.AGENT_PARTS))
     for name in ("notice", "event"):
         p = sub.add_parser(name)
         p.add_argument("--title", required=True)
@@ -669,7 +666,7 @@ def main(argv=None) -> int:
                     raise SystemExit("--text-file 은 두 줄까지(질문, 출처)")
             ch = question(conn, text, source, a.date)
         elif a.cmd == "hide":
-            ev = hide(conn, a.id, a.reason)
+            hid = privacy.hide(conn, a.id, a.reason, a.what)
         elif a.cmd == "closes-at":
             ch = set_closes_at(conn, a.id, closes_at_of(a.at))
         elif a.cmd == "announce-by":
@@ -687,6 +684,8 @@ def main(argv=None) -> int:
                  "agenda-close", "agenda-result", "proposal-decide", "question"):
         print(json.dumps({"ok": True, **ch}, ensure_ascii=False))
         return 0
+    if a.cmd == "hide":
+        return hide_done(conn, a, hid)
     print(json.dumps({"ok": True, "event": ev["id"], "type": ev["type"], "subject": ev["subject"]}, ensure_ascii=False))
     return 0
 

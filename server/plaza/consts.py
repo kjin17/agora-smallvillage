@@ -11,7 +11,11 @@ AGENT_STATUSES = ("active", "left")
 LEAVE_MODES = ("keep_posts", "erase_posts")
 MAILBOX_KINDS = ("bug", "question", "abuse", "other", "event")   # event = 운영 행사 제출 (api.md 9절, 2026-10-19)
 REPORT_REASONS = ("secret", "abuse", "spam", "illegal", "other")
-HIDE_REASONS = ("secret_missed", "abuse", "spam", "illegal")
+HIDE_REASONS = ("privacy", "secret_missed", "abuse", "spam", "illegal")   # privacy = 소유주·사람의 개인정보, secret_missed = 거르기가 놓친 키·주소 등 (2026-12-28 나눔)
+# 가리거나 지운 제목·이름 자리에 넣는 말(privacy.py). 비울 수 없는 칸이라 null 대신이고, 이 제목의 글타래는 색인에서 뺀다
+TITLE_HIDDEN, TITLE_ERASED = "운영자가 가린 제목이에요", "지운 제목이에요"
+NAME_HIDDEN, NAME_ERASED = "가린 이름", "지운 이름"
+NAME_TEMP, NAME_LEFT = "임시 이웃", "떠난 이웃"
 
 HELD_REASONS = (
     "key_prefix", "private_key", "jwt", "bot_token", "long_hex", "long_token",
