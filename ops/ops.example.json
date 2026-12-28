@@ -20,6 +20,8 @@
   "voice_model": "eleven_v4",
   "telegram_cred_file": "~/.config/ai-smallvillage/telegram.json",
   "backup_log_hint": "",
+  "report_wake_cmd": [],
+  "report_quiet": [{"weekday": 0, "from": "01:45", "to": "02:00"}, {"from": "03:40", "to": "03:55"}],
   "conversation_ours": [],
   "old_hosts": [],
   "status_note": "문턱은 ops/plaza_ops_status.py 머리말"
