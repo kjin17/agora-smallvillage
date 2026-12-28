@@ -1980,21 +1980,22 @@ def long_walks(w: list) -> list:
 
 
 def pass_checks(C, browser, work: Path) -> None:
-    """N13 산책으로 걷는 이웃과 말풍선: 「지금」 산책은 2분 칸이 바뀔 때 한꺼번에 나서므로 네 칸(8분) 넘게 잰다"""
+    """N13 산책으로 걷는 이웃과 말풍선: 「지금」 산책은 2분 칸이 바뀔 때 한꺼번에 나서므로 네 칸(8분) 넘게 잰다.
+    입체의 샘·정원은 10분 뒤에 연 화면도 잰다(12-28): 자리표가 바뀌자 고장 사본이 첫 화면에서는 어쩌다 한 번도 안 닿았다(다섯 번에 한 번만 3초). 문턱 1초는 그대로고 제품도 늘린 화면까지 통과해야 한다"""
     G, narr, R = "이야기꾼 (걷는 이웃)", {"2026-09-26": narr_file("2026-09-26", LINES_NOW, "evening")}, {}
     for name, sub in (("지금 판", []), ("사본", NO_PASS)):
         R[name], errs = {}, []
-        for d in ("center", "east"):
+        for d, late in (("center", 0), ("east", 0), *((("east", 600),) if STAGE == "iso" else ())):
             url, srv = serve(make_site(work, f"pass_{len(sub)}", narr=narr, js_sub=[*sub, *HOLD(d)], snap_fn=quiet_snapshot))
             try:
-                P = Page(browser, url + "/?mode=now&motion=1", NOW_WALL)
+                P = Page(browser, url + "/?mode=now&motion=1", NOW_WALL + dt.timedelta(seconds=late))
                 until(P.pg, "!!Plaza.stats().narrator", tries=80)
                 if d != "center":
                     P.ev(f"document.querySelector('#pzMap [data-to={d}]').click()")
                     P.pg.clock.run_for(1500)
                 until(P.pg, UP, tries=80)
                 P.pg.clock.run_for(8000)
-                R[name][d] = passed_by(watch(P, 500))
+                R[name][d, late] = passed_by(watch(P, 500))
                 errs += P.errs
                 P.close()
             finally:
@@ -2002,7 +2003,7 @@ def pass_checks(C, browser, work: Path) -> None:
         if name == "지금 판":
             C.check(G, "N13 페이지 오류 0", not errs, errs[:2])
     tot = {k: {q: round(sum(v[d][q] for d in v), 1) for q in ("talk", "hit", "other")} for k, v in R.items()}
-    C.check(G, "N13 말풍선이 뜰 때 이미 걷던 이웃이 그 말풍선에 닿은 시간 1초 아래(중앙·동쪽 500초씩), 말풍선은 60초 넘게 뜸", tot["지금 판"]["hit"] <= 1 and tot["지금 판"]["talk"] > 60, tot["지금 판"])
+    C.check(G, "N13 말풍선이 뜰 때 이미 걷던 이웃이 그 말풍선에 닿은 시간 1초 아래(중앙·동쪽 500초씩, 입체의 동쪽은 두 번), 말풍선은 60초 넘게 뜸", tot["지금 판"]["hit"] <= 1 and tot["지금 판"]["talk"] > 60, tot["지금 판"])
     C.check("이야기꾼 (자 검사)", "지나갈 길을 안 보는 사본 → N13 틀림", tot["사본"]["hit"] > 1, tot["사본"])
     L = {}
     for name, sub in (("지금 판", ALL_PACING), ("사본", ALL_PACING + KEEP_PACE)):

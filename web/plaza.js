@@ -1843,6 +1843,23 @@
     isoSoon();
   }
   const hitAny = (b, list, g = 0) => list.some((x) => overlap(b, x, g));
+  /** 물건 이름표·팻말의 크기(화면 px)를 한 번 재어 둔다: lw·lh = 전부 적은 꼴, ls = 이름만 */
+  function isoSignSize(e, k) {
+    if (e.lw && (e.lk === k || !e.dataset.stall)) return;
+    e.lk = k; e.classList.remove("short"); e.lw = e.offsetWidth; e.lh = e.offsetHeight;
+    if (e.classList.contains("pz-zone")) { e.classList.add("short"); e.ls = e.offsetWidth; e.classList.toggle("short", /^1/.test(e.dataset.form || "")); }
+  }
+  /** 이야기꾼 말풍선이 비워 둘 자리(세계 좌표): 열여섯 곳 이름표의 제자리(이름만 적은 꼴)와 종 옆 행사 안내. 지금 켜져 있는지는 안 본다: 말풍선 때문에 꺼진 이름표를 없는 셈 치면 다시 덮는다 */
+  function isoSignHomes(d) {
+    const s = zoom.state(), k = s.fit * s.z, u = 1 / k, out = [];
+    for (const e of document.querySelectorAll(`#pzThings .iso-l[data-d="${d}"]`)) {
+      if (!e.dataset.zone && !e.dataset.place && !e.classList.contains("pz-eventsign")) continue;
+      isoSignSize(e, k);
+      const y = +e.dataset.y - (+e.dataset.up || 0) * u;
+      out.push(box(+e.dataset.x, (e.ls || e.lw) * u, y - e.lh * u, y));
+    }
+    return out;
+  }
   function isoLabels(ts, force) {
     if (!ISO || !S.P || (!force && ts - LB.at < LB_MS)) return;
     LB.at = ts;
@@ -2003,11 +2020,19 @@
       }
       // 간식: 이웃의 손에. 다음 줄의 물건 이름표와 팻말이 비킨다
       for (const q of figs) if (q.f.snack) { const b = snackSize(q, u, tu); if (b) done.push(b); }
+      // 연출 끔이면 이야기꾼은 걷지 않아 자리가 b 에만 있다(위의 nar 는 빈다): 물건 이름표는 그 몸·이름표·말풍선도 비킨다
+      let nstill = null;
+      if (!nar && mine && NR.el && !NR.el.hidden && NR.st && NR.st.d === d.id && NR.st.b) {
+        const [nx, ny] = NR.st.b, e = NR.el.querySelector(".pz-nbubble.on"), r = e && e.getBoundingClientRect();
+        nstill = { left: nx - 28, right: nx + 28, top: ny - heightAt(0, nx), bottom: ny - 26 };
+        if (NR.el.dataset.tag !== "off" && NR.el.dataset.tag !== "above") done.push({ left: nx - 44 * tu, right: nx + 44 * tu, top: ny + 4, bottom: ny + 4 + 20 * tu });
+        if (r && r.width) done.push({ left: V.left + (r.left - wr.left) * u, right: V.left + (r.right - wr.left) * u, top: V.top + (r.top - wr.top) * u, bottom: V.top + (r.bottom - wr.top) * u });
+      }
       // 4) 물건·장소 이름표, 팻말: 전부 → 이름만 → 한 줄 위 → 숨김. 폰 시작 배율에서는 물건이 작아 이름만
-      const still = faces.map((q) => box(q.x, q.h * 0.72, q.y - q.h - 4, q.y + 8)).concat(nface ? [nface] : [], sfaces, coming.flatMap((o) => o.b)), all = figs.map((q) => q.face).concat(snow);
+      const still = faces.map((q) => box(q.x, q.h * 0.72, q.y - q.h - 4, q.y + 8)).concat(nface ? [nface] : [], nstill ? [nstill] : [], sfaces, coming.flatMap((o) => o.b)), all = figs.map((q) => q.face).concat(snow);
       for (const e of document.querySelectorAll(`#pzThings .iso-l[data-d="${d.id}"]`)) {
         const x = +e.dataset.x, y = +e.dataset.y, zone = e.classList.contains("pz-zone");
-        if (!e.lw || (e.lk !== k && e.dataset.stall)) { e.lk = k; e.classList.remove("short"); e.lw = e.offsetWidth; e.lh = e.offsetHeight; if (zone) { e.classList.add("short"); e.ls = e.offsetWidth; } }
+        isoSignSize(e, k);
         const own = e.dataset.zone || e.dataset.place, base = +(e.dataset.up || 0), slide = [0, 0.3, -0.3];
         const forms = zone ? (S.phone && s.z < 1.3 ? [[1, 0, 0]] : [...slide.map((r) => [0, 0, r]), [1, 0, 0], ...slide.map((r) => [0, 26, r]), [1, 26, 0]]) : [[0, 0, 0], [0, 22, 0]];
         const at = ([short, up, r]) => { const w = (short ? e.ls : e.lw) * u, yy = y - (base + up) * u; return box(x + r * w, w, yy - e.lh * u, yy); };
@@ -6468,7 +6493,11 @@
   /** 자리 p 에서 시각 at 부터 말할 때 말풍선이 들어가는 쪽. 없으면 null(그 마디는 띠로) */
   function narrSide(p, B, at) {
     if (S.phone) return null;
-    return NARR_SIDES.find((side) => narrFits(p, side, B, 4, at)) || null;
+    const fit = NARR_SIDES.filter((side) => narrFits(p, side, B, 4, at));
+    if (!ISO || !fit.length) return fit[0] || null;
+    // 물건 이름표가 먼저다: 이름표의 제자리를 안 덮는 쪽부터. 그런 쪽이 없으면 연출 끔(내내 그대로 서 있다)은 말풍선을 접고 띠로만 말하고, 연출 켬(10초)은 앞처럼 이름표가 비킨다
+    const V = zoom.box(), wr = document.getElementById("pzWrap").getBoundingClientRect(), k = narrK(), homes = B.homes || (B.homes = isoSignHomes(zoom.state().d));
+    return fit.find((side) => { const r = narrProbe(p, side).bubble; return !hitAny({ left: V.left + (r.left - wr.left) / k, right: V.left + (r.right - wr.left) / k, top: V.top + (r.top - wr.top) / k, bottom: V.top + (r.bottom - wr.top) / k }, homes, 3); }) || (S.motion ? fit[0] : null);
   }
   /** at 이 있으면 그때부터 말하는 동안(NARR_TALK_MS) 지나갈 이웃도 피한다. 말하는 도중에 걷기 시작한 이웃은 안 따진다(스치고 지나간다) */
   function narrFits(p, side, B, g, at) {
@@ -6786,6 +6815,7 @@
         st.side = narrSide(st.b, B); st.checked = now;
         NR.st = st;
         narrPaint(el, strip, st, st.b);
+        if (ISO) isoSoon();   // 물건 이름표가 방금 정한 말풍선을 비키게
       }
       return;
     }

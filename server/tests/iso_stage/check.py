@@ -56,9 +56,9 @@
  W1 간식(골드 건네기): 1·2·3·5골드의 그림, 「+N」, 없으면 없음, gold_moves 에서 밀려난 날에도 보임. W2 24시간의 끝과 다시 보기 앞뒤, 전날 기록. W3 누르기(PC·폰·키보드)와 까닭(HTML 글자·지운 것·못 읽음·같은 초 둘). W4 이웃 수에 안 듦
  W5 이웃이 모두 받은 다섯 자리 × 화면 다섯에서 겹침 0·가려짐 0. W6 걷는 동안 붙어 있고 안 튐. W7 여섯 배경. W8 첫 화면 뒤에 받음·404. W9 빵 가게 창과 노점 창. W10 장부·이웃 창의 그림, ?view=flat 그대로. 묶음마다 자 검사
  X1 간식·눈덩이·이야기꾼이 한 화면에: 공이 간식을 안 덮고, 간식이 이야기꾼 이름표를 안 덮고, 이야기꾼이 안 갇힌다. 자 검사: 서로를 안 보는 사본
- Z1~Z10 나눠 세우기(6.9): Z1 세 동네에 고르게, Z2 세 시간 앞뒤, Z3 누가 봐도 같은 자리, Z4 새 이웃 하나에 옮기는 앞사람 둘 안, Z5 붐비면 오래된 이웃부터(말풍선 이웃은 그대로), Z6 문으로 걸어서,
+ Z1~Z11 나눠 세우기(6.9): Z1 세 동네에 고르게, Z2 세 시간 앞뒤, Z3 누가 봐도 같은 자리, Z4 새 이웃 하나에 옮기는 앞사람 둘 안, Z5 붐비면 오래된 이웃부터(말풍선 이웃은 그대로), Z6 문으로 걸어서,
     Z7 40명까지 겹침 0(자리는 배치에서 따로 셈), Z8 툴팁·창·작은 지도, Z9 하루 두세 번 저마다 다른 때·밤에는 0,
-    Z10 나눠 선 이웃 때문에 꺼지는 물건 이름표 0(자리표의 이름표 네모는 화면과 견줌). 자 검사: 이름표를 가리는 자리부터 쓰는 사본, 나누기 끔, 창마다 다른 자리, 하나 늘면 모두 옮김, 말풍선 이웃도 옮김, 순간 이동, 안 비킴, 같은 때 옮김
+    Z10 나눠 선 이웃 때문에 꺼지는 물건 이름표 0(자리표의 이름표 네모는 화면과 견줌). Z11 이야기꾼의 말풍선·몸이 물건 이름표와 행사 안내를 덮은 것 0, 누르면 맞는 창(연출 끔·움직임 줄이기·연출 켬). 자 검사: 이름표를 가리는 자리부터 쓰는 사본, 연출 끔에서 서로 안 비키는 사본, 나누기 끔, 창마다 다른 자리, 하나 늘면 모두 옮김, 말풍선 이웃도 옮김, 순간 이동, 안 비킴, 같은 때 옮김
  P1 구역 열·장소 여섯 모두 그림과 이름표 어느 쪽을 눌러도 창이 열린다(PC), 폰은 확대해서 그림을 두드려
 """
 from __future__ import annotations
@@ -3029,6 +3029,55 @@ def spread_checks(b, work, errs):
     C.check("Z10", "조용한 열넷·스물이 하루 열두 때 나눠 서도(PC 1440·1280·폰) 그 이웃들 때문에 꺼지는 물건 이름표 0", not any(o.values()), str(o))
     x = dark(quiet, [("(w === 4 ? (rp ? 0 : 2.5) : w)", "(w === 4 ? (rp ? 0 : 2.5) : w === 1 ? 3 : w)")])
     C.check("Z10", "자 검사: 이름표를 가리는 자리부터 쓰는 사본(앞 판의 모양)은 걸린다", sum(x.values()) > 10, str(x))
+    # Z11 이야기꾼과 물건 이름표: 꺼진 것(Z10)이 아니라 켜진 채 덮인 것. 연출 끔은 이야기꾼이 내내 한자리라 덮이면 끝까지 덮인다(12-28 새 검수: 「게시판」·「종」·행사 안내)
+    COVER_JS = """() => { const n = document.getElementById('pzNarr'), out = {talk: 0, hit: [], tap: []}; if (!n || n.hidden) return out; const e = n.querySelector('.pz-nbubble.on'), B = e && e.getBoundingClientRect(), t = n.querySelector('.pz-ntag'), T = getComputedStyle(t).visibility === 'hidden' ? null : t.getBoundingClientRect();
+      const on = (r, b) => !!b && b.width > 4 && Math.min(r.right, b.right) - Math.max(r.left, b.left) > 1 && Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top) > 1; out.talk = B && B.width > 4 ? 1 : 0;
+      for (const q of document.querySelectorAll('#pzThings .iso-l[data-d="center"]:not(.off)')) { const z = q.dataset.zone || q.dataset.place || (q.classList.contains('pz-eventsign') ? '행사 안내' : null), r = q.getBoundingClientRect(); if (!z) continue; if (on(r, B)) out.hit.push(z); if (on(r, T)) out.hit.push(z + '(이야기꾼 이름표)'); if (z !== '행사 안내') out.tap.push([z, (r.left + r.right) / 2, (r.top + r.bottom) / 2]); } return out; }"""
+
+    def event(rows):
+        def fn(s):
+            folk(rows)(s)
+            s["plaza"]["event_board"] = [{"id": "nt_z11", "title": "시험 행사", "status": "open", "opens_at": FOLK_AT.isoformat(), "closes_at": (FOLK_AT + dt.timedelta(days=3)).isoformat()}]
+        return fn
+
+    def cover(rows, subs=(), modes=(("연출 끔", "motion=0", None), ("움직임 줄이기", "", "reduce")), hours=range(0, 10)):
+        """하루 열 때(이야기가 있는 그날 안)에 새로 연 화면의 중앙: 말풍선이 뜬 수, 덮인 이름표, 눌러서 다른 창이 열렸거나 안 열린 것"""
+        out = {"말풍선": 0, "덮임": [], "누름": 0, "안 맞는 창": []}
+        n_site[0] += 1
+        url, srv = serve(narrate(cut(work, f"z{n_site[0]}", event(rows), subs)))
+        for nm, dv in views[:2]:
+            for md, q, rm in modes:
+                for h in hours:
+                    g = page(b, dv, url, f"mode=now&weather=clear-day&district=center&{q}", errs, wait=100, at=FOLK_AT + dt.timedelta(hours=h, seconds=30), rm=rm)
+                    for i in range(20 if "켬" in md else 1):
+                        g.clock.run_for(1000)
+                        v = g.evaluate(COVER_JS)
+                        out["말풍선"] += v["talk"]
+                        out["덮임"] += [(nm, md, h, z) for z in v["hit"]]
+                    if "끔" in md:
+                        for z, x, y in v["tap"]:
+                            g.mouse.click(x, y)
+                            for _ in range(25):           # 창은 자료를 읽은 뒤에 열린다
+                                g.clock.run_for(100)
+                                g.wait_for_timeout(20)
+                                got = g.evaluate("() => { const m = document.getElementById('pzSpot'); return m && !m.hidden ? m.dataset.zone : null; }")
+                                if got:
+                                    break
+                            out["누름"] += 1
+                            out["안 맞는 창"] += [(nm, h, z, got)] if got != z else []
+                            g.keyboard.press("Escape")
+                            g.clock.run_for(500)
+                            g.wait_for_timeout(60)
+                    g.context.close()
+        srv.shutdown()
+        return out
+    short = lambda v: {k: (q if isinstance(q, int) else (len(q), q[:4])) for k, q in v.items()}
+    o = cover(quiet)
+    C.check("Z11", "연출 끔·움직임 줄이기(PC 둘 × 열 때): 이야기꾼이 물건 이름표와 행사 안내를 덮은 것 0, 보이는 이름표를 누르면 모두 맞는 창", o["말풍선"] > 0 and o["누름"] > 60 and not o["덮임"] and not o["안 맞는 창"], str(short(o)))
+    o = cover(quiet, modes=(("연출 켬", "motion=1", None),), hours=(0, 3, 6))
+    C.check("Z11", "연출 켬(20초씩): 덮은 것 0, 말풍선은 뜬다", o["말풍선"] > 0 and not o["덮임"], str(short(o)))
+    x = cover(quiet, [("}, homes, 3); }) || (S.motion ? fit[0] : null);", "}, [], 3); });"), ("if (!nar && mine && NR.el && !NR.el.hidden", "if (false && mine && NR.el && !NR.el.hidden")])
+    C.check("Z11", "자 검사: 연출 끔에서 이름표와 말풍선이 서로 안 비키는 사본(앞 판)은 걸린다", len(x["덮임"]) > 0 and len(x["안 맞는 창"]) > 0, str(short(x)))
 
 
 def main():
