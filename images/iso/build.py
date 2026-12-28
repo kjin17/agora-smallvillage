@@ -4,6 +4,7 @@
   python3 images/iso/build.py --umb <우산 조각 폴더> [더할 …]   비 오는 날 우산 든 모습(선 모습 한 칸, 걷기 여덟 칸)만. 뒤에 준 폴더의 같은 이름이 앞 것을 대신한다. 지도 줄과 다른 그림은 안 건드린다
   python3 images/iso/build.py --snack <물건 조각 폴더>       빵 가게 간식 셋(쿠키·붕어빵·조각 케이크)만 작은 그림으로. 지도 줄은 안 건드린다
   python3 images/iso/build.py --vendor <상인 조각 폴더>      노점 상인과 자리표(seats.json)만 새로 넣는다. 배경과 이웃 그림은 안 건드린다
+  python3 images/iso/build.py --patrol <순찰대원 조각 폴더>    순찰대원만 새로 넣는다(선 모습, 걷기 여덟 칸, 동작 넷). 다른 그림과 자리표는 안 건드린다
   python3 images/iso/build.py --seats                     자리표(seats.json)만 새로 넣는다. 그림은 하나도 안 건드린다
 
 들어오는 것
@@ -18,6 +19,7 @@
   chars/<캐릭터>_a_roll.webp, chars/snow_ball.webp                눈덩이를 미는 네 칸, 눈덩이 네 칸(굴릴 때만 받는다)
   chars/<캐릭터>_us.webp _uw.webp                               우산 든 선 모습, 우산 든 걷기 여덟 칸(비 오는 날 그 이웃이 화면에 있을 때만 받는다)
   chars/bard_a.webp                                             이야기꾼은 동작을 쉬지 않고 바꿔 한 장으로
+  chars/patrol_s.webp _w.webp _a_<동작>.webp                   순찰대원(PATROL_ACTS)
   chars/vendor_<상인>_s.webp _a_<동작>.webp                     노점 상인(geo.VENDORS). 동작은 VENDOR_ACTS 만 묶는다
   web/plaza.js 의 <iso-map> 줄                                  자리표·조각 자리·캐릭터 칸. 손으로 고치지 않는다
   web/plaza.js 의 <iso-umb> 줄                                  우산 칸(--umb)
@@ -201,12 +203,35 @@ def characters(cuts):
 VENDOR_ACTS = ["call", "show", "doze"]
 
 
+# 순찰대원이 하는 동작: 지나가며 인사, 받아 적기, 둘러보기, 끄덕이기
+PATROL_ACTS = ["salute", "write", "look", "nod"]
+
+
+def patrol(cut):
+    """순찰대원: 상인처럼 이웃의 칸 줄과 따로 제 칸을 들고 있다. 조각이 하나라도 모자라면 멈춘다"""
+    M = {k: {**v, "path": cut / v.get("file", f"{k}.png")} for k, v in json.loads((cut / "MANIFEST.json").read_text(encoding="utf-8"))["pieces"].items()}
+    walk = [(f"{k}_{i}", f"{k}_patrol_{i}") for k in ("walkf", "walkb") for i in range(4)]
+    acts = {a: [(f"{a}_{i}", f"act_{a}_patrol_{i}") for i in (0, 1)] for a in PATROL_ACTS}
+    if miss := [n for n in ["stand_patrol"] + [n for _, n in walk] + [n for v in acts.values() for _, n in v] if n not in M or not M[n]["path"].exists()]:
+        sys.exit(f"순찰대원 조각이 모자람: {miss}")
+    for f in (OUT / "chars").glob("patrol_*.webp"):
+        f.unlink()
+    sizes, e = {}, {"a": {"f": {}, "p": {}}}
+    e["s"], sizes["s"], tall = sheet(M, [("stand", "stand_patrol")], OUT / "chars" / "patrol_s.webp", 86)
+    e["tall"] = round(tall, 3)
+    e["w"], sizes["w"], _ = sheet(M, walk, OUT / "chars" / "patrol_w.webp", 84)
+    for a, names in acts.items():
+        sh, sizes[f"a_{a}"], _ = sheet(M, names, OUT / "chars" / f"patrol_a_{a}.webp", 84)
+        e["a"]["p"].update(sh["p"])
+    return pack_vendor(e), sizes
+
+
 def pack_vendor(e) -> dict:
     """상인은 이웃의 칸 줄(pack 의 cells)과 따로, 저마다 제 칸을 [폭, 높이, 발 x, 발 y] 로 이어 적는다: 상인만 다시 묶어도 이웃 칸이 안 바뀐다"""
     row, acts = lambda *cells: [v for q in cells for v in q[2:]], {}
     for k, q in e["a"]["p"].items():
         acts.setdefault(k.rsplit("_", 1)[0], []).append(q)
-    return {"tall": e["tall"], "s": row(e["s"]["p"]["stand"]), "a": {n: row(*q) for n, q in acts.items()}}
+    return {"tall": e["tall"], "s": row(e["s"]["p"]["stand"]), **({"w": row(*e["w"]["p"].values())} if "w" in e else {}), "a": {n: row(*q) for n, q in acts.items()}}
 
 
 def vendors(cut):
@@ -307,6 +332,7 @@ def main():
     ap.add_argument("--sprout", type=Path)
     ap.add_argument("--vendor", type=Path)
     ap.add_argument("--snack", type=Path)
+    ap.add_argument("--patrol", type=Path)
     ap.add_argument("--seats", action="store_true")
     ap.add_argument("--final", action="store_true")
     a = ap.parse_args()
@@ -321,6 +347,10 @@ def main():
             return
     seats = json.loads((geo.HERE / "layout" / "seats.json").read_text(encoding="utf-8"))
     was = read_map()
+    if a.patrol:
+        was["patrol"], sz = patrol(a.patrol)
+        print("순찰대원 KB:", {k: round(v / 1000, 1) for k, v in sz.items()}, "합", round(sum(sz.values()) / 1000, 1), "· 지도", write_map(was), "B")
+        return
     if a.seats:
         for d, q in was["districts"].items():
             q.update(seats[d], free=runs(seats[d]["free"]))
@@ -373,6 +403,8 @@ def main():
         sizes.update(sz)
     elif was.get("vendors"):          # 상인 폴더를 안 주면 앞에 묶은 상인을 그대로 둔다
         doc["vendors"] = was["vendors"]
+    if was.get("patrol"):             # 순찰대원은 --patrol 로만 바꾼다
+        doc["patrol"] = was["patrol"]
     js = write_map(doc)
     keep = {p.name for p in OUT.rglob("*.webp")}
     print("배경·조각·캐릭터 KB:", {k: round(v / 1000) for k, v in sizes.items()})

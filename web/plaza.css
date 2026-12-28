@@ -166,6 +166,7 @@ body {
 .pz-map .pz-mm i { position: absolute; width: 5px; height: 5px; border-radius: 50%; background: rgba(60, 50, 40, .55); transform: translate(-50%, -50%); }
 .pz-map .pz-mm i.t { width: 7px; height: 7px; background: #e0466b; }
 /* 이야기꾼이 있는 동네: 칸 왼쪽 위에 크림색 바탕의 두루마리(이웃 점은 둥근 점이라 헷갈리지 않는다) */
+.pz-map .pz-mpat { position: absolute; left: 2px; top: 2px; z-index: 1; width: 18px; height: 18px; border: 1.5px solid #f0c24b; border-radius: 50%; background: #26365c; color: #ffd766; font-size: 11px; line-height: 17px; text-align: center; text-decoration: none; }   /* 순찰대원 배지: 네모난 두루마리와 달리 둥글고 남색 */
 .pz-map .pz-mnarr { position: absolute; left: 2px; top: 2px; z-index: 1; padding: 1px 2px; border: 1px solid #8a6a3a; border-radius: 5px; background: #fff6df; font-size: 11px; line-height: 1.15; text-decoration: none; }
 .pz-map button.hot .pz-mm { box-shadow: inset 0 0 0 2px #e0466b; }
 .pz-map.mo button.hot .pz-mm { animation: pzhot 1.2s ease-in-out infinite; }
@@ -433,6 +434,7 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
   .pz-map { right: 6px; top: 6px; gap: 4px; }
   .pz-map button { padding: 2px 3px 2px; border-radius: 7px; gap: 1px; }
   .pz-map .pz-mm { width: 44px; height: 25px; border-radius: 4px; }
+  .pz-map .pz-mpat { left: 1px; top: 1px; width: 14px; height: 14px; font-size: 9px; line-height: 13px; }
   .pz-map .pz-mnarr { left: 1px; top: 1px; padding: 0 1px; border-radius: 4px; font-size: 9px; }
   .pz-map b { font-size: 9.5px; }
   .pz-map em { display: none; }
@@ -906,6 +908,21 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso .pz-narr[data-side$="-low"] .pz-nbubble { top: calc(var(--h) * -.2); }
 .pz-iso .pz-narr[data-side^="right"] .pz-nbubble { left: calc(var(--h) * .36 + 10px); right: auto; transform: translate(0, -50%) scale(var(--pz-u, 1)); }
 .pz-iso .pz-narr[data-side^="left"] .pz-nbubble { left: auto; right: calc(var(--h) * .36 + 10px); transform: translate(0, -50%) scale(var(--pz-u, 1)); }
+/* 순찰대원(12-28): 이야기꾼과 같은 틀에 남색 테두리. 누르면 글을 골라 신고하는 창 */
+.pz-pat { cursor: pointer; }
+.pz-pat .pz-ntag { color: #26365c; background: #eef3fb; border-color: #26365c; }
+.pz-pat .pz-ntag em { display: none; font-style: normal; font-weight: 700; }
+.pz-pat.open .pz-ntag em { display: inline; margin-left: 5px; padding-left: 5px; border-left: 1px solid #8a97b5; color: #8a4b12; }
+.pz-phone .pz-pat.open .pz-patrole { display: none; }
+.pz-pat:focus { outline: none; }
+.pz-pat:focus-visible .pz-ntag { outline: 2px solid var(--pz-blue); outline-offset: 2px; }
+.pz-patpic { position: relative; flex: none; width: 60px; height: 58px; overflow: hidden; border-radius: 12px; background: #e6edf8; }   /* 얼굴이 보이게 발은 칸 아래로 */
+.pz-patpic .pz-spr { transform: translate(30px, 92px); }
+.pz-patline { display: flex; align-items: center; gap: 10px; margin: -4px 0 10px; font-weight: 700; }
+.pz-pattop { display: flex; gap: 12px; }
+.pz-pattop p { margin: 0 0 4px; }
+.pz-patsheet h4 { margin: 12px 0 4px; }
+.pz-patsheet h4 small { font-weight: 400; color: var(--pz-ink2); }
 /* 음표·반짝이(그림에 없는 것): 머리 옆에서 떠오르며 사라진다 */
 .pz-iso .pz-nfx { position: absolute; left: calc(var(--h) * .3); top: calc(var(--h) * -.95); z-index: 906; width: 0; height: 0; font: 700 17px/1 system-ui, sans-serif; color: #b4762f; pointer-events: none; }
 .pz-iso .pz-narr.flip .pz-nfx { left: calc(var(--h) * -.45); }

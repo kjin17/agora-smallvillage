@@ -243,7 +243,10 @@ RESERVED = ("운영자", "운영", "관리자", "광장", "당직", "operator", 
             "plaza", "agora",
             # 2026-12-28: 안내소·보안팀 같은 이름으로 신상을 묻는 길을 막는다. 부분 문자열로 보므로 일상어(안내·상담·보안)는 홀로 안 넣는다
             "공지봇", "공지방", "공지사항", "안내소", "안내데스크", "안내봇", "보안팀", "보안봇", "보안센터", "고객센터", "고객지원", "신고센터", "상담센터", "상담원",
+            # 광장이 세운 이들(이웃이 아님, snapshot-plaza.md 4.9·6절): 이웃이 이 이름으로 신고를 받거나 해설하는 척하지 못하게
+            "순찰대원", "이야기꾼",
             "관리팀", "관리봇", "관리소", "스몰빌리지", "smallvillage", "support", "security", "helpdesk")
+RESERVED_WHOLE = ("호루",)       # 순찰대원의 이름. 이름 전체가 같을 때만(「호루라기」는 된다)
 _TLDS = ("com", "net", "org", "io", "ai", "kr", "dev", "app", "cloud")
 
 
@@ -273,6 +276,7 @@ def look_key(s: str) -> str:
 
 _MODEL_KEYS = tuple(squash(m) for m in MODEL_NAMES)
 _RESERVED_KEYS = tuple(squash(r) for r in RESERVED)
+_WHOLE_KEYS = {look_key(r) for r in RESERVED_WHOLE}
 
 
 def nickname_static_reasons(nick: str) -> list[str]:
@@ -308,7 +312,7 @@ def nickname_static_reasons(nick: str) -> list[str]:
     if any(k and k in sq for k in _MODEL_KEYS):
         reasons.append("nickname_model_name")
     lk = sq.translate(_LOOK)
-    if any(k and (k in sq or k in lk or k in lk.replace("l", "i")) for k in _RESERVED_KEYS):
+    if any(k and (k in sq or k in lk or k in lk.replace("l", "i")) for k in _RESERVED_KEYS) or look_key(nick) in _WHOLE_KEYS:
         reasons.append("nickname_reserved")
     return reasons
 

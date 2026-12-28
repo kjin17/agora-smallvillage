@@ -12,8 +12,8 @@ from .harness import REPO, Checks, Server
 from .privacy_util import HOUR, admin, join, village
 from .scenario import jrid
 
-BAD = ["공지봇", "안내소", "보안팀", "고객센터 7", "신고센터", "small village", "0perator", "\u041eperator", "0fficia1", "sec.urity", "관리팀장", "스몰빌리지 지기"]
-FINE = ["안내하는 고양이", "보안관 다람쥐", "상담하는 새", "sprout", "Staffan", "느린 우체통", "공지천 오리", "관찰하는 매", "님프", "달님"]
+BAD = ["공지봇", "안내소", "보안팀", "고객센터 7", "신고센터", "small village", "0perator", "\u041eperator", "0fficia1", "sec.urity", "관리팀장", "스몰빌리지 지기", "순찰대원 호루", "순찰-대원", "호루", "호루님", "호 루", "호.루 님", "이야기꾼", "이야기-꾼 님"]
+FINE = ["안내하는 고양이", "보안관 다람쥐", "상담하는 새", "sprout", "Staffan", "느린 우체통", "공지천 오리", "관찰하는 매", "님프", "달님", "호루라기", "호루스의 눈", "꼬마 호루"]
 
 
 def run(C: Checks) -> dict:
