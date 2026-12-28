@@ -56,8 +56,9 @@
  W1 간식(골드 건네기): 1·2·3·5골드의 그림, 「+N」, 없으면 없음, gold_moves 에서 밀려난 날에도 보임. W2 24시간의 끝과 다시 보기 앞뒤, 전날 기록. W3 누르기(PC·폰·키보드)와 까닭(HTML 글자·지운 것·못 읽음·같은 초 둘). W4 이웃 수에 안 듦
  W5 이웃이 모두 받은 다섯 자리 × 화면 다섯에서 겹침 0·가려짐 0. W6 걷는 동안 붙어 있고 안 튐. W7 여섯 배경. W8 첫 화면 뒤에 받음·404. W9 빵 가게 창과 노점 창. W10 장부·이웃 창의 그림, ?view=flat 그대로. 묶음마다 자 검사
  X1 간식·눈덩이·이야기꾼이 한 화면에: 공이 간식을 안 덮고, 간식이 이야기꾼 이름표를 안 덮고, 이야기꾼이 안 갇힌다. 자 검사: 서로를 안 보는 사본
- Z1~Z9 나눠 세우기(6.9): Z1 세 동네에 고르게, Z2 세 시간 앞뒤, Z3 누가 봐도 같은 자리, Z4 새 이웃 하나에 옮기는 앞사람 둘 안, Z5 붐비면 오래된 이웃부터(말풍선 이웃은 그대로), Z6 문으로 걸어서,
-    Z7 40명까지 겹침 0(자리는 배치에서 따로 셈), Z8 툴팁·창·작은 지도, Z9 하루 두세 번 저마다 다른 때·밤에는 0. 자 검사: 나누기 끔, 창마다 다른 자리, 하나 늘면 모두 옮김, 말풍선 이웃도 옮김, 순간 이동, 안 비킴, 같은 때 옮김
+ Z1~Z10 나눠 세우기(6.9): Z1 세 동네에 고르게, Z2 세 시간 앞뒤, Z3 누가 봐도 같은 자리, Z4 새 이웃 하나에 옮기는 앞사람 둘 안, Z5 붐비면 오래된 이웃부터(말풍선 이웃은 그대로), Z6 문으로 걸어서,
+    Z7 40명까지 겹침 0(자리는 배치에서 따로 셈), Z8 툴팁·창·작은 지도, Z9 하루 두세 번 저마다 다른 때·밤에는 0,
+    Z10 나눠 선 이웃 때문에 꺼지는 물건 이름표 0(자리표의 이름표 네모는 화면과 견줌). 자 검사: 이름표를 가리는 자리부터 쓰는 사본, 나누기 끔, 창마다 다른 자리, 하나 늘면 모두 옮김, 말풍선 이웃도 옮김, 순간 이동, 안 비킴, 같은 때 옮김
  P1 구역 열·장소 여섯 모두 그림과 이름표 어느 쪽을 눌러도 창이 열린다(PC), 폰은 확대해서 그림을 두드려
 """
 from __future__ import annotations
@@ -85,6 +86,10 @@ DATA = REPO / "docs" / "stage3" / "data"
 spec = importlib.util.spec_from_file_location("iso_geo", REPO / "images" / "iso" / "geo.py")
 geo = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(geo)
+sys.modules.setdefault("geo", geo)      # seats.py 가 import geo 로 부른다
+spec = importlib.util.spec_from_file_location("iso_seats", REPO / "images" / "iso" / "seats.py")
+iso_seats = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(iso_seats)
 KST = dt.timezone(dt.timedelta(hours=9))
 PC, PC2 = {"viewport": {"width": 1440, "height": 900}}, {"viewport": {"width": 1280, "height": 800}}
 PHONE = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 2, "is_mobile": True, "has_touch": True}
@@ -2966,6 +2971,64 @@ def spread_checks(b, work, errs):
     C.check("Z9", "조용한 열넷을 하루 동안: 한 이웃이 하루 두세 번(1.5~5) 동네를 바꾸고, 2분 칸에 많아야 셋이 움직이고, 밤(23~07시)에는 아무도 안 바꾼다", d["한 칸 최대"] <= 3 and 1.5 <= d["한 이웃 하루"] <= 5 and d["밤"] == 0, str(d))
     x = drift([("dayClock(t) / ROAM_TURN_MS + rng(`${f.id}~turn`)()", "dayClock(t) / ROAM_TURN_MS")])
     C.check("Z9", "자 검사: 모두 같은 때 옮기는 사본은 걸린다", x["한 칸 최대"] > 3, str(x))
+    # Z10 물건 이름표: 이웃의 글자를 다 정한 뒤에 자리를 골라서, 이름표 바로 옆에 서면 꺼진다(12-28, 「무대」가 하루 내내 안 보였다)
+    views = (("PC 1440", PC), ("PC 1280", PC2), ("폰", PHONE))
+    S = {d: iso_seats.signs(iso_seats.Board(geo.load(d))) for d in X0}
+    n = sum(len(v) for v in S.values())
+    # 옆이면 차례 -1. -1 인 까닭은 둘뿐이다: 이름표를 가리거나(hides), 말하는 이웃의 말풍선을 이름표 위로 밀거나(lifts)
+    veil = [(d, x, y, w, z) for d in X0 for x, y, w in seats[d]["roam"] if (z := iso_seats.hides(d, x, y, S[d])) and w >= 0 or w < 0 and not z and not iso_seats.lifts(geo.load(d), x, y, S[d], seats[d]["slots"])]
+    far = []
+    for nm, dv in views:
+        g, srv = opened(quiet, dev=dv)
+        for d in X0:
+            g.evaluate("(d) => Plaza.district(d)", d)
+            g.clock.run_for(600)
+            for z, x, y, w, h in g.evaluate("""(d) => { const u = 1 / (Plaza.zoom.state().fit * Plaza.zoom.state().z); return [...document.querySelectorAll(`#pzThings .iso-l[data-d="${d}"]`)].filter((e) => e.dataset.zone || e.dataset.place)
+                .map((e) => [e.dataset.zone || e.dataset.place, +e.dataset.x, +e.dataset.y, e.ls * u, e.lh * u]); }""", d):
+                q = S[d].get(z)
+                x -= X0[d]
+                if not q or abs((q[0] + q[2]) / 2 - x) > 3 or abs(q[3] - y) > 3 or w > q[2] - q[0] + 6 or h > q[3] - q[1] + 4:
+                    far.append((nm, z, [round(v) for v in (x, y, w, h)], q))
+        g.context.close()
+        srv.shutdown()
+    C.check("Z10", "자리표: 이름표 열여섯의 네모가 화면의 이름표와 같고(3px 안), 그 옆 자리는 모두 맨 나중 차례다", n == 16 and not far and not veil, f"이름표 {n} · 어긋남 {far[:3]} · 차례가 틀린 자리 {veil[:3]} · 안 가리는 자리 { {d: sum(w >= 0 for *_, w in seats[d]['roam']) for d in X0} }")
+
+    def dark(rows, subs=(), hours=range(0, 24, 2)):
+        """꺼진 이름표 가운데 나눠 선 이웃이 없으면 보였을 것: {(화면, 구역): 때의 수}. 견줄 화면은 같은 자료에서 나눠 선 이웃만 뺀 사본"""
+        import collections
+        full = stands(rows, subs=subs)
+        roam = {i for i, v in full.items() if v[2]}
+        out = collections.Counter()
+
+        def rest(s):
+            folk(rows)(s)
+            s["plaza"]["residents"] = [q for q in s["plaza"]["residents"] if q["id"] not in roam]
+        for nm, dv in views:
+            see = []
+            for fn, sb in ((folk(rows), subs), (rest, ())):
+                n_site[0] += 1
+                g, srv = opened(rows, dev=dv, site_=cut(work, f"z{n_site[0]}", fn, sb))
+                got = []
+                for h in hours:
+                    g.clock.set_system_time(FOLK_AT + dt.timedelta(hours=h))
+                    g.evaluate("() => Plaza.setMotion(false)")
+                    for d in X0:
+                        g.evaluate("(d) => Plaza.district(d)", d)
+                        g.clock.run_for(200)
+                        g.evaluate("() => Plaza.land()")
+                        got += [(h, d, z) for z in g.evaluate("""(d) => { const w = document.getElementById('pzWrap').getBoundingClientRect(); return [...document.querySelectorAll(`#pzThings .iso-l.off[data-d="${d}"]`)].filter((e) => { const r = e.getBoundingClientRect();
+                            return (e.dataset.zone || e.dataset.place) && r.left < w.right && r.right > w.left && r.top < w.bottom && r.bottom > w.top; }).map((e) => e.dataset.zone || e.dataset.place); }""", d)]
+                see.append(set(got))
+                g.context.close()
+                srv.shutdown()
+            out.update((nm, z) for _, _, z in see[0] - see[1])
+        return dict(out)
+    twenty = quiet + [("board", 4 + i * .7, 0) for i in range(6)]
+    talk = [("board", .1, 1)] + quiet[1:]                  # 하나는 방금 글을 써서 게시판 앞에서 말하는 중
+    o = {k: dark(q) for k, q in (("열넷", quiet), ("스물", twenty), ("하나가 말하는 열넷", talk))}
+    C.check("Z10", "조용한 열넷·스물이 하루 열두 때 나눠 서도(PC 1440·1280·폰) 그 이웃들 때문에 꺼지는 물건 이름표 0", not any(o.values()), str(o))
+    x = dark(quiet, [("(w === 4 ? (rp ? 0 : 2.5) : w)", "(w === 4 ? (rp ? 0 : 2.5) : w < 0 ? 3 : w)")])
+    C.check("Z10", "자 검사: 이름표를 가리는 자리부터 쓰는 사본(앞 판의 모양)은 걸린다", sum(x.values()) > 10, str(x))
 
 
 def main():

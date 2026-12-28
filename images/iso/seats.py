@@ -7,6 +7,7 @@
  - 지붕 있는 물건(ROOF) 뒤에서는 발밑 바닥이 보여야 한다. 지붕 바로 위에 발이 놓이면 지붕에 올라선 것처럼 보인다(지나가는 것은 괜찮다)
  - 빈 땅(LOTS)과 이야기꾼 자리(NARR)는 이웃 자리와 떨어뜨린다
  - 지낼 자리(roam, 12-27)는 조용해진 이웃이 흩어져 서는 곳이다: 서로 몸·이름표가 안 겹치게 가장 많이 놓은 묶음. 이름표는 폰 시작 화면의 실제 글자(9 px)로 잰다
+ - 지낼 자리는 물건 이름표(SIGN) 둘레를 비운다(12-28). 이름표 자리를 화면이 이웃보다 나중에 고르기 때문에, 옆에 서면 이름표가 꺼진다. 가리는 자리는 다른 자리가 다 찬 뒤에만 쓴다(차례 -1)
  - 노점 상인(geo.VENDORS)은 물건이다: 발자국에서 0.35 m 넘게, 몸과 발밑 한 줄(VENDOR_TAG)을 이웃 몸·이름표가 안 덮는다. 그 한 줄이 있어야 앞에 선 이웃의 말풍선이 상인 얼굴 아래에 들어간다
 """
 from __future__ import annotations
@@ -28,6 +29,12 @@ TAG = {"west": (150, 38), "center": (128, 33), "east": (150, 38)}   # 폰 시작
 ROAM_TAG = {"west": (128, 32), "center": (109, 27), "east": (128, 32)}   # 지낼 자리의 이름표: 폰 시작 화면 9 px 글자 다섯 + 여백
 ROOF = {"spring", "cafe", "well", "seed", "stall", "gold", "doorway"}
 VENDOR_TAG = (100, 26)
+# 물건 이름표(열여섯 곳): 구역·장소 → (물건, 꼭대기에서 위로 몇 px, 이름만 적은 폭 화면 px). 자리는 web/plaza.js 의 isoTop·ZONES.*.at 과 같다(시험 Z10 이 화면과 견준다)
+SIGN = {"west": {"arch": ("arch", 6, 47), "market": ("stall", 6, 47), "gold": ("ledger", 6, 69), "doorway": ("entry", 6, 57)},
+        "center": {"board": ("board", 6, 57), "bell": ("bell", 6, 38), "stele": ("stele", 6, 47), "fountain": ("fountain", 6, 47), "stage": ("stage", 6, 47), "daily_q": ("easel", 6, 69)},
+        "east": {"spring": ("spring", 6, 57), "cafe": ("cafe", -26, 47), "bench": ("bench", 2, 47), "rumor": ("tree", 6, 69), "well": ("well", 6, 69), "seedbox": ("seed", 6, 57)}}
+BUBBLE, LIFT = (140, 46), 26     # 폰의 두 줄 말풍선(화면 px). 자리가 막히면 12·26 px 위로 간다(isoLabels. 44 px 까지 가는 일은 드물어 안 친다)
+SIGN_H, SIGN_TALL = 17, 1.2      # 이름표 높이(화면 px), 가장 큰 캐릭터(모자·귀까지)의 키 / TALL
 LOTS = {"west": {"W1": (452, 706, 150, 130), "W2": (1092, 734, 150, 130)}, "center": {}, "east": {}}
 # 구역: (가까이 서고 싶은 곳들 (u, w), 자리 수, 앞자리 수). 앞자리는 폰 시작 화면(중앙 x 316~1060, y ~593) 안쪽을 먼저 본다
 WANT = {
@@ -99,6 +106,54 @@ class Board:
             elif it["zone"] and c > max(15, self.sum[it["n"]][-1, -1] * .045):
                 return False
         return True
+
+
+def signs(B):
+    """물건 이름표의 네모 {구역: [왼쪽, 위, 오른쪽, 아래]} 장면 px: 폰 시작 배율에서 이름만 적은 꼴. PC 는 글자가 장면에 견주어 작아 이 안에 든다"""
+    G, out = B.G, {}
+    u = G["start"]["span"] * G["k"] / 368
+    for z, (t, up, w) in SIGN[G["id"]].items():
+        bs = []
+        for it in G["items"]:
+            if it["t"] == t:
+                ys, xs = np.nonzero(B.ids == it["n"])
+                bs.append((xs.min() * 2, ys.min() * 2, xs.max() * 2 + 2, ys.max() * 2 + 2, it))
+        if t == "stall":                                  # 노점 이름표는 가운데 두 노점 사이, 가장 높은 차양 위
+            x, y = (geo.px(G, *bs[1][4]["c"])[0] + geo.px(G, *bs[2][4]["c"])[0]) / 2, min(b[1] for b in bs) - up
+        else:
+            b = max(bs, key=lambda b: geo.px(G, *b[4]["c"])[1])
+            x, y = (b[0] + b[2]) / 2, b[1] - up
+        out[z] = [round(x - w * u / 2), round(y - SIGN_H * u), round(x + w * u / 2), round(y)]
+    return out
+
+
+def hides(d, x, y, S):
+    """여기 서면 물건 이름표가 꺼지나: 몸(isoLabels 의 still, 가장 큰 캐릭터까지)이나 다섯 글자 이름표가 그 네모에 닿는다"""
+    h, (tw, th) = TALL[d], TAG[d]
+    body, tag = (x - .36 * h * SIGN_TALL, y - h * SIGN_TALL - 4, x + .36 * h * SIGN_TALL, y + 8), (x - tw / 2, y + 4, x + tw / 2, y + 7 + th)
+    return [z for z, s in S.items() if hit(body, s, 3) or hit(tag, s, 3)]
+
+
+def sways(d, x, y, S):
+    """발밑이 막혀 이름표가 머리 위나 옆으로 가면(isoLabels 의 tagAt) 물건 이름표에 닿나. 그런 자리는 발밑을 키 큰 이웃의 모자까지 비워 둔다"""
+    h, (tw, th) = TALL[d], TAG[d]
+    r, m = h * .33 * SIGN_TALL + 3, y - .3 * h
+    side = (x - r - tw, m - th / 2, x + r + tw, m + th / 2)
+    up = (x - tw / 2, y - h * SIGN_TALL - 4 - th, x + tw / 2, y)
+    return any(hit(side, s, 3) or hit(up, s, 3) for s in S.values())
+
+
+def lifts(G, x, y, S, slots):
+    """기록 자리에서 말하는 이웃의 머리 바로 위(말풍선 자리)를 몸으로 막아, 말풍선이 위로 밀려 물건 이름표를 덮게 하나"""
+    d, u = G["id"], G["start"]["span"] * G["k"] / 368
+    h, (bw, bh) = TALL[d], BUBBLE
+    body = (x - .34 * h, y - h * SIGN_TALL, x + .34 * h, y)
+    for z, ps in slots.items():
+        for px, py in ps[:min(2, WANT[d][z][2])]:      # 먼저 차는 둘
+            b = (px - bw * u / 2, py - h - (9 + bh) * u, px + bw * u / 2, py - h - 9 * u)
+            if hit(body, b) and not any(hit(b, s) for s in S.values()) and any(hit((b[0], b[1] - LIFT * u, b[2], b[3]), s) for s in S.values()):
+                return True
+    return False
 
 
 def under(d, x, y):
@@ -186,10 +241,11 @@ def search(d):
     return G, B, grid, {"slots": got, "free": free, "narr": narr, "lots": {k: [x, y - 40, w, 80] for k, (x, y, w, h) in LOTS[d].items()}, "lotRoom": LOTS[d]}, miss
 
 
-def roam(d, G, grid, rounds=2600):
+def roam(d, G, grid, S, slots, rounds=5000):
     """지낼 자리 [x, y, 차례]. 차례가 큰 자리부터 찬다. 서로 몸·이름표가 안 겹치게 가장 많이 놓는다: 한 군데를 비우고 다시 채우기를 되풀이해 나아지면 남긴다(씨앗이 정해져 있어 늘 같은 답).
-    차례: 3 폰 시작 화면 안, 2 그 밖, 1 중앙의 안쪽(방금 온 이웃 몫), 0 폰 시작 화면에서 확대 단추 밑(다른 자리가 없을 때만),
-    4 다시 보기에서만 「따라가기」 단추 밑(「지금」에서는 3, 다시 보기에서는 0)"""
+    차례: 3 폰 시작 화면 안, 2 그 밖, 0 폰 시작 화면에서 확대 단추 밑(다른 자리가 없을 때만),
+    4 다시 보기에서만 「따라가기」 단추 밑(「지금」에서는 3, 다시 보기에서는 0),
+    -1 물건 이름표를 가리는 자리(다른 자리가 다 찬 뒤에만). S = signs()"""
     h, (tw, th), k, st = TALL[d], ROAM_TAG[d], G["k"], G["start"]
     span, top = st["span"] * k, (st["top"] - G["view"][1]) * k
     cx, u = (st["u"] - G["view"][0]) * k, span / 368
@@ -207,10 +263,20 @@ def roam(d, G, grid, rounds=2600):
                 clash[i] |= 1 << j
                 clash[j] |= 1 << i
     low = [any(hit(bs[i][0], q) for q in under) for i in range(n)]
-    named = [l + tw / 2 <= x <= r - tw / 2 and y - h >= top and y + 4 + th <= b and not low[i] for i, (x, y) in enumerate(pts)]      # 이름표까지 폰 시작 화면 안
-    R, order = random.Random(5), list(range(n))
+    named = [l + tw / 2 <= x <= r - tw / 2 and y - h >= top and y + 4 + th + 4 * u <= b and not low[i] for i, (x, y) in enumerate(pts)]      # 이름표까지 폰 시작 화면 안
+    veil = [bool(hides(d, *p, S)) or lifts(G, *p, S, slots) for p in pts]
+    sway = [not v and sways(d, *p, S) for v, p in zip(veil, pts)]
+    head = [(x - .34 * h * SIGN_TALL, y - h * SIGN_TALL, x + .34 * h * SIGN_TALL, y) for x, y in pts]
+    for i in range(n):
+        for j in range(n):
+            if (sway[i] or named[i]) and i != j and hit(bs[i][1], head[j]):
+                clash[i] |= 1 << j
+                clash[j] |= 1 << i
+    seen = [l + 30 <= x <= r - 30 and y - h >= top and y <= b + 6 and not low[i] and not veil[i] for i, (x, y) in enumerate(pts)]      # 몸이 폰 시작 화면 안
+    lost = [seen[i] and hit(bs[i][1], under[0], 6) for i in range(n)]      # 몸은 보이는데 이름표가 확대 단추에 걸린다
+    order = list(range(n))
 
-    def fill(sel):
+    def fill(sel, R):
         m = 0
         for i in sel:
             m |= clash[i] | 1 << i
@@ -222,27 +288,29 @@ def roam(d, G, grid, rounds=2600):
         return sel
 
     def worth(sel):
-        return sum(1 - .12 * low[i] + .06 * named[i] for i in sel)
-    cur = fill(set())
-    best = set(cur)
-    for _ in range(rounds):
-        a, rad = pts[R.randrange(n)], R.choice((90, 140, 200))
-        s = fill({i for i in cur if (pts[i][0] - a[0]) ** 2 + ((pts[i][1] - a[1]) * 1.6) ** 2 > rad * rad})
-        if worth(s) >= worth(cur) - (.05 if R.random() < .1 else 0):
-            cur = s
-        if worth(cur) > worth(best):
-            best = set(cur)
+        return sum(1 - .12 * low[i] + .3 * named[i] + .06 * (seen[i] and not lost[i]) - .45 * veil[i] for i in sel)
+    best = set()
+    for seed in (2, 5, 7):                                # 세 번 따로 찾아 가장 나은 것
+        R = random.Random(seed)
+        order.sort()
+        cur = fill(set(), R)
+        for _ in range(rounds):
+            a, rad = pts[R.randrange(n)], R.choice((90, 140, 200))
+            s = fill({i for i in cur if (pts[i][0] - a[0]) ** 2 + ((pts[i][1] - a[1]) * 1.6) ** 2 > rad * rad}, R)
+            if worth(s) >= worth(cur) - (.05 if R.random() < .1 else 0):
+                cur = s
+            if worth(cur) > worth(best):
+                best = set(cur)
 
     def weight(i):
         x, y = pts[i]
-        p = geo.um(G, x, y)
+        if veil[i]:
+            return -1
         if hit(bs[i][0], under[0]):
             return 0
         if low[i]:
             return 4
-        if d == "center" and math.hypot(*p) < 5.2:
-            return 1
-        return 3 if l + 30 <= x <= r - 30 and y - h >= top and y <= b + 6 else 2
+        return 3 if seen[i] and not lost[i] else 2
     return sorted([[*pts[i], weight(i)] for i in best], key=lambda p: (p[1], p[0]))
 
 
@@ -250,9 +318,9 @@ def main():
     out = {}
     for d in ("west", "center", "east"):
         G, B, grid, r, miss = search(d)
-        r["roam"] = roam(d, G, B.wide)
+        r["roam"] = roam(d, G, B.wide, signs(B), r["slots"])
         out[d] = r
-        print(d, "설 수 있는 칸", len(grid), {z: len(v) for z, v in r["slots"].items()}, "이야기꾼", len(r["narr"]), "못 채운", miss, "지낼 자리", len(r["roam"]), "무게", [sum(p[2] == w for p in r["roam"]) for w in (4, 3, 2, 1, 0)])
+        print(d, "설 수 있는 칸", len(grid), {z: len(v) for z, v in r["slots"].items()}, "이야기꾼", len(r["narr"]), "못 채운", miss, "지낼 자리", len(r["roam"]), "무게", [sum(p[2] == w for p in r["roam"]) for w in (4, 3, 2, 0, -1)])
         if "--view" in sys.argv:
             i = sys.argv.index("--view")
             bg, od = sys.argv[i + 1], sys.argv[i + 2]
@@ -276,6 +344,8 @@ def main():
             for x, y, w in r["roam"]:
                 h, (tw, th) = TALL[d], ROAM_TAG[d]
                 q.rectangle((x - .35 * h, y - h, x + .35 * h, y), outline=(0, 0, 0, 255), width=3); q.rectangle((x - tw / 2, y + 4, x + tw / 2, y + 4 + th), outline=(0, 0, 0, 255)); q.text((x - 4, y - h + 6), str(w), fill=(0, 0, 0))
+            for x0, y0, x1, y1 in signs(B).values():
+                q.rectangle((x0, y0, x1, y1), outline=(200, 0, 120, 255), fill=(200, 0, 120, 70))
             for p in r["narr"]:
                 q.ellipse((p[0] - 7, p[1] - 4, p[0] + 7, p[1] + 4), fill=(90, 60, 0, 255))
             for k, (x, y, w2, h2) in LOTS[d].items():
