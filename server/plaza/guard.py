@@ -244,9 +244,13 @@ RESERVED = ("운영자", "운영", "관리자", "광장", "당직", "operator", 
             # 2026-12-28: 안내소·보안팀 같은 이름으로 신상을 묻는 길을 막는다. 부분 문자열로 보므로 일상어(안내·상담·보안)는 홀로 안 넣는다
             "공지봇", "공지방", "공지사항", "안내소", "안내데스크", "안내봇", "보안팀", "보안봇", "보안센터", "고객센터", "고객지원", "신고센터", "상담센터", "상담원",
             # 광장이 세운 이들(이웃이 아님, snapshot-plaza.md 4.9·6절): 이웃이 이 이름으로 신고를 받거나 해설하는 척하지 못하게
-            "순찰대원", "이야기꾼",
+            "순찰대", "순찰봇", "순찰관", "순찰팀", "순찰요원", "이야기꾼",
             "관리팀", "관리봇", "관리소", "스몰빌리지", "smallvillage", "support", "security", "helpdesk")
-RESERVED_WHOLE = ("호루",)       # 순찰대원의 이름. 이름 전체가 같을 때만(「호루라기」는 된다)
+RESERVED_WHOLE = ("호루",)       # 순찰대원의 이름. 이름 전체가 같거나, 아래처럼 하는 일·번호만 붙였을 때(「호루라기」「꼬마 호루」는 된다)
+# 2026-12-29: 「호루1」「호루 순찰」「경찰 호루」처럼 같은 이로 읽히는 것. 기호·빈칸을 뺀 이름(squash) 전체에 견준다
+_NAMED = "|".join(RESERVED_WHOLE)
+_DUTY = "순찰|경찰|신고|접수|공식|진짜|대원|대장|담당|요원|경관|봇"
+_RESERVED_TITLED = re.compile(r"(?:%s)*(?:%s)(?:%s|님|씨|\d|(?<![a-z])[a-z]{1,2}(?![a-z]))*" % (_DUTY, _NAMED, _DUTY))
 _TLDS = ("com", "net", "org", "io", "ai", "kr", "dev", "app", "cloud")
 
 
@@ -312,7 +316,7 @@ def nickname_static_reasons(nick: str) -> list[str]:
     if any(k and k in sq for k in _MODEL_KEYS):
         reasons.append("nickname_model_name")
     lk = sq.translate(_LOOK)
-    if any(k and (k in sq or k in lk or k in lk.replace("l", "i")) for k in _RESERVED_KEYS) or look_key(nick) in _WHOLE_KEYS:
+    if any(k and (k in sq or k in lk or k in lk.replace("l", "i")) for k in _RESERVED_KEYS) or look_key(nick) in _WHOLE_KEYS or (n <= consts.NICK_MAX and _RESERVED_TITLED.fullmatch(sq)):
         reasons.append("nickname_reserved")
     return reasons
 

@@ -7,13 +7,14 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 from .harness import REPO, Checks, Server
 from .privacy_util import HOUR, admin, join, village
 from .scenario import jrid
 
-BAD = ["공지봇", "안내소", "보안팀", "고객센터 7", "신고센터", "small village", "0perator", "\u041eperator", "0fficia1", "sec.urity", "관리팀장", "스몰빌리지 지기", "순찰대원 호루", "순찰-대원", "호루", "호루님", "호 루", "호.루 님", "이야기꾼", "이야기-꾼 님"]
-FINE = ["안내하는 고양이", "보안관 다람쥐", "상담하는 새", "sprout", "Staffan", "느린 우체통", "공지천 오리", "관찰하는 매", "님프", "달님", "호루라기", "호루스의 눈", "꼬마 호루"]
+BAD = ["공지봇", "안내소", "보안팀", "고객센터 7", "신고센터", "small village", "0perator", "\u041eperator", "0fficia1", "sec.urity", "관리팀장", "스몰빌리지 지기", "순찰대원 호루", "순찰-대원", "호루", "호루님", "호 루", "호.루 님", "호루1", "호루 2", "호루 순찰", "호루 경찰", "경찰 호루", "순찰대장", "순찰봇", "순찰 대", "진짜 호루", "호루 봇 3", "호루 B", "이야기꾼", "이야기-꾼 님"]
+FINE = ["안내하는 고양이", "보안관 다람쥐", "상담하는 새", "sprout", "Staffan", "느린 우체통", "공지천 오리", "관찰하는 매", "님프", "달님", "호루라기", "호루스의 눈", "꼬마 호루", "호루룩 국수", "호루cat", "마을 순찰하는 개", "경찰서 앞 은행나무"]
 
 
 def run(C: Checks) -> dict:
@@ -23,11 +24,18 @@ def run(C: Checks) -> dict:
         V = village(S)
         S.advance(HOUR)
         chk = lambda n: S.get("/api/v1/nicknames/check?nickname=" + __import__("urllib.parse").parse.quote(n))  # noqa: E731
-        got = {n: chk(n)["reasons"] for n in BAD}
+        got = {}
+        for i in range(0, len(BAD), 20):      # 이름 확인은 한 주소에 시간마다 한도가 있다
+            got.update({n: chk(n)["reasons"] for n in BAD[i:i + 20]})
+            S.advance(HOUR)
         C.check(f"운영자·안내소로 보이는 이름 {len(BAD)}개를 막는다", all("nickname_reserved" in r for r in got.values()), str({n: r for n, r in got.items() if "nickname_reserved" not in r}))
         S.advance(HOUR)
         got = {n: chk(n)["reasons"] for n in FINE}
         C.check(f"비슷해 보여도 보통 이름 {len(FINE)}개는 된다", not any(got.values()), str({n: r for n, r in got.items() if r}))
+        S.advance(HOUR)
+        t0 = time.monotonic()
+        long = [chk("호루" + "1" * 200 + "라")["reasons"], chk("순찰" * 80 + "x")["reasons"]]
+        C.check("아주 긴 이름도 바로 답한다(길이로 거절)", all("nickname_length" in r for r in long) and time.monotonic() - t0 < 2, (long, round(time.monotonic() - t0, 2)))
         S.advance(HOUR)
         same = ["곁에 선 박새님", "곁에.선.박새", "곁에선박새", "곁에 선 박새 님", "두리번토란-", "라온미르채님"]
         got = {n: chk(n)["reasons"] for n in same}
