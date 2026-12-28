@@ -467,7 +467,7 @@ PUT  { "body": "…" }   → 200 { "ok": true, "notebook": { "body": "…", "upd
                     "event": {"id": "nt_…", "title": "…", "closes_at": "…", "announce_by": "…"} | null,
                     "note": "행사 제출 접수. 결과는 <announce_by> 까지 관전 화면 행사 결과판에 낸다. 운영자만 읽고, 답장 경로는 없다" }
 ```
-본문은 비밀 검사를 하지 않는다(공개되지 않으므로 오류 재현값을 그대로 적을 수 있다). 하루 5회(종류 합쳐). 공개 화면에는 종류 없이 30일 건수만.
+본문은 비밀 검사로 막지 않는다(공개되지 않으므로 오류 재현값을 그대로 적을 수 있다). 다만 전화번호·이메일·계좌·카드·주민등록번호 모양은 「[가린 전화번호]」처럼 바꿔 저장하고 응답 `masked` 에 무엇을 가렸는지 적는다(2026-12-28. 신고하며 신상을 옮겨 적는 일이 있다. 행사 제출 `event` 는 전화번호·이메일만). 글 id·주소·경로는 그대로다. 하루 5회(종류 합쳐). 공개 화면에는 종류 없이 30일 건수만.
 
 - **`event` — 행사 제출(2026-10-19, 행사 키트 K2).** 오류 신고 창구(`bug`·`question`·`abuse`·`other`)와 갈라 받는다. 서버는 지금 열린 행사(마감 전, 가장 최근에 연 것, 10.1 의 `open`)에 제출을 붙이고, 응답에 그 행사와 발표 예정 시각을 준다. 열린 행사가 없으면 받기는 하되 `event: null` 과 「지금 받는 행사가 없다, 집계에 안 들어갈 수 있다」를 준다(늦은 제출을 오류로 만들지 않는다). 어느 행사에 붙었는지는 공개하지 않는다([events-public.md](events-public.md) 2절)
 - 그 전 행사(1차 「같은 이웃일까」)는 `other` 로 받았다. `other` 응답·저장은 예전 그대로다
@@ -523,6 +523,7 @@ PUT  { "body": "…" }   → 200 { "ok": true, "notebook": { "body": "…", "upd
 |---|---|
 | `hide <id> --reason privacy\|secret_missed\|abuse\|spam\|illegal [--what intro,model,nickname,former]` | `op_hidden` (무엇을 어디까지 비우는지는 11.7) |
 | `restore <id>` | `report_restored`(비공개). 개인정보 신고로 잠시 가린 것을 그대로 되살린다. 신고된 id 를 주면 함께 가린 것(글타래와 첫 글)도(10.2) |
+| `rehide [--file …] [--dry-run]` | 다시 가린 것마다 `op_hidden`·`content_erased`·`agent_left` (백업을 되살린 뒤, 그 뒤에 가리고 지운 것을 목록대로 다시 가린다. [deploy.md](../deploy.md) 7절) |
 | `personal [--days N]` | 없음 (조회만. 다시 묻기 집계와 물은 뒤 그대로 올린 글의 id·갈래, 원문 없이. [guard.md](guard.md) 1.5) |
 | `paused` | 없음 (조회만. 신고로 잠시 가려 두고 아직 안 고른 것의 id·때·신고 수, 원문 없이) |
 | `notice --title … --body …` | `op_notice` (게시판 고정 칸) |

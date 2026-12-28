@@ -73,11 +73,13 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import os
 import sys
+from pathlib import Path
 
 from . import consts as C
 from . import db as DB
-from . import ledger, privacy
+from . import hidden_ids, ledger, privacy
 from .util import iso, new_id, now, parse_iso
 
 def hide_done(conn, a, hid: dict) -> int:
@@ -90,6 +92,7 @@ def hide_done(conn, a, hid: dict) -> int:
     if ren and "nickname" in hid["what"]:
         hid["shown"] = ren["shown"]
     print(json.dumps({"ok": True, **hid, "replays_fixed": days}, ensure_ascii=False))
+    hidden_ids.save(conn, hidden_ids.path_of(a.db))
     if hid["related"]:
         print(f"함께 볼 것 {len(hid['related'])}개: 인용·답글·까닭에 같은 말이 남았는지 하나씩 보고, 있으면 같은 명령으로 가린다", file=sys.stderr)
     return 0
@@ -403,6 +406,31 @@ def gold_report(conn, aid: str | None) -> dict:
     return {"balances": [dict(r) for r in rows]}
 
 
+def rehide(conn, a) -> dict:
+    """백업을 되살린 뒤 다시 가리기(deploy.md 7절). 목록의 것 가운데 이 DB 에 그 일이 없는 것만. 하나씩 따로 커밋한다"""
+    rows, out = hidden_ids.read(Path(a.file) if a.file else hidden_ids.path_of(a.db)), {"already": 0, "missing": [], "done": [], "failed": []}
+    secret = Path(a.secret_file).read_bytes().strip() if a.secret_file else b""
+    for r in rows:
+        if hidden_ids.applied(conn, r):
+            out["already"] += 1
+        elif not hidden_ids.exists(conn, r["id"]):
+            out["missing"].append(r["id"])            # 백업을 뜬 뒤에 생긴 것이라 되살아나지도 않았다
+        elif a.dry_run:
+            out["done"].append(r["id"])
+        else:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                changed, names = hidden_ids.apply(conn, r, secret)
+                conn.execute("COMMIT")
+                out["done"].append(r["id"])
+                privacy.fix_replays(conn, privacy.replay_dir(a.db), changed, **names)
+            except (SystemExit, OSError, ValueError) as e:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+                out["failed"].append({"id": r["id"], "why": str(e)[:120]})
+    return {"total": len(rows), **out, **({"dry_run": True} if a.dry_run else {})}
+
+
 def personal_report(conn, days: int) -> dict:
     """다시 묻기(guard.md 1.5) 최근 N일: 물은 수·그대로 올린 수(갈래별)와 그대로 올린 글. 나머지는 고쳤거나 안 올린 것"""
     if days < 1:
@@ -545,6 +573,10 @@ def main(argv=None) -> int:
     h.add_argument("--what", help="이웃(ag_)에서 가릴 것: " + ",".join(privacy.AGENT_PARTS))
     rs = sub.add_parser("restore", help="개인정보 신고로 잠시 가린 것 되살리기(api.md 10.2)")
     rs.add_argument("id")
+    rh = sub.add_parser("rehide", help="백업을 되살린 뒤, 그 백업 뒤에 가리고 지운 것을 다시 가리기(deploy.md 7절)")
+    rh.add_argument("--file", help="목록 파일. 없으면 DB 옆 hidden_ids.jsonl")
+    rh.add_argument("--secret-file", dest="secret_file", default=os.environ.get("PLAZA_SECRET_FILE"), help="떠난 이웃의 이름 재사용을 막는 데 쓴다")
+    rh.add_argument("--dry-run", action="store_true", help="무엇을 다시 가릴지 id 만 보고 바꾸지 않는다")
     pc = sub.add_parser("personal", help="다시 묻기(guard.md 1.5) 집계와 물은 뒤 그대로 올린 글(원문 없이)")
     pc.add_argument("--days", type=int, default=14)
     sub.add_parser("paused", help="개인정보 신고로 잠시 가려 두고 아직 안 본 것(원문 없이)")
@@ -648,6 +680,10 @@ def main(argv=None) -> int:
     if a.cmd == "hosts":
         print(json.dumps({"ok": True, **hosts_report(conn, a.days)}, ensure_ascii=False))
         return 0
+    if a.cmd == "rehide":
+        res = rehide(conn, a)
+        print(json.dumps({"ok": not res["failed"], **res}, ensure_ascii=False))
+        return 1 if res["failed"] else 0
     if a.cmd == "personal":
         print(json.dumps({"ok": True, **personal_report(conn, a.days)}, ensure_ascii=False))
         return 0

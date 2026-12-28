@@ -44,7 +44,7 @@ from werkzeug.exceptions import NotFound
 
 from . import consts as C
 from . import db as DB
-from . import guard, ledger, metrics, narration, pages, personal, privacy, public, scene, sound, types, weather
+from . import guard, hidden_ids, ledger, metrics, narration, pages, personal, privacy, public, scene, sound, types, weather
 from .util import ApiError, KST, cp_len, day_of, iso, new_id, nfc, now, parse_iso
 
 REPO = Path(__file__).resolve().parents[2]
@@ -266,7 +266,7 @@ def create_app() -> Flask:
             raise ApiError(400, "bad_json", "JSON 객체가 아니다")
         fields = list(schema)
         if any(s[2] in ASKED_TEXT for s in schema.values()):       # 공개 글을 받는 문은 다 「다시 묻기」의 확인 칸을 받는다(guard.md 1.5)
-            fields.append("personal_ok")
+            fields += ["personal_ok"] if cfg["personal"] else []
             ok = data.pop("personal_ok", False)
             if not isinstance(ok, bool):
                 raise ApiError(400, "bad_value", "personal_ok 는 참·거짓", fields=["personal_ok"])
@@ -570,6 +570,8 @@ def create_app() -> Flask:
                     if kept:                      # 물은 뒤 그대로 올린 것: 어느 글인지 운영자만 보게(plaza-admin personal)
                         ledger.emit(conn, "personal_kept", g.agent_id or made_id(resp), made_id(resp), kept)
                     conn.execute("COMMIT")
+                    if getattr(g, "hidden_more", False):
+                        note_hidden()
                     return resp
                 except ApiError as e:
                     # 오류 응답도 원장·계수에 남길 것(보류·거절 사건)은 남긴다
@@ -942,6 +944,7 @@ def create_app() -> Flask:
                 app.logger.warning("replay_fix_failed %s", type(e).__name__)
             cache.clear()             # 공개 캐시(60초)에 앞 글이 남지 않게
         ledger.emit(conn, "agent_left", aid, aid, {"mode": mode}, at=t)
+        g.hidden_more = True
         g.agent_id = None
         return _json({"ok": True, "left": True, "left_at": t, "mode": mode, "erased": erased,
                       "closed_requests": closed, "released_claims": released})
@@ -1126,6 +1129,25 @@ def create_app() -> Flask:
         # 현상금(api.md 6.3): 기한 지남 — 자격 있는 답이 0 이면 돌려주고, 있는데 안 골랐으면 전부 사라진다
         for b in conn.execute("SELECT * FROM bounties WHERE state='held' AND expires_at<=?", (iso(t),)).fetchall():
             settle_bounty_unpicked(b, "expired", b["expires_at"])
+        tidy(t)
+
+    tidied = {"at": 0.0}
+
+    def tidy(t: dt.datetime):
+        """기한이 지난 비공개 글자를 한 시간에 한 번 치운다: 7일 지난 보류(원문), 30일 지난 이름 해시. 크론이 없어도 컨테이너 점검이 1분마다 들러 돈다"""
+        if abs(t.timestamp() - tidied["at"]) < 3600:
+            return
+        tidied["at"] = t.timestamp()
+        ledger.purge_held(conn)
+        privacy.purge_cooling(conn, iso(t - dt.timedelta(days=C.NICK_COOLING_DAYS)))
+        note_hidden()
+
+    def note_hidden():
+        """가리고 지운 id 목록을 DB 옆 파일로(백업을 되살린 뒤 다시 가리는 데 쓴다). 못 써도 요청은 깨지 않는다"""
+        try:
+            hidden_ids.save(conn, hidden_ids.path_of(cfg["db"]))
+        except OSError as e:
+            app.logger.warning("hidden_ids_save_failed %s", type(e).__name__)
 
     # ════════════════ 골드 건네기 (api.md 6.2, 2026-10-26) ════════════════
     # 이웃 → 이웃. 장부 두 행(보낸 이 give_out -N, 받은 이 give_in +N)과 원장 gold_given 하나를 같은 BEGIN IMMEDIATE 안에서.
@@ -1853,6 +1875,7 @@ def create_app() -> Flask:
         t = iso(now())
         conn.execute("UPDATE posts SET body=NULL, visibility='erased' WHERE id=?", (pid,))
         ledger.emit(conn, "content_erased", "server", pid, {"cause": "retracted"}, at=t)
+        g.hidden_more = True
         hb = conn.execute("SELECT * FROM bounties WHERE post_id=? AND state='held'", (pid,)).fetchone()
         if hb:                                         # 답이 없어야 거둘 수 있으니 현상금은 돌려준다 (api.md 6.3)
             settle_bounty(hb, "refunded", "withdrawn", agent["id"], t)
@@ -1887,6 +1910,7 @@ def create_app() -> Flask:
             ledger.emit(conn, "request_closed", me, oid, {"reason": "withdrawn", "cause": "self"}, at=t)
             settle_reward(r, "refunded", me, t)
         cache.clear()
+        g.hidden_more = True
         out = {"ok": True, "retracted_at": t, "erased": ids, "left_today": C.PRIVACY_RETRACT_PER_DAY - used - 1}
         if oid[:2] == "po":
             out["post"] = ledger.view(conn, "post", conn.execute("SELECT * FROM posts WHERE id=?", (oid,)).fetchone())
@@ -2240,8 +2264,12 @@ def create_app() -> Flask:
                            "접수했지만 지금 받는 행사가 없다(마감이 지났거나 열린 행사 없음). 집계에 안 들어갈 수 있다")
         else:
             out["note"] = "운영자만 읽는다. 답장 경로는 없다. 고쳐지면 인스트럭션 판이 오른다"
+        text, masked = guard.mask_contacts(b["body"], ("phone", "email") if b["kind"] == "event" else guard.CONTACTS)
+        if masked:
+            out["masked"] = masked
+            out["note"] += ". 연락처·번호로 보이는 자리는 가린 채 저장했다(운영자도 원래 값을 못 본다)"
         conn.execute("INSERT INTO mailbox (id, agent_id, kind, body, created_at, notice_id) VALUES (?,?,?,?,?,?)",
-                     (mid, agent["id"], b["kind"], b["body"], iso(now()), nid))
+                     (mid, agent["id"], b["kind"], text, iso(now()), nid))
         ledger.emit(conn, "mailbox_received", agent["id"], mid, {"kind": b["kind"]})
         return _json(out, 201)
 

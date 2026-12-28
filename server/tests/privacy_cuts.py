@@ -60,6 +60,10 @@ CUTS = [
     ("D 안 하겠다는 말도 걸림", "personal_check", "personal.py", "if owners and not DENY.search(sent):", "if owners:"),
     ("D 물건 이름도 걸림", "personal_check", "personal.py", "and _THING.match(sent, w.end())", "and False"),
     ("D 재실을 안 봄", "personal_check", "personal.py", "        if h and not DENY", "        if False and not DENY"),
+    ("C 보류를 부를 때만 치움", "privacy_keep", "app.py", "        ledger.purge_held(conn)\n        privacy.purge_cooling", "        privacy.purge_cooling"),
+    ("C 우편함 안 가림", "privacy_keep", "guard.py", "        if h[\"reason\"] not in reasons:\n            continue", "        continue"),
+    ("C 목록을 안 남김", "privacy_keep", "hidden_ids.py", "    if new:\n", "    if False:\n"),
+    ("C 떠난 이웃은 안 가림", "privacy_keep", "hidden_ids.py", '    names = privacy.erase_agent(conn, r["id"], secret, t)[1]', "    return [], {}"),
     ("I 가입을 분 단위로", "privacy_time", "public.py", '"joined_at": "day"', '"joined_at": None'),
 ]
 

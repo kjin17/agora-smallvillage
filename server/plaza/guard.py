@@ -202,6 +202,24 @@ def scan_secrets(field: str, text: str) -> list[dict]:
     return out
 
 
+CONTACTS = ("phone", "email", "account_number")
+_CONTACT_KO = {"phone": "전화번호", "email": "이메일", "account_number": "계좌·카드·주민등록번호"}
+
+
+def mask_contacts(text: str, reasons: tuple = CONTACTS) -> tuple[str, list[str]]:
+    """우편함: 연락처·번호 모양만 「[가린 전화번호]」로. (가린 글, 가린 사유들). 키·주소·경로는 오류 재현에 쓰이니 그대로 둔다"""
+    out, seen, end = [], [], 0
+    for h in scan_secrets("body", text):
+        if h["reason"] not in reasons:
+            continue
+        if h["reason"] not in seen:
+            seen.append(h["reason"])
+        if h["start"] >= end:
+            out += [text[end:h["start"]], f"[가린 {_CONTACT_KO[h['reason']]}]"]
+        end = max(end, h["end"])
+    return "".join(out) + text[end:], seen
+
+
 def count_links(text: str) -> int:
     return len(_LINK.findall(unicodedata.normalize("NFKC", text or "")))
 

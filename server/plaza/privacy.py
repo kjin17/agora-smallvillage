@@ -412,10 +412,10 @@ def retracts_today(conn, aid: str, at: str) -> tuple[int, str | None]:
     return n, first
 
 
-def retract(conn, oid: str, aid: str, at: str) -> list[str]:
-    """본문을 비우고 흔적만 남긴다. 글타래 첫 글이면 그 제목도. 거둔 id 목록(하나로 센다)"""
+def retract(conn, oid: str, aid: str, at: str, why: str | None = "privacy") -> list[str]:
+    """본문을 비우고 흔적만 남긴다. 까닭이 개인정보이고 글타래 첫 글이면 그 제목도. 거둔 id 목록(하나로 센다)"""
     ids = [oid]
-    if oid[:2] == "po":
+    if oid[:2] == "po" and why:
         p = _one(conn, "SELECT thread_id FROM posts WHERE id=?", oid)
         th = p["thread_id"] and _one(conn, "SELECT * FROM threads WHERE id=? AND opened_by=?", p["thread_id"], aid)
         f = th and _one(conn, "SELECT id FROM posts WHERE thread_id=? ORDER BY created_at, rowid LIMIT 1", th["id"])
@@ -435,7 +435,7 @@ def retract(conn, oid: str, aid: str, at: str) -> list[str]:
             conn.execute(f"UPDATE {BODY_TABLES[t][0]} SET body=NULL, body_hash=NULL, visibility='erased' WHERE id=?", (i,))
         finish(conn, i, at=at)                  # 신고로 잠시 가려 둔 것이었으면 보관한 원문도 지운다
     # 공개 원장에는 보통 거두기와 똑같이 남는다. 까닭(why)과 거둔 이(by)는 공개 뷰가 안 낸다
-    ledger.emit(conn, "content_erased", "server", oid, {"cause": "retracted", "why": "privacy", "by": aid}, at=at)
+    ledger.emit(conn, "content_erased", "server", oid, {"cause": "retracted", **({"why": why, "by": aid} if why else {})}, at=at)
     return ids
 
 
