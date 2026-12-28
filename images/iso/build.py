@@ -209,6 +209,10 @@ PATROL_ACTS = ["salute", "write", "look", "nod"]
 PATROL_MORE = {"walkflashf": 4, "walkflashb": 4, "flash": 2, "walkrainf": 4, "walkrainb": 4, "whistle": 2, "guide": 2, "stretch": 2, "cocoa": 2}
 
 
+# 밤 차림은 걸음 두 장과 살펴보기 한 장을 다 받아야 해서, 셋이 60 KB 안이 되게 조금 더 눌러 담는다(12-29: 65.0 → 59.3 KB, 화질 차 1.3dB 안)
+PATROL_Q = {"walkflashf": 75, "walkflashb": 75, "flash": 75}
+
+
 def patrol(cut, final):
     """순찰대원: 상인처럼 이웃의 칸 줄과 따로 제 칸을 들고 있다. 아직 없는 걷기나 동작은 빼고 묶는다(화면은 선 모습으로 대신한다). --final 이면 하나라도 모자랄 때 멈춘다"""
     M = {k: {**v, "path": cut / v.get("file", f"{k}.png")} for k, v in json.loads((cut / "MANIFEST.json").read_text(encoding="utf-8"))["pieces"].items()}
@@ -236,7 +240,7 @@ def patrol(cut, final):
             if not all("lens" in M[n] and "aim" in M[n] for _, n in names):
                 sys.exit(f"{a}: 칸마다 lens 와 aim 이 있어야 함")
             e.setdefault("l", {})[a] = [[round((M[n]["lens"][j] - M[n]["anchor"][j]) * M[n]["scale"] * UNIT, 3) for j in (0, 1)] + [M[n]["aim"], int(M[n].get("lens_visible", True))] for _, n in names]
-        sh, sizes[f"a_{a}"], _ = sheet(M, names, OUT / "chars" / f"patrol_a_{a}.webp", 80)
+        sh, sizes[f"a_{a}"], _ = sheet(M, names, OUT / "chars" / f"patrol_a_{a}.webp", PATROL_Q.get(a, 80))
         e["a"]["p"].update(sh["p"])
     return {**pack_vendor(e), **({"l": e["l"]} if "l" in e else {})}, sizes
 
