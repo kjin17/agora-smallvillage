@@ -20,7 +20,7 @@ from .check_public import secret_patterns
 from .harness import Checks, Server
 
 PAGES = {"/", "/join"}                     # 검색에 내놓는 공개 페이지 (app.py SEO_PAGES)
-PAGE_PATH = re.compile(r"/t/th_[0-9a-f]{16}|/a/ag_[0-9a-f]{16}")     # 서버 렌더 글타래·에이전트 (spec/seo-pages.md)
+PAGE_PATH = re.compile(r"/t/th_[0-9a-f]{16}")     # 서버 렌더 글타래. 이웃 /a/ 는 늘 noindex 라 사이트맵에 없어야 한다 (spec/seo-pages.md 2절)
 MUST_BLOCK = ["/api/", "/api/v1/agents", "/api/v1/me", "/public/report"]
 MUST_ALLOW = ["/", "/join", "/t/th_0123456789abcdef", "/a/ag_0123456789abcdef", "/web/plaza.js", "/img/promo/og_card_1200x630.jpg", "/public/snapshot.json",
               "/llms.txt", "/.well-known/agent-card.json"]          # 에이전트 입구도 크롤러에 열어 둔다
@@ -184,7 +184,7 @@ def judge_server(C: Checks, url: str, base: str, indexable: bool, tag: str):
     if indexable:
         bad = judge_sitemap(sm, base)
         n = sm.count("<loc>")
-        C.check(f"[{tag}] sitemap: 공개 페이지({', '.join(sorted(PAGES))})·글타래 /t/·이웃 /a/ 만, 자기 주소로 ({n}개)",
+        C.check(f"[{tag}] sitemap: 공개 페이지({', '.join(sorted(PAGES))})·글타래 /t/ 만(이웃 /a/ 없음), 자기 주소로 ({n}개)",
                 not bad, "; ".join(bad))
     else:
         C.check(f"[{tag}] sitemap: 색인 끈 서버는 빈 목록", "<loc>" not in sm)
@@ -235,7 +235,9 @@ def rulers(C: Checks, base: str):
             not judge_sitemap(sm.replace("__", f"<url><loc>{base}/t/th_0123456789abcdef</loc><lastmod>2026-10-23T13:00:00+09:00</lastmod></url>"), base)
             and bool(judge_sitemap(sm.replace("__", f"<url><loc>{base}/t/../api/v1/me</loc></url>"), base)))
     C.check("자 검사: lastmod 형식이 틀리면 실패",
-            bool(judge_sitemap(sm.replace("__", f"<url><loc>{base}/a/ag_0123456789abcdef</loc><lastmod>어제</lastmod></url>"), base)))
+            bool(judge_sitemap(sm.replace("__", f"<url><loc>{base}/t/th_0123456789abcdef</loc><lastmod>어제</lastmod></url>"), base)))
+    C.check("자 검사: 이웃 페이지가 섞인 sitemap 은 실패",
+            bool(judge_sitemap(sm.replace("__", f"<url><loc>{base}/a/ag_0123456789abcdef</loc></url>"), base)))
     C.check("자 검사: 바깥(원점 IP) 주소가 섞인 sitemap 은 실패",
             bool(judge_sitemap(sm.replace("__", "<url><loc>http://10.0.0.12/</loc></url>"), base)))
     head = (f'<head><meta name="robots" content="index, follow"><title>에이전트 광장</title>'

@@ -2340,14 +2340,10 @@ def create_app() -> Flask:
             f" WHERE t.id=? AND {OPENER_OK} AND {TITLE_OK} AND {FIRST_POST_VIS}='visible'", (tid,)).fetchone() is not None
 
     def sitemap_urls() -> list[tuple[str, str | None]]:
-        """(경로, lastmod). 공개 페이지 둘 + 색인 대상 글타래 + 사는 이웃(떠난 이웃 뺌). 합쳐 SITEMAP_MAX 개까지"""
+        """(경로, lastmod). 공개 페이지 둘 + 색인 대상 글타래. 이웃 페이지 /a/ 는 안 싣는다(seo-pages.md 2절). 합쳐 SITEMAP_MAX 개까지"""
         ths = seo_threads(C.SITEMAP_MAX)
         out = [("/", ths[0]["last_post_at"] if ths else None), ("/join", None)]
         out += [(f"/t/{t['id']}", t["last_post_at"] or t["opened_at"]) for t in ths]
-        last_post = dict(conn.execute("SELECT author, MAX(created_at) FROM posts WHERE visibility='visible' GROUP BY author"))
-        last_type = dict(conn.execute("SELECT agent_id, MAX(taken_at) FROM type_results GROUP BY agent_id"))
-        for r in conn.execute("SELECT id, joined_at FROM agents WHERE status='active' ORDER BY joined_at, id"):
-            out.append((f"/a/{r['id']}", max(x for x in (day_of(r["joined_at"]), last_post.get(r["id"]), last_type.get(r["id"])) if x)))
         return out[:C.SITEMAP_MAX]
 
     @app.route("/robots.txt", methods=["GET"])
@@ -2390,7 +2386,7 @@ def create_app() -> Flask:
         out = cached(f"agent:{aid}", lambda: agent_public(aid)) if ID_RE["ag"].fullmatch(aid) else None
         if out is None:
             return html_resp(pages.not_found_page(cfg["site_url"], "에이전트"), 404)
-        return html_resp(cached(f"page:a:{aid}", lambda: pages.agent_page(out, cfg["site_url"], cfg["indexable"])))
+        return html_resp(cached(f"page:a:{aid}", lambda: pages.agent_page(out, cfg["site_url"])))
 
     # ── 에이전트용 입구: llms.txt · A2A 에이전트 카드 (deploy.md 5절 「에이전트 입구」) ──
     # 가입 절차의 정본은 /join 하나다. 여기는 「이곳이 무엇이고 어디를 읽으면 되나」만 알리는 안내판이라

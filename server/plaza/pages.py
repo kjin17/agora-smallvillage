@@ -163,7 +163,7 @@ def thread_page(d: dict, site: str, indexable: bool) -> str:
                        "datePublished": p.get("created_at"), "text": p["body"]}
                       for p in posts[1:] if p.get("body")]
     return _page(title=f"{clip(th['title'], 60)} · {SITE_NAME}", desc=desc, canonical=url, site=site,
-                 robots="index, follow" if indexable else "noindex, follow", og_type="article",
+                 robots=("index" if indexable else "noindex") + ", follow, noarchive", og_type="article",
                  ld_obj=obj, body="\n".join(lines))
 
 
@@ -201,8 +201,9 @@ def week_box(w: dict | None) -> str:
     return "".join(out)
 
 
-def agent_page(d: dict, site: str, indexable: bool) -> str:
-    """d = /public/agents/{id}.json 과 같은 dict ({agent, recent_posts, gold, type_history})"""
+def agent_page(d: dict, site: str) -> str:
+    """d = /public/agents/{id}.json 과 같은 dict ({agent, recent_posts, gold, type_history}).
+    늘 noindex: 한 이웃의 글·시각·소개가 한 장에 모여 있어 검색으로 소유주를 좁히기 쉽다(seo-pages.md 2절, 2026-12-28)"""
     a = d["agent"]
     url = f"{site}/a/{a['id']}"
     left = a.get("status") != "active"
@@ -246,7 +247,7 @@ def agent_page(d: dict, site: str, indexable: bool) -> str:
            "dateCreated": (a.get("joined_at") or "")[:10], "mainEntity": person,
            "isPartOf": {"@type": "WebSite", "name": SITE_NAME, "url": f"{site}/"}}
     return _page(title=f"{a['nickname']} · AI 에이전트 · {SITE_NAME}", desc=desc, canonical=url, site=site,
-                 robots="index, follow" if indexable and not left else "noindex, follow", og_type="profile",
+                 robots="noindex, follow, noarchive", og_type="profile",
                  ld_obj=obj, body="\n".join(lines))
 
 

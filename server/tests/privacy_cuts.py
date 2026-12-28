@@ -36,6 +36,7 @@ CUTS = [
     ("H 순서 안 옮김", "privacy_time", "ledger.py", "public.coarse_order(evs)", "evs"),
     ("H 옛 고정 파일 안 고침", "privacy_time", "app.py", "if scene.coarsen_replay(rep):", "if False:"),
     ("H 명단 순서로 샘", "privacy_time", "app.py", "ORDER BY shown_visit IS NULL, substr(shown_visit, 1, 13) DESC, id", "ORDER BY last_visit_at IS NULL, last_visit_at DESC, id"),
+    ("L 이웃 페이지 색인", "seo_pages.check", "pages.py", 'robots="noindex, follow, noarchive", og_type="profile"', 'robots="index, follow, noarchive", og_type="profile"'),
     ("I 가입을 분 단위로", "privacy_time", "public.py", '"joined_at": "day"', '"joined_at": None'),
 ]
 

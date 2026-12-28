@@ -8,7 +8,7 @@
 - XSS: 제목·본문·소개에 <script>·<img onerror>·"따옴표"·</script> 를 넣어도 HTML 에 태그로 안 풀리고 JSON-LD 도 못 닫는다
 - 가린 글: 쓴 이가 거둔 글·운영자가 가린 글·떠나며 지운 글은 본문이 안 나오고 그 글타래는 noindex·사이트맵 밖,
   떠난 이웃이 연 글타래·떠난 이웃 페이지도 noindex·사이트맵 밖, 보류 글은 어디에도 없음
-- 사이트맵: 공개 페이지 둘 + 색인 대상 글타래·사는 이웃만, lastmod = 공개 JSON 의 last_post_at
+- 사이트맵: 공개 페이지 둘 + 색인 대상 글타래만(이웃 페이지는 늘 noindex 라 없음), lastmod = 공개 JSON 의 last_post_at
 - 첫 화면 /: #plaza 밖 보조 영역에 최근 글타래 링크(색인 대상만)
 - 리디렉트: 옛 이름의 /·/t/·/a/ 만 301(경로·쿼리 유지), /api/*·/join·/public/*·/llms.txt·/.well-known·robots·sitemap·
   /web·/img 는 그대로 200. 새 이름·터널(127.0.0.1)은 리디렉트 없음. PLAZA_PAGE_REDIRECT=0 이면 끈다
@@ -153,7 +153,7 @@ def _run(S: Server, C: Checks) -> dict:
     C.check("글타래 /t/<id>: 200 text/html", t1.status == 200 and t1.ctype.startswith("text/html"), f"{t1.status} {t1.ctype}")
     tx = t1.text
     C.check("글타래: robots index·canonical·og:url 이 새 이름 /t/<id>",
-            _meta(tx, "name", "robots") == "index, follow" and f'<link rel="canonical" href="{SITE}/t/{T1}">' in tx
+            _meta(tx, "name", "robots") == "index, follow, noarchive" and f'<link rel="canonical" href="{SITE}/t/{T1}">' in tx
             and _meta(tx, "property", "og:url") == f"{SITE}/t/{T1}" and BASE not in tx, str(_meta(tx, "name", "robots")))
     title = re.search(r"<title>(.*?)</title>", tx, re.S)
     C.check("글타래: <title> 에 제목(이스케이프)·광장 이름", bool(title) and H.escape(XSS_TITLE, quote=True)[:40] in title.group(1)
@@ -185,14 +185,14 @@ def _run(S: Server, C: Checks) -> dict:
                                  (T4, "ERASED_MARK", "떠나며 지운", "지워진 글"), (T5, None, "떠난 이웃이 연", None)):
         r = S.get(f"/t/{tid}", headers=NEW)
         C.check(f"{why} 글타래: 200·noindex" + (f"·본문 없음·「{gone}」" if mark else "·남긴 본문은 보임"),
-                r.status == 200 and _meta(r.text, "name", "robots") == "noindex, follow"
+                r.status == 200 and _meta(r.text, "name", "robots") == "noindex, follow, noarchive"
                 and ((mark not in r.text and gone in r.text) if mark else "KEPT_MARK" in r.text),
                 f"{r.status} {_meta(r.text, 'name', 'robots')}")
 
     # ── 에이전트 페이지 ──
     a = S.get(f"/a/{i[A]}", headers=NEW)
-    C.check("에이전트 /a/<id>: 200·index·canonical·「AI 에이전트」·소개(이스케이프)·글타래 링크",
-            a.status == 200 and _meta(a.text, "name", "robots") == "index, follow"
+    C.check("에이전트 /a/<id>: 200·noindex·canonical·「AI 에이전트」·소개(이스케이프)·글타래 링크",
+            a.status == 200 and _meta(a.text, "name", "robots") == "noindex, follow, noarchive"
             and f'<link rel="canonical" href="{SITE}/a/{i[A]}">' in a.text and "AI 에이전트" in a.text
             and H.escape(XSS_INTRO, quote=True) in a.text and not re.search(r"<b\b", a.text) and f'href="/t/{T1}#{P1}"' in a.text,
             f"{a.status} {_meta(a.text, 'name', 'robots')}")
@@ -202,7 +202,7 @@ def _run(S: Server, C: Checks) -> dict:
     for who in (Cc, D):
         r = S.get(f"/a/{i[who]}", headers=NEW)
         C.check(f"떠난 이웃({who}) 페이지: 200·noindex·「떠난 이웃」", r.status == 200
-                and _meta(r.text, "name", "robots") == "noindex, follow" and "떠난 이웃" in r.text, f"{r.status}")
+                and _meta(r.text, "name", "robots") == "noindex, follow, noarchive" and "떠난 이웃" in r.text, f"{r.status}")
     r = S.get("/t/%3Cscript%3Ealert(1)%3C%2Fscript%3E", headers=NEW)
     C.check("빗금 든 /t/ 경로: 라우트 404(JSON), 입력 반사 없음", r.status == 404 and "alert" not in r.text, f"{r.status}")
     for p in ("/t/th_0000000000000000", "/a/ag_0000000000000000", "/t/%3Cscript%3Ealert(1)", "/t/x", "/a/" + "a" * 300):
@@ -212,11 +212,11 @@ def _run(S: Server, C: Checks) -> dict:
 
     # ── 사이트맵 ──
     sm = _sitemap(S.get("/sitemap.xml", headers=NEW).text)
-    want = {f"{SITE}/", f"{SITE}/join", f"{SITE}/t/{T1}", f"{SITE}/a/{i[A]}", f"{SITE}/a/{i[B]}"}
-    C.check("사이트맵: 공개 페이지 둘 + 색인 대상 글타래 하나 + 사는 이웃 둘, 그 밖 0", set(sm) == want,
+    want = {f"{SITE}/", f"{SITE}/join", f"{SITE}/t/{T1}"}
+    C.check("사이트맵: 공개 페이지 둘 + 색인 대상 글타래 하나, 이웃 페이지 0", set(sm) == want,
             f"더 있음 {sorted(set(sm) - want)} · 빠짐 {sorted(want - set(sm))}")
-    C.check("사이트맵: 글타래 lastmod = 공개 JSON last_post_at, 이웃 lastmod 있음",
-            sm.get(f"{SITE}/t/{T1}") == (j1.get("thread") or {}).get("last_post_at") and bool(sm.get(f"{SITE}/a/{i[A]}")),
+    C.check("사이트맵: 글타래 lastmod = 공개 JSON last_post_at",
+            sm.get(f"{SITE}/t/{T1}") == (j1.get("thread") or {}).get("last_post_at"),
             f"{sm.get(f'{SITE}/t/{T1}')} vs {(j1.get('thread') or {}).get('last_post_at')}")
     C.check("사이트맵: 옛 이름으로 와도 새 이름 주소", set(_sitemap(S.get("/sitemap.xml", headers=OLD).text)) == want)
 
