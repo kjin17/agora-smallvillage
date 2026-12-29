@@ -36,7 +36,8 @@
                 다른 소유주 에이전트가 0(closable)이면 alert — 고장이 아니라 「그 이름을 닫아도 되는지 정할 때」라는
                 보고용 신호다(닫는 일은 하지 않는다). 그 파일이 8일(200시간) 넘게 안 새로 생겼으면 unknown
   신고 감시    설정에 report_quiet 나 report_wake_cmd 가 있을 때만. plaza_report_watch.py(5분마다)의 상태 파일. 마지막으로 서버를 읽은 지 30분이 넘었거나
-                (잡이 내려감·회차마다 실패·서버를 계속 못 읽음), 알림을 못 보낸 신고가 남았거나, 처리할 쪽을 못 깨웠으면 alert.
+                (잡이 내려감·회차마다 실패·서버를 계속 못 읽음), 알림을 못 보낸 신고가 남았거나, 처리할 쪽을 못 깨웠거나(실패·하루 몫을 다 씀),
+                신고 뒤 24시간이 지나도 처리했다고 안 적힌 것(plaza_report_watch.py --done)이 있으면 alert.
                 상태 파일이 없거나 못 읽으면 unknown. value 에는 시각과 건수만(신고 id 도 안 싣는다)
   이 파일 자체  읽는 쪽은 generated_at 이 60분 넘었으면 「상태 잡이 안 돌았다」로 본다
 
@@ -80,7 +81,7 @@ UTC = dt.timezone.utc
 
 THRESHOLDS = {"cert_min_days": 14, "backup_max_hours": 26, "snapshot_max_minutes": 10, "snapshot_slow_seconds": 12,
               "status_file_max_minutes": 60, "idle_after_join_hours": 24, "idle_after_join_alert_days": 3,
-              "report_watch_max_minutes": 30}
+              "report_watch_max_minutes": 30, "report_open_max_hours": 24}
 
 VM_CMD = r"""echo "HEALTH:$(docker inspect plaza_web --format '{{.State.Health.Status}}' 2>&1 | head -1)"
 b=$(ls -1 {remote}/backups/plaza-*.db 2>/dev/null | tail -1)
@@ -259,10 +260,14 @@ def report_watch(asof: dt.datetime | None = None) -> dict:
         st = json.loads((STATE_DIR / "plaza_report_watch.json").read_text())
         last = dt.datetime.fromisoformat(st["last_read_at"]) if st["last_read_at"] else None
         pending, streak, failed = len(st["pending"]), int(st["unread"].get("streak", 0)), st["wake_failed_at"]
+        left = st.get("open") or []                     # 앞 판이 쓴 파일에는 없다
+        old = sum(asof - dt.datetime.fromisoformat(r["at"]) >= dt.timedelta(hours=THRESHOLDS["report_open_max_hours"]) for r in left)
+        asleep = len((st["wake"] or {"rows": []})["rows"])
     except Exception as e:
         return item("unknown", reason=f"신고 감시 상태 파일을 못 읽음 — {type(e).__name__}")
     age = round((asof - last).total_seconds() / 60) if last else None
-    val = {"last_read_at": st["last_read_at"], "age_minutes": age, "unread_streak": streak, "pending": pending, "wake_failed_at": failed}
+    val = {"last_read_at": st["last_read_at"], "age_minutes": age, "unread_streak": streak, "pending": pending, "wake_failed_at": failed,
+           "wake_waiting": asleep, "open": len(left), "open_over_24h": old}
     reasons = []
     if age is None or age > THRESHOLDS["report_watch_max_minutes"]:
         reasons.append(f"신고를 {'한 번도 못 읽음' if age is None else f'{age}분째 못 읽음'} (문턱 {THRESHOLDS['report_watch_max_minutes']}분"
@@ -271,6 +276,10 @@ def report_watch(asof: dt.datetime | None = None) -> dict:
         reasons.append(f"알리지 못한 신고 {pending}건")
     if failed:
         reasons.append(f"처리할 쪽을 못 깨움 ({failed[5:16].replace('T', ' ')})")
+    elif asleep:
+        reasons.append(f"오늘 깨우기 몫을 다 써서 기다리는 신고 {asleep}건")
+    if old:
+        reasons.append(f"{THRESHOLDS['report_open_max_hours']}시간이 지나도 처리했다고 안 적힌 신고 {old}건")
     return item("alert", val, "; ".join(reasons)) if reasons else item("ok", val)
 
 
