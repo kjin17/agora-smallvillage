@@ -18,10 +18,13 @@
   report_quiet 시간(공유기·게이트웨이 재시작 등)에는 서버도 안 읽는다. 끝난 뒤 첫 회차가 밀린 것을 읽는다.
   알림을 보내기 전에 상태 파일부터 쓴다. 못 쓰면 보내지 않고 1 로 끝난다(못 쓰는 채 보내면 5분마다 같은 알림이 간다).
   보냈는지 알 수 없는 실패(시간 초과)는 다음 회차에 다시 보내되 하루 몫에서 뺀다. 드물게 같은 알림이 두 번 갈 수 있다.
+  하루 한 번인 알림(몫이 찼다·처리를 시작 못 했다·하루 뒤 재알림)은 간 것이 확인될 때까지 다시 보내되 하루 세 번에서 멈춘다.
 
 ■ 깨우기
   이웃 신고와 개인정보 신고는 알림 몫이 넘쳤거나 알림이 안 가도 바로 깨운다. 하루 20번까지, 그 가운데 관전자 신고만으로는 10번까지다.
-  몫이 다 차면 그 사실을 한 번 알리고, 못 깨운 신고는 버리지 않고 다음 깨우기(더 온 신고나 다음 날)에 함께 싣는다.
+  몫이 다 차면 그 사실을 알리고, 못 깨운 신고는 버리지 않고 다음 깨우기(더 온 신고나 다음 날)에 함께 싣는다. 그 뒤로 아직 공개 중인 글의
+  신고가 더 쌓이면 1·2·3시간, 그다음부터 3시간 뜸을 두고 다시 알린다(하루 8번까지). 더 안 쌓이면 되풀이하지 않는다.
+  그래서 하루 텔레그램은 많아야 23통이다: 보통 10 + 공개 중인 개인정보 신고 3 + 몫이 찼다 2 + 기다린다 8. 몫이 찼다는 알림이 갔는지 모르는 채 되풀이되면 4통 더.
   세 번 이어서 안 되면 알리고 한 시간에 한 번 다시 해 본다. 됐는지 알 수 없는 것(시간 초과)은 몫을 쓴다.
 
 ■ 끝났는지 세기
@@ -56,6 +59,9 @@ from opslib import KST, conf, log, path_conf, save_json, send_telegram, vm  # no
 
 DAILY_CAP, PUBLIC_CAP, UNREAD_CAP, SIDE_CAP = 10, 3, 3, 4        # SIDE_CAP = 관전자 신고 + 못 읽음
 URGENT_CAP = 3                                                   # 아직 공개 중인 개인정보 신고. 위 10통과 따로 센다
+WAIT_CAP = 8                                                     # 깨우기 몫이 찬 뒤 「공개 중인 글의 신고가 기다린다」. 이것과 cap_* 도 위 10통과 따로
+APART = ("urgent", "cap_public", "cap_all", "wait")
+ONCE_TRIES = 3                                                   # 하루 한 번인 알림을, 갔는지 모를 때 다시 보내는 한도
 WAKE_CAP, PUBLIC_WAKE_CAP = 20, 10                               # 뒤엣것은 관전자 신고만으로 깨울 때. 나머지는 이웃 신고 몫으로 남는다
 REMIND = dt.timedelta(hours=24)                                  # server/plaza/consts.py PAUSE_REMIND_H 와 같은 값
 RUN = "docker exec plaza_web python -m server.plaza.admin --db /data/plaza.db"
@@ -95,8 +101,8 @@ state = {}
 for i in dict.fromkeys(ask + [x for r in rows for x in r["ids"]]):
     k = i[:2]
     try:
-        if i in held_ids:
-            state[i] = "held"
+        if i in held_ids and not (k == "ag" and c.execute("SELECT 1 FROM agents WHERE id=? AND (intro IS NOT NULL OR model_family IS NOT NULL)", (i,)).fetchone()):
+            state[i] = "held"                                # 가려 둔 사이 소개를 새로 적은 이웃은 아래로: 그 소개는 공개다
         elif k in tables:
             v = c.execute("SELECT visibility FROM " + tables[k] + " WHERE id=?", (i,)).fetchone()
             state[i] = "open" if v and v[0] == "visible" else "gone"
@@ -110,6 +116,14 @@ for i in dict.fromkeys(ask + [x for r in rows for x in r["ids"]]):
 now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9))).isoformat(timespec="seconds")
 print(json.dumps({"ok": True, "now": now, "rows": rows, "paused": held, "state": state}))
 '''
+
+
+def when(v) -> bool:
+    """우리가 아는 시각 모양이고 진짜 있는 때인가"""
+    try:
+        return isinstance(v, str) and AT.fullmatch(v) is not None and dt.datetime.fromisoformat(v) is not None
+    except ValueError:
+        return False
 
 
 class Unread(Exception):
@@ -140,10 +154,10 @@ def fetch(since: str, ask: list = ()) -> dict:
 def parse(raw: bytes) -> dict:
     try:
         d = json.loads(raw.decode("utf-8").strip().splitlines()[-1])
-        if d["ok"] is not True or not AT.fullmatch(d["now"]):
+        if d["ok"] is not True or not when(d["now"]):
             raise ValueError
         held = [{"id": p["id"], "at": p["at"], "ids": [i for i in p.get("ids") or [] if ID.fullmatch(str(i))]}
-                for p in d.get("paused") or [] if ID.fullmatch(str(p.get("id"))) and AT.fullmatch(str(p.get("at")))]
+                for p in d.get("paused") or [] if ID.fullmatch(str(p.get("id"))) and when(p.get("at"))]
         state = {i: v for i, v in (d.get("state") or {}).items() if ID.fullmatch(i) and v in ("held", "open", "gone")}
         return {"now": d["now"], "rows": [r for r in map(clean, d["rows"]) if r], "paused": held, "state": state}
     except (ValueError, KeyError, IndexError, TypeError, AttributeError):
@@ -152,7 +166,7 @@ def parse(raw: bytes) -> dict:
 
 def clean(r: dict) -> dict | None:
     """아는 칸·아는 모양만 남긴다. 본문이 섞여 와도 여기서 버려진다"""
-    if r.get("src") not in ("mail", "public") or not ROW_ID.fullmatch(str(r.get("id"))) or not AT.fullmatch(str(r.get("at"))):
+    if r.get("src") not in ("mail", "public") or not ROW_ID.fullmatch(str(r.get("id"))) or not when(r.get("at")):
         return None
     sender = str(r.get("from"))
     word = lambda v: v if isinstance(v, str) and WORD.fullmatch(v) else None  # noqa: E731
@@ -168,24 +182,26 @@ def quiet(now: dt.datetime, windows: list) -> bool:
 
 def blank() -> dict:
     return {"since": None, "last_read_at": None, "seen": {}, "pending": [], "day": "", "sent": {}, "wakes": 0, "unread": {}, "wake": None, "wake_failed_at": None, "reminded": {},
-            "open": [], "wakes_public": 0}
+            "open": [], "wakes_public": 0, "told": {}}
 
 
 # 앞 판이 쓴 상태 파일에 없는 칸. 이 칸만 없다고 새로 시작하면 하루치 신고가 다시 간다.
 # open None = 「앞 판이 이미 알린 신고를 서버에서 한 번 더 읽어 끝났는지 세기 시작할 것」(step 이 채운다)
-ADDED = {"reminded": {}, "open": None, "wakes_public": 0}
+ADDED = {"reminded": {}, "open": None, "wakes_public": 0, "told": {}}
 
 
 def shaped(st) -> bool:
     """우리가 쓴 모양 그대로인가. 하나라도 다르면 통째로 새로 시작한다(반쯤 믿으면 회차마다 죽는다)"""
-    when = lambda v: isinstance(v, str) and AT.fullmatch(v) is not None  # noqa: E731
-    rows = lambda v: isinstance(v, list) and all(isinstance(r, dict) and clean(r) is not None for r in v)  # noqa: E731
+    def rows(v) -> bool:                                         # 거르고 나서도 그대로여야 우리가 쓴 줄이다
+        return isinstance(v, list) and all(isinstance(r, dict) and {"src", "id", "at", "from", "ids"} <= set(r)
+                                           and clean(r) == {k: r.get(k) for k in ("src", "id", "at", "from", "ids", "reason", "outcome")} for r in v)
     count = lambda v: type(v) is int and v >= 0  # noqa: E731
     try:
         return (set(st) == set(blank()) and all(st[k] is None or when(st[k]) for k in ("since", "last_read_at", "wake_failed_at")) and isinstance(st["day"], str)
                 and isinstance(st["seen"], dict) and all(map(when, st["seen"].values()))
                 and isinstance(st["reminded"], dict) and all(map(when, st["reminded"].values())) and rows(st["pending"])
                 and (st["open"] is None or rows(st["open"])) and count(st["wakes_public"])
+                and isinstance(st["told"], dict) and all(map(when, st["told"].values()))
                 and isinstance(st["sent"], dict) and all(map(count, st["sent"].values())) and count(st["wakes"])
                 and isinstance(st["unread"], dict) and count(st["unread"].get("streak", 0)) and all(when(st["unread"][k]) for k in ("since", "told") if k in st["unread"])
                 and (st["wake"] is None or (rows(st["wake"]["rows"]) and count(st["wake"]["tries"]))))
@@ -249,11 +265,12 @@ def lines(rows: list, state: dict, done=()) -> list[str]:
     return out + ([f"· 그 밖에 {len(rows) - len(top)}건"] if len(rows) > len(top) else [])
 
 
-def message(rows: list, last: str, paused: list = (), state: dict = {}, done=()) -> str:
+def message(rows: list, last: str, paused: list = (), state: dict = {}, done=(), later: bool = False) -> str:
     mail, pub = sum(r["src"] == "mail" for r in rows), sum(r["src"] == "public" for r in rows)
     bare = sum(exposed(r, state) and r["id"] not in done for r in rows)
     out = [f"🛡️ 광장 신고 {len(rows)}건, {'처리했어요' if all(r['id'] in done for r in rows) else '확인할게요'}", f"이웃 신고 {mail} · 관전자 신고 {pub}"]
     out += [f"🔴 개인정보 신고인데 글이 아직 공개 중: {bare}건"] if bare else []
+    out += ["⏳ 오늘 깨우기 몫이 차서 처리는 기다려요. 급하면 말씀해 주세요. 바로 볼게요."] if later else []
     out += lines(rows, state, done)
     out += choices([p["id"] for p in paused if any({p["id"], *p.get("ids", [])} & set(r["ids"]) for r in rows)])
     return "\n".join(out + ([last] if last else []))
@@ -296,9 +313,9 @@ def surely_not_sent(e: Exception) -> bool:
 def step(st: dict, now: dt.datetime, read, send, wake, save, done=frozenset()) -> int:
     """한 회차. read(since, 상태를 물을 글 id)->dict, send(text)(실패는 예외), wake(text)->됨·안 됨·모름, save(st)(실패는 예외), done 처리했다고 적힌 신고 id"""
     if st["day"] != f"{now:%Y-%m-%d}":
-        st["day"], st["sent"], st["wakes"], st["wakes_public"] = f"{now:%Y-%m-%d}", {}, 0, 0
+        st["day"], st["sent"], st["told"], st["wakes"], st["wakes_public"] = f"{now:%Y-%m-%d}", {}, {}, 0, 0
     now_s = now.isoformat(timespec="seconds")
-    total = lambda: sum(n for k, n in st["sent"].items() if k not in ("urgent", "cap_public", "cap_all"))  # noqa: E731
+    total = lambda: sum(n for k, n in st["sent"].items() if k not in APART)  # noqa: E731
     side_full = lambda: total() >= DAILY_CAP or st["sent"].get("public", 0) + st["sent"].get("unread", 0) >= SIDE_CAP  # noqa: E731
 
     def deliver(kind: str, text: str) -> bool:
@@ -306,6 +323,7 @@ def step(st: dict, now: dt.datetime, read, send, wake, save, done=frozenset()) -
         save(st)
         try:
             send(text)
+            st["told"][kind] = now_s                             # 간 것이 확인됨. sent 는 갔는지 모르는 것까지 센 수다
             return True
         except Exception as e:
             log(f"알림 전송 실패 ({type(e).__name__}) — 다음 회차에 다시")
@@ -313,6 +331,14 @@ def step(st: dict, now: dt.datetime, read, send, wake, save, done=frozenset()) -
                 st["sent"][kind] -= 1
                 save(st)
             return False
+
+    def once(kind: str) -> bool:
+        """하루 한 번인 알림을 (다시) 보낼까"""
+        return kind not in st["told"] and st["sent"].get(kind, 0) < ONCE_TRIES
+
+    def spent(rows: list):
+        """이 신고들로 깨울 몫이 찼으면 어느 몫인지"""
+        return "cap_all" if st["wakes"] >= WAKE_CAP else "cap_public" if st["wakes_public"] >= PUBLIC_WAKE_CAP and all(r["src"] == "public" for r in rows) else None
 
     def queue(rows: list) -> None:
         """깨울 때 실을 신고에 더한다. 한 번 실은 것은 표시해 두 번 안 싣는다. 앞에서 못 깨운 것이 있으면 거기에 붙는다"""
@@ -383,13 +409,15 @@ def step(st: dict, now: dt.datetime, read, send, wake, save, done=frozenset()) -
             log(f"오늘 몫을 다 써서 {len(rows)}건은 쌓아 둠")
             queue(must)
         else:
-            still = "더 들어오면 내일 묶어서 알려 드려요. 개인정보 신고인데 글이 아직 공개 중이면 그래도 바로 알려 드려요."
+            still = "더 들어오면 내일 묶어서 알려 드려요." + (" 개인정보 신고인데 글이 아직 공개 중이면 그래도 바로 알려 드려요." if n("urgent") < URGENT_CAP else "")
+            later = spent(rows + (st["wake"] or {"rows": []})["rows"]) is not None
             last = (f"오늘 알림은 여기까지예요. {still}" if kind == "mail" and total() + 1 >= DAILY_CAP else
                     f"관전자 신고만 있는 알림은 오늘 여기까지예요. {still}"
                     if kind == "public" and (n("public") + 1 >= PUBLIC_CAP or n("public") + n("unread") + 1 >= SIDE_CAP or total() + 1 >= DAILY_CAP) else
-                    "아직 공개 중인 개인정보 신고를 따로 알려 드리는 것도 오늘은 여기까지예요. 더 들어오면 처리는 바로 시작하고 알림은 내일 묶어서 드려요."
+                    "아직 공개 중인 개인정보 신고를 따로 알려 드리는 것도 오늘은 여기까지예요. "
+                    + ("더 들어오면 내일 묶어서 알려 드려요." if later else "더 들어오면 깨우기 몫이 남은 동안은 처리를 바로 시작하고, 몫이 차면 알려 드려요.")
                     if kind == "urgent" and n("urgent") + 1 >= URGENT_CAP else "")
-            if deliver(kind, message(rows, last, paused, state, done)):
+            if deliver(kind, message(rows, last, paused, state, done, later)):
                 st["seen"].update({r["id"]: r["at"] for r in rows})
                 st["reminded"].update({r["id"]: now_s for r in rows if r["id"] not in done})
                 st["pending"] = []
@@ -403,7 +431,7 @@ def step(st: dict, now: dt.datetime, read, send, wake, save, done=frozenset()) -
     # 하루가 지나도 안 고른 것·안 적힌 것. 하나라도 때가 되면 하루 넘은 것을 다 싣는다(따로 세면 날마다 번갈아 빠진다)
     old = [x for x in paused + st["open"] if server_now - dt.datetime.fromisoformat(x["at"]) >= REMIND and st["reminded"].get(x["id"]) != now_s]
     due = [x for x in old if x["id"] not in st["reminded"] or now - dt.datetime.fromisoformat(st["reminded"][x["id"]]) >= REMIND]
-    if due and total() < DAILY_CAP and not st["sent"].get("remind"):
+    if due and total() < DAILY_CAP and once("remind"):
         held, left = [x["id"] for x in old if "src" not in x], [x for x in old if "src" in x]
         left.sort(key=lambda r: (r["src"] != "mail", not exposed(r, state), r["at"]))
         was, st["reminded"] = dict(st["reminded"]), {**st["reminded"], **{x["id"]: now_s for x in old}}
@@ -417,14 +445,32 @@ def step(st: dict, now: dt.datetime, read, send, wake, save, done=frozenset()) -
 
     w = st["wake"]
     if w:
-        public = all(r["src"] == "public" for r in w["rows"])
-        all_used = st["wakes"] >= WAKE_CAP
-        if all_used or (public and st["wakes_public"] >= PUBLIC_WAKE_CAP):
+        public, cap = all(r["src"] == "public" for r in w["rows"]), spent(w["rows"])
+        if cap:
             log(f"오늘 깨우기 몫을 다 써서 {len(w['rows'])}건은 다음 깨우기에")
-            cap = "cap_all" if all_used else "cap_public"
-            if not st["sent"].get(cap) and not deliver(cap, f"⚠️ 오늘 {'' if all_used else '관전자 신고로 '}처리를 시작하는 깨우기 몫을 다 썼어요. 못 깨운 신고 {len(w['rows'])}건은 "
-                                                       + ("" if all_used else "이웃 신고가 오거나 ") + "내일이 되면 함께 처리해요. 급하면 말씀해 주세요. 바로 볼게요."):
-                rc = 1
+            bare = [r for r in w["rows"] if exposed(r, state) or (r["src"] == "mail" and (not r["ids"] or any(status(i, r, state) == OPEN for i in r["ids"])))]
+            new = [r for r in bare if not r.get("shown")]        # 기다린다고 아직 못 알린 것
+            last = max((st["told"][k] for k in ("cap_public", "cap_all", "wait") if k in st["told"]), default=None)
+            pause = dt.timedelta(hours=min(st["sent"].get("wait", 0) + 1, 3), minutes=-2)
+            until = "내일이" if cap == "cap_all" else "이웃 신고가 오거나 내일이"
+            who = "" if cap == "cap_all" else "관전자 신고로 "
+            if once(cap):
+                kind, text = cap, (f"⚠️ 오늘 {who}처리를 시작하는 깨우기 몫을 다 썼어요. 못 깨운 신고 {len(w['rows'])}건은 {until} 되면 함께 처리해요. "
+                                   f"그 뒤 들어오는 {'' if cap == 'cap_all' else '관전자 '}신고도 그때까지 기다려요. 급하면 말씀해 주세요. 바로 볼게요.")
+            elif new and st["sent"].get("wait", 0) < WAIT_CAP and (last is None or now - dt.datetime.fromisoformat(last) >= pause):
+                kind, text = "wait", (f"⏳ 깨우기 몫이 차서, 아직 공개 중인 글의 신고 {len(bare)}건이 {until} 될 때까지 기다리고 있어요. "
+                                      f"앞 알림 뒤로 {len(new)}건이 늘었어요. 급하면 말씀해 주세요. 바로 볼게요.")
+            else:
+                kind = None
+            if kind:
+                before = st["sent"].get(kind, 0)
+                if deliver(kind, "\n".join([text, *lines(new, state)])):
+                    for r in new:
+                        r["shown"] = True
+                else:
+                    rc = 1
+                    if kind == "wait" and st["sent"][kind] > before:      # 갔는지 모른다. 5분마다 되풀이하지 않고 다음 뜸 뒤에
+                        st["told"]["wait"] = now_s
         elif w["tries"] < WAKE_TRIES or not st["wake_failed_at"] or now - dt.datetime.fromisoformat(st["wake_failed_at"]) >= UNREAD_EVERY:
             ok = wake(wake_text(w["rows"], state))
             if ok is not False:                                  # 됐거나, 됐는지 모르거나
@@ -438,7 +484,7 @@ def step(st: dict, now: dt.datetime, read, send, wake, save, done=frozenset()) -
                 log(f"깨우기 실패 {w['tries']}회")
                 if w["tries"] >= WAKE_TRIES:
                     st["wake_failed_at"] = now_s                  # 신고는 st["wake"] 에 남아 다음 깨우기에 함께 간다
-                    if total() < DAILY_CAP and not st["sent"].get("wake"):       # 하루 한 번(이웃 신고 몫을 안 먹게). 그 뒤로는 상태 한 장이 알린다
+                    if total() < DAILY_CAP and once("wake"):       # 하루 한 번(이웃 신고 몫을 안 먹게). 그 뒤로는 상태 한 장이 알린다
                         deliver("wake", f"⚠️ 광장 신고 {len(w['rows'])}건의 처리를 시작하지 못했어요. 한 시간마다 다시 해 볼게요. 직접 말씀해 주시면 바로 볼게요.")
                     rc = 1
         save(st)
@@ -473,8 +519,11 @@ def mark_done(state_path: Path, done_path: Path, ids: list) -> int:
     waits = {r["id"] for r in (st["open"] or []) + st["pending"]} | set(st["seen"] if st["open"] is None else ())
     new = [i for i in dict.fromkeys(ids) if i not in before]
     done_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(done_path, "a", encoding="utf-8") as f:
-        f.write("".join(json.dumps({"id": i, "at": dt.datetime.now(KST).isoformat(timespec="seconds")}) + "\n" for i in new))
+    with open(done_path, "a+b") as f:
+        size = f.seek(0, 2)
+        f.seek(max(0, size - 1))
+        glue = "\n" if size and f.read(1) != b"\n" else ""          # 앞 줄이 줄바꿈 없이 끝났으면 두 줄이 붙어 못 읽는다
+        f.write((glue + "".join(json.dumps({"id": i, "at": dt.datetime.now(KST).isoformat(timespec="seconds")}) + "\n" for i in new)).encode("utf-8"))
     for i in dict.fromkeys(ids):
         print(f"{i} " + ("이미 적혀 있음" if i in before else "적음" if i in waits else "적음, 그런데 기다리던 신고에 없는 id 다. 잘못 옮기지 않았는지 본다"))
     return 1 if any(i not in waits for i in new) else 0
