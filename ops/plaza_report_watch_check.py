@@ -386,6 +386,17 @@ def combos(mod) -> dict:
         w.run(at(late), 65)
         out[f"신고 하나, 시간 초과 {late}분과 깨우기 실패가 겹쳐도 텔레그램이 돌아오면 한 시간 안에 한 통"] = len(w.sent) == 1 and f"{po(1)} 아직 공개 중" in w.sent[0][1]
     w = World(mod)
+    w.rows, w.wake_ok, w.send_error = [private(1, T0), private(2, at(300))], False, TimeoutError()
+    w.run(T0, 25)                                              # 시간 초과가 하루 세 번을 채움
+    w.send_error = None
+    w.run(at(25), 335)
+    w.send_error = urllib.error.URLError(ConnectionRefusedError())
+    w.run(at(360), 5)                                          # 알릴 회차에 딱 한 번 확실한 실패
+    w.send_error = None
+    w.run(at(365), 90)
+    first = next((t for t, x in w.sent if po(2) in x), None)
+    out["시간 초과가 세 번 쌓인 날에도 확실한 실패는 다음 회차에 바로 다시 보냄"] = first is not None and first <= at(370)
+    w = World(mod)
     w.rows, w.wake_ok, w.send_error = [private(1, T0)], False, TimeoutError()
     w.run(T0, 30)
     w.down, w.send_error = True, None

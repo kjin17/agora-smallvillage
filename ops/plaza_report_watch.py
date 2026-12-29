@@ -381,6 +381,7 @@ def step(st: dict, now: dt.datetime, read, send, wake, save, done=frozenset()) -
         if silent:
             out += [f"아직 따로 못 알린 신고 {len(silent)}건" + (" (지금 서버를 못 읽어 마지막으로 안 상태예요)" if stale else ""), *lines(silent, state)]
         before = st["sent"].get("wait", 0)
+        tried = st["told"].get("wait_try")
         st["told"]["wait_try"] = now_s
         if deliver("wait", "\n".join(out)):
             came_out(silent)
@@ -389,7 +390,10 @@ def step(st: dict, now: dt.datetime, read, send, wake, save, done=frozenset()) -
             return True
         if st["sent"]["wait"] > before:                          # 갔는지 모른다
             st["sent"]["unsure"] = st["sent"].get("unsure", 0) + 1
-            save(st)
+        else:
+            st["told"].pop("wait_try")
+            st["told"].update({"wait_try": tried} if tried else {})
+        save(st)
         return False
 
     def queue(rows: list) -> None:
