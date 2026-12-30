@@ -3,6 +3,7 @@
   python3 images/iso/build.py --bg <배경 폴더> --cut <캐릭터 조각 폴더> [더할 조각 폴더 …] [--sprout <새싹 조각 폴더>] [--vendor <상인 조각 폴더>] [--final]
   python3 images/iso/build.py --snack <물건 조각 폴더>       빵 가게 간식 셋(쿠키·붕어빵·조각 케이크)만 작은 그림으로. 지도 줄은 안 건드린다
   python3 images/iso/build.py --vendor <상인 조각 폴더>      노점 상인과 자리표(seats.json)만 새로 넣는다. 배경과 이웃 그림은 안 건드린다
+  python3 images/iso/build.py --umb <우산 조각 폴더> [더할 …]   비 오는 날 우산 든 모습(선 모습 한 칸, 걷기 여덟 칸)만. 뒤에 준 폴더의 같은 이름이 앞 것을 대신한다. 지도 줄과 다른 그림은 안 건드린다
   python3 images/iso/build.py --seats                     자리표(seats.json)만 새로 넣는다. 그림은 하나도 안 건드린다
 
 들어오는 것
@@ -15,9 +16,11 @@
   small/…                                                       명단·계기판 작은 그림(옛 그림을 160px 로)
   chars/<캐릭터>_s.webp(선 모습) _w.webp(걷기 여덟 칸) _a_<동작>.webp(동작 하나에 두 칸, 그 동작을 할 때 그 장만 받는다)
   chars/<캐릭터>_a_roll.webp, chars/snow_ball.webp                눈덩이를 미는 네 칸, 눈덩이 네 칸(굴릴 때만 받는다)
+  chars/<캐릭터>_us.webp _uw.webp                               우산 든 선 모습, 우산 든 걷기 여덟 칸(비 오는 날 그 이웃이 화면에 있을 때만 받는다)
   chars/bard_a.webp                                             이야기꾼은 동작을 쉬지 않고 바꿔 한 장으로
   chars/vendor_<상인>_s.webp _a_<동작>.webp                     노점 상인(geo.VENDORS). 동작은 VENDOR_ACTS 만 묶는다
   web/plaza.js 의 <iso-map> 줄                                  자리표·조각 자리·캐릭터 칸. 손으로 고치지 않는다
+  web/plaza.js 의 <iso-umb> 줄                                  우산 칸(--umb)
 --final: 가입 목록(chars/pool.json) 캐릭터 가운데 선 모습이 없거나 동작 열 가지 두 칸이 모자라면 실패(종료 코드 1). 공개 전에 이걸로 잰다
 """
 from __future__ import annotations
@@ -244,18 +247,42 @@ def snacks(cut):
     return sizes
 
 
+# 우산 조각의 배율(이웃의 걷기 조각과 같다. 폴더의 MANIFEST 에는 scale 이 없다)
+UMB_SCALE = .6195
+
+
+def umbrellas(cuts):
+    """비 오는 날 우산 든 모습: standumb_<누구>, walkumbf_<누구>_0~3, walkumbb_<누구>_0~3. 틀 크기와 발 자리는 조각마다 다르니 MANIFEST 를 따른다.
+    이웃의 다른 칸과 따로 적는다(<iso-umb>): 우산만 다시 묶어도 지도 줄이 안 바뀐다. 칸은 캐릭터마다 선 모습, 앞걸음 넷, 뒷걸음 넷"""
+    M = {}
+    for cut in cuts:
+        for k, v in json.loads((cut / "MANIFEST.json").read_text(encoding="utf-8"))["pieces"].items():
+            if re.match(r"(standumb|walkumb[fb])_", k):
+                M[k] = {"scale": UMB_SCALE, **v, "path": cut / v.get("file", f"{k}.png")}
+    for f in (OUT / "chars").glob("*_u[sw].webp"):
+        f.unlink()
+    who, cells, sizes = sorted(k[9:] for k in M if k.startswith("standumb_")), [], {}
+    for c in who:
+        s, sizes[f"{c}_us"], tall = sheet(M, [("standumb", f"standumb_{c}")], OUT / "chars" / f"{c}_us.webp", 86)
+        w, sizes[f"{c}_uw"], high = sheet(M, [(f"{k}_{i}", f"{k}_{c}_{i}") for k in ("walkumbf", "walkumbb") for i in range(4)], OUT / "chars" / f"{c}_uw.webp", 84)
+        if abs(high - tall) > .03:
+            sys.exit(f"{c}: 걷는 우산과 선 우산의 높이가 다름 {tall:.3f} {high:.3f}")
+        cells += [*s["p"].values(), *w["p"].values()]
+    return {"who": " ".join(who), "cells": columns(cells)}, sizes
+
+
 def read_map() -> dict:
     m = re.search(r"// <iso-map>[^\n]*\n\s*const ISO_MAP = (.*);\n", (REPO / "web" / "plaza.js").read_text(encoding="utf-8"))
     return json.loads(m.group(1)) if m else {}
 
 
-def write_map(doc) -> int:
+def write_map(doc, tag="iso-map", name="ISO_MAP") -> int:
     # 비밀 검사가 이중 대괄호를 위키 링크로 읽지 않게 사이를 띄운다
     js = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).replace("[[", "[ [").replace("]]", "] ]")
     P = REPO / "web" / "plaza.js"
-    src, n = re.subn(r"(// <iso-map>[^\n]*\n)[^\n]*\n", lambda m: m.group(1) + "  const ISO_MAP = " + js + ";\n", P.read_text(encoding="utf-8"), count=1)
+    src, n = re.subn(rf"(// <{tag}>[^\n]*\n)[^\n]*\n", lambda m: m.group(1) + f"  const {name} = " + js + ";\n", P.read_text(encoding="utf-8"), count=1)
     if n != 1:
-        sys.exit("web/plaza.js 에 <iso-map> 줄이 없음")
+        sys.exit(f"web/plaza.js 에 <{tag}> 줄이 없음")
     P.write_text(src, encoding="utf-8")
     return len(js.encode())
 
@@ -278,12 +305,18 @@ def main():
     ap.add_argument("--sprout", type=Path)
     ap.add_argument("--vendor", type=Path)
     ap.add_argument("--snack", type=Path)
+    ap.add_argument("--umb", type=Path, nargs="+")
     ap.add_argument("--seats", action="store_true")
     ap.add_argument("--final", action="store_true")
     a = ap.parse_args()
     if a.snack:
         print("간식 B:", snacks(a.snack))
         if not (a.bg or a.cut or a.vendor):
+            return
+    if a.umb:
+        doc, sz = umbrellas(a.umb)
+        print("우산 KB:", {k: round(v / 1000, 1) for k, v in sz.items()}, "합", round(sum(sz.values()) / 1000, 1), "· 우산 줄", write_map(doc, "iso-umb", "ISO_UMB"), "B")
+        if not (a.bg or a.cut or a.vendor or a.seats):
             return
     seats = json.loads((geo.HERE / "layout" / "seats.json").read_text(encoding="utf-8"))
     was = read_map()
@@ -375,8 +408,13 @@ def pack(chars) -> dict:
         if "h" in e:
             o["h"] = e["h"]
         out[c] = o
+    return {"chars": out, "cells": columns(cells)}
+
+
+def columns(cells) -> list:
+    """칸들 → 네 줄 [폭, 높이, 발 x × 10, 칸 아래 끝에서 발까지 × 10], 앞 칸과의 차이로"""
     cols = [[q[2] for q in cells], [q[3] for q in cells], [round(q[4] * 10) for q in cells], [round((q[3] - q[5]) * 10) for q in cells]]
-    return {"chars": out, "cells": [[b - a for a, b in zip([0] + v, v)] for v in cols]}
+    return [[b - a for a, b in zip([0] + v, v)] for v in cols]
 
 
 def runs(cells) -> list:
