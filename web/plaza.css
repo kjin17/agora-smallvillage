@@ -837,9 +837,9 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso .pz-narr.walking .pz-nbody { animation: none; }
 .pz-iso .pz-narr.slip .pz-ntag { visibility: hidden; }
 .pz-iso :is(.pz-spr, .pz-old) { position: absolute; display: block; background-repeat: no-repeat; }
-/* 우산 든 모습(비 오는 날): 우산은 누르기를 안 받는다. 누르는 자리는 몸 칸만(plaza.js isoSprite). --ht = 머리나 우산의 위 끝 */
-.pz-iso :is(.pz-spr, .pz-old)[data-pose*=umb] { pointer-events: none; }
-.pz-iso .pz-spr[data-pose*=umb]::after { content: ""; position: absolute; left: var(--ux); top: var(--uy); width: var(--uw); height: var(--uh); pointer-events: auto; }
+/* 우산 든 모습(비 오는 날): 우산은 누르기를 안 받는다. 누르는 자리는 몸 칸만(plaza.js isoSprite). 비옷 이웃의 개성 동작 umbrella_0·1 은 여기 안 든다. --ht = 머리나 우산의 위 끝 */
+.pz-iso :is(.pz-spr, .pz-old):is([data-pose=standumb], [data-pose^=walkumb]) { pointer-events: none; }
+.pz-iso .pz-spr:is([data-pose=standumb], [data-pose^=walkumb])::after { content: ""; position: absolute; left: var(--ux); top: var(--uy); width: var(--uw); height: var(--uh); pointer-events: auto; }
 .pz-iso .pz-shade { position: absolute; left: -29px; top: -15px; width: 64px; height: 30px; background: radial-gradient(closest-side, rgba(84, 54, 28, .42), rgba(84, 54, 28, .22) 50%, rgba(84, 54, 28, 0)); }
 /* 눈덩이(plaza.js isoRollDraw) */
 .pz-iso :is(.pz-roll, .pz-rtrack, .pz-rball) { position: absolute; left: 0; top: 0; pointer-events: none; background-repeat: no-repeat; }

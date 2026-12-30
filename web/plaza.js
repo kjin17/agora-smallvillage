@@ -1224,16 +1224,17 @@
     const step = !!f.walking !== !!f.strode;
     f.strode = !!f.walking;
     if (step) f.strodeAt = ts;
-    if (!C.us || (!UMB.wet && !f.umb)) { f.umbDue = false; return; }
+    f.umbDue = false;
+    if (!C.us) return;
     const c = f.isoChar, x = f.pos[0], y = f.pos[1], V = UMB.V, off = f.fsm === "doze" || isoSeated(f);
     const near = !document.hidden && f.shown && !f.crowd && distOf(x) === UMB.d && !!V && x > V.left - UMB_MARGIN && x < V.right + UMB_MARGIN && y > V.top - UMB_MARGIN && y < V.bottom + UMB_MARGIN;
+    if (!near || !f.spr.dataset.pose) f.seen = null; else if (f.seen == null) f.seen = ts;
+    if (!UMB.wet && !f.umb) return;
     let want = UMB.wet && !off && !UMB.snack.has(f.id) && !f.snack;
     if (want && near) isoWant(c, "us");
     // 우산 걸음 장이 늦거나 못 오면 우산 없이 지금 걷기로(선 모습으로 미끄러지지 않게). 그 장은 처음 걸을 때 청한다
-    const us = isoUrl(c, "us"), uw = isoUrl(c, "uw"), lame = ISO_SHEET.bad.has(uw) || (ISO_SHEET.wait.has(uw) && (f.walking ? ts - f.strodeAt > UMB_WAIT : !f.umb));
+    const us = isoUrl(c, "us"), uw = isoUrl(c, "uw"), lame = ISO_SHEET.bad.has(uw) || (ISO_SHEET.wait.has(uw) && (!f.umb || (f.walking && ts - f.strodeAt > UMB_WAIT)));
     if (want && (lame || !ISO_SHEET.ok.has(us))) want = false;
-    if (!near || !f.spr.dataset.pose) f.seen = null; else if (f.seen == null) f.seen = ts;
-    f.umbDue = false;
     if (want === !!f.umb) return;
     if (S.motion && !off && !step && !(f.walking && lame) && f.seen != null && ts - f.seen > UMB_NEW) { f.umbDue = true; return; }
     f.umb = want;
