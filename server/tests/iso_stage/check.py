@@ -1,6 +1,6 @@
 """입체 무대 (2026-12-26, docs/design/motion-and-map.md 6절). 헤드리스 Chromium 으로 정적 사본을 띄워 잰다.
 
-  python3 -m server.tests.iso_stage.check [--work <폴더>] [--capture <폴더>] [--only map|occ|crowd|touch|sky|det|walk|stall|motion|look|narr|cut|hang|act|roll|doing|blink|home|flat|load|open|shop|snack|mix|spread] [--flat-before <커밋>]
+  python3 -m server.tests.iso_stage.check [--work <폴더>] [--capture <폴더>] [--only map|occ|crowd|touch|sky|det|walk|stall|motion|look|narr|cut|hang|act|roll|doing|blink|home|flat|load|open|shop|snack|mix|spread|umb] [--flat-before <커밋>]
 
 기대값은 화면 코드가 아니라 렌더 배치(images/iso/layout)와 물건 마스크(images/iso/mask)에서 파이썬으로 따로 셈한다.
  M1 물건 자리·조각 네모 = 배치에서 셈한 값(1 px 안), 구역·장소가 빠짐없이 있음
@@ -59,6 +59,8 @@
  Z1~Z11 나눠 세우기(6.9): Z1 세 동네에 고르게, Z2 세 시간 앞뒤, Z3 누가 봐도 같은 자리, Z4 새 이웃 하나에 옮기는 앞사람 둘 안, Z5 붐비면 오래된 이웃부터(말풍선 이웃은 그대로), Z6 문으로 걸어서,
     Z7 40명까지 겹침 0(자리는 배치에서 따로 셈), Z8 툴팁·창·작은 지도, Z9 하루 두세 번 저마다 다른 때·밤에는 0,
     Z10 나눠 선 이웃 때문에 꺼지는 물건 이름표 0(자리표의 이름표 네모는 화면과 견줌). Z11 이야기꾼의 말풍선·몸이 물건 이름표와 행사 안내를 덮은 것 0, 누르면 맞는 창(연출 끔·움직임 줄이기·연출 켬). 자 검사: 이름표를 가리는 자리부터 쓰는 사본, 연출 끔에서 서로 안 비키는 사본, 나누기 끔, 창마다 다른 자리, 하나 늘면 모두 옮김, 말풍선 이웃도 옮김, 순간 이동, 안 비킴, 같은 때 옮김
+ U1~U12 비 오는 날 우산(6.6): U1 그림과 지도, U2 날씨마다 맞는 모습·맑은 날 청한 그림 0, U3 앞걸음과 뒷걸음, U4 글자는 우산 위로, U5 우산이 남의 얼굴을 덮은 것 0, U6 누르는 자리는 몸 그대로, U7 그림을 못 받으면 지금 걷기로,
+    U8 비가 오고 그칠 때는 걸음을 떼며, U9 연출 끔은 선 우산 한 칸, U10 폰이 받는 양 +150 KB 안, U11 우산 든 동안 개성 동작 0, U12 간식 든 이웃·다시 보기·납작한 무대. 묶음마다 자 검사
  P1 구역 열·장소 여섯 모두 그림과 이름표 어느 쪽을 눌러도 창이 열린다(PC), 폰은 확대해서 그림을 두드려
 """
 from __future__ import annotations
@@ -3080,11 +3082,345 @@ def spread_checks(b, work, errs):
     C.check("Z11", "자 검사: 연출 끔에서 이름표와 말풍선이 서로 안 비키는 사본(앞 판)은 걸린다", len(x["덮임"]) > 0 and len(x["안 맞는 창"]) > 0, str(short(x)))
 
 
+# ───────────────────────── 비 오는 날 우산 (12-30, U) ─────────────────────────
+UMB = {"cat", "engineer", "messenger", "robot", "scribe", "philosopher", "detective", "astronomer", "penguin", "painter", "gardener", "merchant", "pilot"}      # 우산 그림이 있는 이웃. 화면의 목록을 읽지 않고 따로 적는다
+UMB_CELLS = ["standumb"] + [f"walkumb{d}_{i}" for d in "fb" for i in range(4)]
+# 우산이 화면 px 로 어디 있나: 그려진 칸의 위 끝에서 지붕 높이 0.42 m, 폭은 칸 폭. 얼굴 = 눈·입이 있는 데(키의 43~80%, 폭 42%)
+UMB_JS = """() => { const S = Plaza.stats(), k = Plaza.zoom.state().fit * Plaza.zoom.state().z, V = Plaza.zoom.box(), D = (x) => Math.floor((x + 1376) / 1376), d = ['west', 'center', 'east'].indexOf(S.district), bx = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+  const wr = document.getElementById('pzWrap').getBoundingClientRect();
+  return {k, wet: S.wx, wrap: [wr.left, wr.top, wr.right, wr.bottom], people: S.iso.people.filter((p) => D(p.at[0]) === d).map((p) => { const e = document.querySelector(`#pzFigures .pz-agent[data-id="${p.id}"]`), a = e.getBoundingClientRect(), h = parseFloat(e.style.getPropertyValue('--h')) * k, spr = bx(e.querySelector('.pz-spr')), on = String(p.pose).includes('umb'), m = (d === 1 ? 57.66 : 63.7) * k;
+      const t = e.querySelector('.pz-under'), b = e.querySelector('.pz-bubble'), hid = (q) => getComputedStyle(q).visibility === 'hidden';
+      return {id: p.id, char: p.char, pose: p.pose, on, walking: p.walking, bubble: !!p.bubble, own: p.own, act: p.act, x: a.left, y: a.top, h, seen: p.at[0] > V.left - 160 && p.at[0] < V.right + 160 && p.at[1] < V.bottom + 160, roof: on ? [spr[0], spr[1], spr[2], spr[1] + .42 * m] : null, body: [a.left - h * .3, a.top - h, a.left + h * .3, a.top],
+        face: [a.left - h * .21, a.top - h * .8, a.left + h * .21, a.top - h * .43], tag: hid(t) ? null : bx(t), side: p.tag, bub: b ? bx(b) : null, sign: [...e.querySelectorAll('.pz-typetag, .pz-quiet')].map(bx)[0] || null}; }),
+    signs: [...document.querySelectorAll('#pzThings .iso-l, #pzThings .pz-door')].filter((e) => !hid2(e)).map(bx), off: [...document.querySelectorAll(`#pzThings .iso-l[data-d]`)].filter((e) => e.classList.contains('off')).length};
+  function hid2(e) { return e.classList.contains('off') || getComputedStyle(e).visibility === 'hidden'; } }"""
+
+
+def umb_map(js: str | None = None) -> dict:
+    """우산 줄을 푼다 → {캐릭터: {칸: [폭, 높이, 발 x, 발 y]}}"""
+    from itertools import accumulate
+    js = js or (REPO / "web" / "plaza.js").read_text(encoding="utf-8")
+    U = json.loads(next(ln for ln in js.splitlines() if ln.startswith("  const ISO_UMB = "))[len("  const ISO_UMB = "):-1])
+    cells = [[w, h, x / 10, h - y / 10] for w, h, x, y in zip(*map(accumulate, U["cells"]))]
+    who = U["who"].split()
+    assert len(cells) == 9 * len(who), "우산 칸 수가 안 맞음"
+    return {c: dict(zip(UMB_CELLS, cells[i * 9:i * 9 + 9])) for i, c in enumerate(who)}
+
+
+def umb_faults(U) -> list:
+    """그림 크기 = 지도, 발끝 = 선 모습의 발끝(2.5px), 우산 끝이 걷는 동안 안 튐(칸 사이 4px, 화면 2px 쯤), 우산이 머리 위에 있음"""
+    M, bad = iso_map(), []
+    for c, p in U.items():
+        for kind, names in (("us", UMB_CELLS[:1]), ("uw", UMB_CELLS[1:])):
+            f = REPO / "images" / "gemini" / "iso" / "chars" / f"{c}_{kind}.webp"
+            size = (sum(p[n][0] + 2 for n in names), max(p[n][1] for n in names))
+            if not f.exists() or Image.open(f).size != size:
+                bad.append((c, kind, "그림 크기"))
+        st = M["chars"][c]["s"]["p"]["stand"]
+        s = p["standumb"]
+        if abs((s[1] - s[3]) - (st[3] - st[5])) > 2.5:
+            bad.append((c, "발끝", round((s[1] - s[3]) - (st[3] - st[5]), 1)))
+        for d in "fb":
+            tops = [p[f"walkumb{d}_{i}"][3] for i in range(4)]
+            if max(tops) - min(tops) > 4:
+                bad.append((c, d, "우산 끝이 튐", tops))
+        if s[3] < st[5] + 15:
+            bad.append((c, "우산이 머리 위에 없음"))
+    return bad
+
+
+def umb_open(b, d, errs, q, dev=PC, secs=8, rm=None, fail=None, at=None, wx=None):
+    """가짜 시계로 secs 초를 흘려 연 화면과, 그동안 청한 그림. wx 를 주면 날씨 깃발 대신 그 목록의 지금 값을 weather.json 으로 준다"""
+    url, srv = serve(d)
+    c = b.new_context(**{"locale": "ko-KR", "timezone_id": "Asia/Seoul", **({"reduced_motion": rm} if rm else {}), **dev})
+    g = c.new_page()
+    g.on("pageerror", lambda e: errs.append(str(e)[:200]))
+    g.asked = []
+    g.on("request", lambda r: g.asked.append(r.url.split("?")[0].split("/img/")[-1]) if "/img/" in r.url else None)
+    if fail:
+        g.route(fail, lambda r: r.fulfill(status=404, body=""))
+    if wx is not None:
+        g.route("**/public/weather.json*", lambda r: r.fulfill(body=json.dumps({"place": "서울", "weather": {"sky": wx[-1], "daylight": "day"}}), content_type="application/json"))
+    g.clock.install(time=at or dt.datetime.now(KST))
+    g.goto(f"{url}/?{q}")
+    g.wait_for_function("() => window.Plaza && Plaza.stats().mode && document.querySelector('#pzFigures .pz-agent')")
+    g.done = lambda: (c.close(), srv.shutdown())
+    umb_run(g, secs)
+    return g
+
+
+def umb_run(g, secs, each=None, ms=200):
+    for i in range(int(secs * 1000 / ms)):
+        g.clock.run_for(ms)
+        g.wait_for_timeout(18 if i < 40 or i % 5 == 0 else 3)      # 그림이 올 틈
+        if each:
+            each(g.evaluate(UMB_JS))
+
+
+umb_ask = lambda g: sorted({a.split("/")[-1][:-5] for a in g.asked if re.search(r"_u[sw]\.webp$", a)})
+deep = lambda a, b: max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1])) / max(1e-6, (b[2] - b[0]) * (b[3] - b[1]))      # b 의 몇이 덮였나
+
+
+def umb_cover(r) -> dict:
+    """선 이웃의 우산이 뒤에 선 이웃의 얼굴을 덮은 것, 이름표·말풍선·팻말이 제 우산에 걸친 것(위로 올라간 것만), 이름표·말풍선이 남의 얼굴을 덮은 것"""
+    P = [p for p in r["people"] if not p["walking"]]
+    out = {"우산이 남의 얼굴": [], "글자가 제 우산": [], "이름표가 남의 얼굴": [], "우산": sum(p["on"] for p in P)}
+    for a in P:
+        if a["roof"]:
+            out["우산이 남의 얼굴"] += [(a["char"], o["char"]) for o in P if o is not a and o["y"] < a["y"] and deep(a["roof"], o["face"]) > .03]
+            for k in ("tag", "bub", "sign"):
+                if a[k] and a[k][3] < a["y"] - a["h"] * .9 and (a["roof"][1] - a[k][3]) < -1.5 and over(a[k], a["roof"]):
+                    out["글자가 제 우산"].append((a["char"], k))
+        out["이름표가 남의 얼굴"] += [(a["char"], o["char"]) for o in P if o is not a and a["tag"] and deep(a["tag"], o["face"]) > .03]
+    return out
+
+
+def umb_checks(b, work, errs):
+    U = umb_map()
+    bad = umb_faults(U)
+    C.check("U1", "우산 그림 열세 명 × (선 모습 + 걷기 앞뒤 네 칸): 그림 크기 = 지도, 발끝이 선 모습과 같고(2.5px), 걷는 동안 우산 끝이 안 튄다", set(U) == UMB and not bad, f"{len(U)}명 · 어긋남 {bad[:4]}")
+    broke = umb_map()
+    broke["cat"]["walkumbf_2"][3] -= 12
+    C.check("U1", "자 검사: 한 칸의 우산을 12px 내린 지도는 「튐」", [q[:2] for q in umb_faults(broke)] == [("cat", "f")], str(umb_faults(broke)[:2]))
+
+    # U2 날씨마다
+    fn = crowd(14, "board", 14, 0)
+
+    def sky(w, subs=(), q="mode=now&motion=1", **kw):
+        g = umb_open(b, cut(work, "umb-sky", fn, PACK + list(subs)), errs, f"{q}&weather={w}", **kw)
+        r = g.evaluate(UMB_JS)
+        got = {"든": sorted(p["char"] for p in r["people"] if p["on"]), "안 든": sorted(p["char"] for p in r["people"] if p["char"] in UMB and p["seen"] and not p["on"] and not p["act"]), "남이 든": [p["char"] for p in r["people"] if p["on"] and p["char"] not in UMB], "청함": umb_ask(g)}
+        g.done()
+        return got
+    wet = {w: sky(w) for w in ("rain-day", "rain-night", "storm-day")}
+    C.check("U2", "비 낮·비 밤·뇌우: 화면의 우산 그림 있는 이웃은 모두 우산을 들고, 비옷 이웃(rainwalker)은 그대로", all(len(v["든"]) >= 10 and not v["안 든"] and not v["남이 든"] for v in wet.values()), str({k: (len(v["든"]), v["안 든"], v["남이 든"]) for k, v in wet.items()}))
+    dry = {w: sky(w) for w in ("clear-day", "cloudy-day", "fog-day", "snow-day", "snow-night", "off")}
+    C.check("U2", "맑음·구름·안개·눈·날씨 없음: 우산 0, 우산 그림을 청한 적 0", all(not v["든"] and not v["청함"] for v in dry.values()), str({k: (len(v["든"]), len(v["청함"])) for k, v in dry.items()}))
+    x = sky("clear-day", [('S.wx.sky === "rain" ||', 'S.wx.sky === "clear" ||')])
+    y = sky("rain-day", [("if (want && near) isoWant(c, \"us\");", "")])
+    C.check("U2", "자 검사: 맑은 날에도 드는 사본은 우산과 청함이 있고, 그림을 안 청하는 사본은 비가 와도 0", bool(x["든"] and x["청함"]) and not y["든"], f"{len(x['든'])}·{len(x['청함'])} / {len(y['든'])}")
+
+    # U3 걷기: 위로 가면 뒷걸음 우산, 아래로 가면 앞걸음 우산, 네 칸을 다 쓴다. 설 때도 우산을 든 채다
+    def stroll(subs=(), who="robot"):
+        g = umb_open(b, cut(work, "umb-walk", fn, PACK + list(subs)), errs, "mode=now&motion=1&weather=rain-day")
+        me = g.evaluate("(c) => Plaza.stats().iso.people.find((p) => p.char === c).id", who)
+        out = {}
+        for name, a, z in (("위", [1000, 700], [1000, 560]), ("아래", [1000, 560], [1000, 700])):
+            g.evaluate("([i, a, z]) => Plaza.place(i, a[0], a[1], z)", [me, a, z])
+            seen = []
+            umb_run(g, 2.2, lambda r: seen.extend((p["pose"], p["walking"]) for p in r["people"] if p["id"] == me), 60)
+            out[name] = {p for p, w in seen[4:] if w}
+            out[name + " 도중 맨손"] = sum("umb" not in str(p) for p, _ in seen)
+        g.done()
+        return out
+    s = stroll()
+    want = lambda v: v["위"] == {f"walkumbb_{i}" for i in range(4)} and v["아래"] == {f"walkumbf_{i}" for i in range(4)} and not v["위 도중 맨손"] and not v["아래 도중 맨손"]
+    C.check("U3", "위로 걸으면 뒷걸음 우산 네 칸, 아래로 걸으면 앞걸음 우산 네 칸, 도중에 맨손 0", want(s), str(s))
+    s = stroll([('`walk${f.umb ? "umb" : ""}', '`walk${""}')])
+    C.check("U3", "자 검사: 걸을 때 우산을 잊는 사본은 걸린다", not want(s), str(s))
+
+    # U4·U5 글자와 얼굴: 게시판에 몰린 열넷(말풍선 셋), 나눠 선 서른 명 × 세 동네 × PC·폰
+    def boards(subs=(), few=False):
+        tot = {"화면": 0, "우산": 0, "우산이 남의 얼굴": [], "글자가 제 우산": [], "이름표가 남의 얼굴": []}
+        R = random.Random(12)
+        thirty = [(R.choice(["board", "fountain", "board", "market"]), R.uniform(.2, 20), i % 6 == 0) for i in range(30)]
+        for nm, make, sub in (("몰림", crowd(14, "board", 14, 5), PACK), ("서른", folk(thirty), [])):
+            d = cut(work, "umb-lab", make, list(sub) + list(subs))
+            for dev in (PC, PHONE):
+                for dist in (("center",) if few or nm == "몰림" else ("west", "center", "east")):
+                    g = umb_open(b, d, errs, f"mode=now&motion=0&weather=rain-day&district={dist}", dev, secs=3, at=FOLK_AT + dt.timedelta(minutes=1) if nm == "서른" else None)
+                    g.wait_for_function("() => !Plaza.stats().iso.pending")
+                    umb_run(g, 1)
+                    v = umb_cover(g.evaluate(UMB_JS))
+                    tot["화면"] += 1
+                    for k in v:
+                        tot[k] += v[k]
+                    g.done()
+        return tot
+    v = boards()
+    C.check("U4", "머리 위로 간 이름표·말풍선·팻말은 우산 위에 뜬다(제 우산에 걸친 것 0)", v["우산"] >= 40 and not v["글자가 제 우산"], str({k: (q if isinstance(q, int) else len(q)) for k, q in v.items()}))
+    C.check("U5", "선 이웃의 우산이 뒤에 선 이웃의 얼굴을 덮은 것 0, 이름표가 남의 얼굴을 덮은 것 0", not v["우산이 남의 얼굴"] and not v["이름표가 남의 얼굴"], f"{v['우산이 남의 얼굴'][:4]} {v['이름표가 남의 얼굴'][:4]}")
+    x = boards([("const isoCrown = (f) => (f.umb ?", "const isoCrown = (f) => (false ?")], few=True)
+    C.check("U4", "자 검사: 글자를 머리 높이에 두는 사본은 우산에 걸친다", len(x["글자가 제 우산"]) > 0, str(x["글자가 제 우산"][:4]))
+    g = umb_open(b, cut(work, "umb-near", fn, PACK), errs, "mode=now&motion=0&weather=rain-day")
+    two = g.evaluate("() => { const [a, b] = Plaza.stats().iso.people.filter((p) => p.umb); Plaza.place(a.id, 900, 600); Plaza.place(b.id, 905, 650); return [a.char, b.char]; }")
+    umb_run(g, .6)
+    near = umb_cover(g.evaluate(UMB_JS))["우산이 남의 얼굴"]
+    g.done()
+    C.check("U5", "자 검사: 바로 앞에 세운 둘은 「덮음」으로 잡힌다", tuple(two[::-1]) in [tuple(q) for q in near], f"{two} {near}")
+
+    # U6 누르기: 우산 그림은 안 받고 몸만 받는다. 우산이 없는 화면과 같은 데를 누르면 같은 것이 눌린다(글자는 자리가 옮으니 뺀다)
+    hit = """() => { const r = document.getElementById('pzWrap').getBoundingClientRect(), out = []; for (const e of document.querySelectorAll('#pzFigures .pz-under, #pzFigures .pz-bubble, #pzThings .iso-l, #pzThings .pz-door')) e.style.pointerEvents = 'none';
+      for (let y = r.top + 6; y < r.bottom; y += 7) for (let x = r.left + 6; x < r.right; x += 7) { const q = document.elementFromPoint(x, y), a = q && q.closest('.pz-agent, .pz-vendor, [data-zone], [data-place], .pz-narr'); out.push(a ? a.dataset.id || a.dataset.vendor || a.dataset.zone || a.dataset.place || 'narr' : ''); } return out; }"""
+
+    def press(w, css=None):
+        d = cut(work, "umb-hit", fn, PACK)
+        if css:
+            f = d / "web" / "plaza.css"
+            t = f.read_text(encoding="utf-8")
+            assert css[0] in t
+            f.write_text(t.replace(*css), encoding="utf-8")
+        g = umb_open(b, d, errs, f"mode=now&motion=0&weather={w}", secs=3, at=FOLK_AT)
+        g.wait_for_function("() => !Plaza.stats().iso.pending")
+        umb_run(g, .6)
+        r = g.evaluate(UMB_JS)
+        out = g.evaluate(hit)
+        roof = [g.evaluate("([x, y, i]) => { const q = document.elementFromPoint(x, y), a = q && q.closest('.pz-agent'); return !!a && a.dataset.id === i; }", [(p["roof"][0] + p["roof"][2]) / 2 + 12 * r["k"], p["roof"][1] + 12 * r["k"], p["id"]]) for p in r["people"] if p["roof"]]
+        mid = [g.evaluate("([x, y, i]) => { const q = document.elementFromPoint(x, y), a = q && q.closest('.pz-agent'); return !!a && a.dataset.id === i; }", [p["x"], p["y"] - p["h"] * .3, p["id"]]) for p in r["people"] if p["on"]]
+        g.done()
+        return out, roof, mid
+    dryhit, _, _ = press("cloudy-day")
+    a, roof, mid = press("rain-day")
+    diff = sum(p != q for p, q in zip(a, dryhit)) / len(a)
+    C.check("U6", "비 오는 날에도 7px 마다 눌리는 것이 구름 낀 날과 같다(0.2% 안: 같은 얼굴 겹침 셈). 우산 지붕을 누르면 그 이웃이 안 눌리고, 몸을 누르면 눌린다", diff < .002 and len(roof) >= 10 and not any(roof) and all(mid), f"다름 {diff:.2%} · 지붕 {sum(roof)}/{len(roof)} · 몸 {sum(mid)}/{len(mid)}")
+    x, roof, _ = press("rain-day", (".pz-iso :is(.pz-spr, .pz-old)[data-pose*=umb] { pointer-events: none; }", ""))
+    C.check("U6", "자 검사: 우산도 누르기를 받는 사본은 걸린다", sum(p != q for p, q in zip(x, dryhit)) / len(x) >= .002 and any(roof), f"다름 {sum(p != q for p, q in zip(x, dryhit)) / len(x):.2%} · 지붕 {sum(roof)}/{len(roof)}")
+
+    # U7 그림을 못 받으면 지금 걷기로
+    def lost(pat, subs=()):
+        g = umb_open(b, cut(work, "umb-404", fn, PACK + list(subs)), errs, "mode=now&motion=1&weather=rain-day", secs=3, fail=pat)
+        me = g.evaluate("() => Plaza.stats().iso.people.find((p) => p.char === 'robot').id")
+        slide = [0]
+        seen = set()
+
+        def look(r):
+            for p in r["people"]:
+                if p["id"] == me and p["walking"]:
+                    slide[0] += str(p["pose"]).startswith("stand")
+                    seen.add(re.sub(r"_\d$", "", str(p["pose"])))
+        for k in range(6):      # 다시 받기를 그만둘 때(11.5초)까지 오가며 걷는다
+            g.evaluate("([i, k]) => Plaza.place(i, k % 2 ? 1000 : 1080, 640, [k % 2 ? 1080 : 1000, 660])", [me, k])
+            umb_run(g, 2.5, look, 100)
+        late, seen2 = slide[0], set()
+        slide[0] = 0
+        seen.clear()
+        g.evaluate("([i]) => Plaza.place(i, 1000, 560, [1000, 680])", [me])
+        umb_run(g, 1.5, look, 100)
+        r = g.evaluate(UMB_JS)
+        out = {"기다리며 미끄러진 0.1초": late, "그 뒤 미끄러짐": slide[0], "그 뒤 걸음": sorted(seen), "빈 몸": [p["char"] for p in r["people"] if not p["pose"]], "로봇": next(p["pose"] for p in r["people"] if p["id"] == me)}
+        g.done()
+        return out
+    a = lost("**/*_us.webp*")
+    C.check("U7", "선 우산 그림이 404: 모두 지금 모습 그대로(우산 걸음도 안 씀)", a["그 뒤 걸음"] == ["walkf"] and not a["빈 몸"] and a["로봇"] in ("stand", "walkf_0", "walkf_1", "walkf_2", "walkf_3"), str(a))
+    a = lost("**/*_uw.webp*")
+    fine = lambda a: a["그 뒤 걸음"] == ["walkf"] and not a["그 뒤 미끄러짐"] and a["기다리며 미끄러진 0.1초"] <= 9 and not a["빈 몸"] and "umb" not in str(a["로봇"])
+    C.check("U7", "걷는 우산 그림이 404: 기다리느라 선 채 미끄러지는 것은 처음 한 번 0.9초 안, 그 뒤엔 지금 걷기로", fine(a), str(a))
+    x = lost("**/*_uw.webp*", [("lame = ISO_SHEET.bad.has(uw)", "lame = false && ISO_SHEET.bad.has(uw)")])
+    C.check("U7", "자 검사: 못 받은 걸 모르는 사본은 선 우산으로 미끄러진다", not fine(x), str(x))
+
+    # U8 비가 오기 시작하고 그칠 때: 바뀌는 순간은 걸음을 떼거나 멈출 때뿐이고, 1분 안에 모두 바뀐다
+    def turn(subs=()):
+        wx = ["cloudy"]
+        g = umb_open(b, cut(work, "umb-turn", fn, PACK + list(subs)), errs, "mode=now&motion=1", wx=wx, secs=6)
+        last, out = {}, {}
+
+        def look(r):
+            for p in r["people"]:
+                q = last.get(p["id"])
+                still = p["act"] or p["own"] or str(p["pose"]).split("_")[0] in ("write", "cheer")
+                if q and q[0] != p["on"] and not still and not q[2]:
+                    out["바뀜"] += 1
+                    out["눈앞에서"] += not (p["walking"] != q[1])
+                last[p["id"]] = (p["on"], p["walking"], still)
+        res = {}
+        for name, w in (("비 옴", "rain"), ("그침", "cloudy")):
+            wx.append(w)
+            out.update({"바뀜": 0, "눈앞에서": 0})
+            umb_run(g, 95, look, 50 if not subs else 100)      # 날씨는 1분마다 읽는다
+            r = g.evaluate(UMB_JS)
+            res[name] = dict(out, 든=sum(p["on"] for p in r["people"]), 날씨=(r["wet"] or {}).get("sky"))
+        g.done()
+        return res
+    a = turn()
+    ok8 = lambda a: a["비 옴"]["날씨"] == "rain" and a["그침"]["날씨"] == "cloudy" and a["비 옴"]["든"] >= 10 and a["그침"]["든"] == 0 and a["비 옴"]["바뀜"] >= 10 and a["그침"]["바뀜"] >= 10 and not a["비 옴"]["눈앞에서"] and not a["그침"]["눈앞에서"]
+    C.check("U8", "비가 오기 시작하면 모두 걸음을 떼며 펴고, 그치면 걸음을 떼며 접는다. 선 채로 갑자기 바뀐 것 0", ok8(a), str(a))
+    x = turn([("UMB_NEW = 1500", "UMB_NEW = 1e12")])
+    C.check("U8", "자 검사: 날씨가 바뀐 그 자리에서 바꾸는 사본은 걸린다", not ok8(x) and x["비 옴"]["눈앞에서"] > 0, str(x))
+
+    # U9 연출 끔·움직임 줄이기: 선 우산 한 칸, 두 번 열면 같은 그림
+    shots, poses = [], []
+    d = cut(work, "umb-still", fn, PACK)
+    for q, rm in (("motion=0", None), ("motion=0", None), ("", "reduce")):
+        g = umb_open(b, d, errs, f"mode=now&weather=rain-day&{q}", rm=rm, secs=3, at=FOLK_AT)
+        g.wait_for_function("() => !Plaza.stats().iso.pending")
+        umb_run(g, 1)
+        poses.append({p["pose"] for p in g.evaluate(UMB_JS)["people"] if p["char"] in UMB})
+        shots.append(work / f"umb_still{len(shots)}.png")
+        settle_raster(g)
+        g.locator("#pzStage").screenshot(path=str(shots[-1]))
+        g.done()
+    same, why = same_pixels(shots[0], shots[1])
+    C.check("U9", "연출 끔·움직임 줄이기: 우산 든 이웃은 모두 선 우산 한 칸, 두 번 열면 픽셀이 같다", all(p == {"standumb"} for p in poses) and same, f"{poses} {why}")
+
+    # U10 폰이 받는 양: 맑은 날과 비 오는 날의 첫 화면(2초)
+    def weigh(w, subs=(), n=14):
+        url, srv = serve(cut(work, "umb-load", fn, PACK + list(subs)))
+        c = b.new_context(locale="ko-KR", **PHONE)
+        g = c.new_page()
+        got = {}
+        g.on("response", lambda r: got.__setitem__(r.url.split("?")[0].replace(url, ""), int(r.headers.get("content-length") or 0)))
+        g.goto(f"{url}/?mode=now&motion=1&weather={w}")
+        g.wait_for_function("() => window.Plaza && document.querySelector('#pzFigures .pz-agent')")
+        g.wait_for_timeout(2000)
+        ask = {k.split("/")[-1][:-5]: v for k, v in got.items() if re.search(r"_u[sw]\.webp$", k)}
+        r = g.evaluate(UMB_JS)
+        far = [k for k in ask if k.rsplit("_", 1)[0] not in {p["char"] for p in r["people"] if p["seen"]}]
+        idle = [k for k in ask if k.endswith("_uw") and ask[k] and not any(p["char"] == k[:-3] for p in r["people"])]
+        c.close()
+        srv.shutdown()
+        return sum(got.values()), ask, far + idle
+    dry1, ask0, _ = weigh("cloudy-day")
+    wet1, ask1, far = weigh("rain-day")
+    C.check("U10", "폰 첫 화면: 구름 낀 날 우산 그림 0, 비 오는 날 늘어난 양 150 KB 안, 화면 둘레 밖 이웃의 우산 그림 0", not ask0 and ask1 and wet1 - dry1 < 150_000 and not far, f"{dry1 / 1000:.0f} → {wet1 / 1000:.0f} KB(+{(wet1 - dry1) / 1000:.0f}) · 우산 {len(ask1)}장 {sum(ask1.values()) / 1000:.0f} KB · 밖 {far}")
+    _, ask2, far2 = weigh("rain-day", [("UMB_MARGIN = 160", "UMB_MARGIN = 9999")])
+    C.check("U10", "자 검사: 안 보이는 이웃 것까지 받는 사본은 걸린다", bool(far2), f"{len(ask2)}장 · 밖 {far2[:4]}")
+
+    # U11 비 오는 날의 몸짓: 우산 든 이웃은 개성 동작을 쉬어 우산이 자꾸 없어졌다 생기지 않는다. 다른 이웃은 그대로
+    def calm(subs=()):
+        g = umb_open(b, cut(work, "umb-calm", lambda s: (fn(s), [r.update(character=c) or next(q for q in s["plaza"]["roster"] if q["id"] == r["id"]).update(character=c) for r, c in zip(s["plaza"]["residents"][-4:], ("chef", "knight", "bunny", "rainwalker"))]), PACK + list(subs)), errs, "mode=now&motion=1&weather=rain-day", secs=9)
+        last, out = {}, {"우산 바뀜": 0, "우산 이웃의 개성 동작": 0, "다른 이웃의 개성 동작": 0}
+
+        def look(r):
+            for p in r["people"]:
+                q = last.get(p["id"])
+                if q:
+                    out["우산 바뀜"] += q[0] != p["on"]
+                    if p["own"] and p["own"] != q[1]:
+                        out["우산 이웃의 개성 동작" if p["char"] in UMB else "다른 이웃의 개성 동작"] += 1
+                last[p["id"]] = (p["on"], p["own"])
+        umb_run(g, 120, look)
+        g.done()
+        return out
+    a = calm()
+    C.check("U11", "한가한 비 오는 날 2분: 우산이 없어졌다 생긴 것 0, 우산 든 이웃의 개성 동작 0, 다른 넷은 앞처럼 한다(셋 넘게)", not a["우산 바뀜"] and not a["우산 이웃의 개성 동작"] and a["다른 이웃의 개성 동작"] >= 3, str(a))
+    x = calm([("f.shown && !f.umb && !f.umbDue && !f.crowd", "f.shown && !f.crowd")])
+    C.check("U11", "자 검사: 우산 든 채 개성 동작도 하는 사본은 우산이 자꾸 바뀐다", x["우산 바뀜"] >= 6, str(x))
+
+    # U12 간식을 든 이웃·벤치·다시 보기·납작한 무대
+    end = dt.datetime.fromisoformat(json.loads((DATA / "snapshot.json").read_text(encoding="utf-8"))["generated"]) + dt.timedelta(minutes=1)
+    d = gifts(work, "umb-snack", 8, "board", [[2, 1, 2, 1, "고마워서"], [3, 4, 1, 2, "고마워서"]], PACK)
+    g = umb_open(b, d, errs, "mode=now&motion=1&weather=rain-day", secs=12, at=end)
+    have = g.evaluate("() => [...document.querySelectorAll('.pz-snack:not([hidden]):not(.away)')].map((e) => e.dataset.snack)")
+    r = g.evaluate(UMB_JS)
+    g.done()
+    hold, rest = [(p["char"], p["on"]) for p in r["people"] if p["id"] in have], [p["on"] for p in r["people"] if p["id"] not in have]
+    C.check("U12", "간식을 든 이웃은 우산을 접고 간식을 든다(다른 이웃은 우산)", len(hold) == 2 and not any(o for _, o in hold) and all(rest), f"{hold} · 나머지 우산 {sum(rest)}/{len(rest)}")
+    g = umb_open(b, cut(work, "umb-rp", None), errs, "mode=replay&date=2026-09-26&motion=1&weather=rain-day", secs=20, at=end)
+    r = g.evaluate(UMB_JS)
+    ask = umb_ask(g)
+    g.done()
+    C.check("U12", "다시 보기에서도 화면에 비가 오면 우산", any(p["on"] for p in r["people"]) and bool(ask), f"{sum(p['on'] for p in r['people'])}/{len(r['people'])}명")
+    g = umb_open(b, cut(work, "umb-flat", fn, PACK), errs, "mode=now&motion=1&weather=rain-day&view=flat", secs=4)
+    ask = umb_ask(g)
+    g.done()
+    C.check("U12", "?view=flat 은 비가 와도 우산 그림을 안 청한다", not ask, str(ask))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work")
     ap.add_argument("--capture")
-    ap.add_argument("--only", help="map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,roll,doing,blink,home,flat,load,open,shop,snack,mix,spread 가운데 쉼표로")
+    ap.add_argument("--only", help="map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,roll,doing,blink,home,flat,load,open,shop,snack,mix,spread,umb 가운데 쉼표로")
     ap.add_argument("--flat-before", default="85c2943", help="?view=flat 이 같아야 할 앞 판 커밋")
     a = ap.parse_args()
     from playwright.sync_api import sync_playwright
@@ -3094,7 +3430,7 @@ def main():
     cap = Path(a.capture) if a.capture else None
     if cap:
         cap.mkdir(parents=True, exist_ok=True)
-    want = set((a.only or "map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,roll,doing,blink,home,flat,load,open,shop,snack,mix,spread").split(","))
+    want = set((a.only or "map,occ,crowd,touch,sky,det,walk,stall,motion,look,narr,cut,hang,act,roll,doing,blink,home,flat,load,open,shop,snack,mix,spread,umb").split(","))
     errs: list = []
     url, srv = serve(site(work, "main"))
     with sync_playwright() as p:
@@ -3146,6 +3482,8 @@ def main():
             mix_checks(b, work, errs)
         if "spread" in want:
             spread_checks(b, work, errs)
+        if "umb" in want:
+            umb_checks(b, work, errs)
         if "flat" in want:
             flat_checks(b, work, url, errs, a.flat_before, shots)
         b.close()
