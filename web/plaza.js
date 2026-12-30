@@ -1194,6 +1194,7 @@
     if (isoSeated(f) && isoHasAct(c, "sit")) return S.motion ? isoActFrame(c, "sit", ts / 4) : "sit_0";
     if (!S.motion) return isoRest(f);
     if (f.roll && f.roll.phase !== "come") return f.roll.pose;
+    if (f.walking && f.umbSoon) return isoRest(f);
     if (f.walking) { const p = `walk${f.umb ? "umb" : ""}${f.back ? "b" : "f"}_${Math.floor((f.trod || 0) / ISO_STEP) % 4}`; return (f.umb ? C.uw : C.w) && (f.umb ? C.uw : C.w).p[p] ? p : isoRest(f); }
     if (f.act && isoHasAct(c, f.act.name) && isoActReady(f, c, ts)) return isoActFrame(c, f.act.name, Math.max(0, ts - f.act.t0));
     if (f.fsm === "doze" && isoHasAct(c, "doze")) return isoActFrame(c, "doze", ts / 3);
@@ -1224,7 +1225,7 @@
     const step = !!f.walking !== !!f.strode;
     f.strode = !!f.walking;
     if (step) f.strodeAt = ts;
-    f.umbDue = false;
+    f.umbDue = f.umbSoon = false;
     if (!C.us) return;
     const c = f.isoChar, x = f.pos[0], y = f.pos[1], V = UMB.V, off = f.fsm === "doze" || isoSeated(f);
     const near = !document.hidden && f.shown && !f.crowd && distOf(x) === UMB.d && !!V && x > V.left - UMB_MARGIN && x < V.right + UMB_MARGIN && y > V.top - UMB_MARGIN && y < V.bottom + UMB_MARGIN;
@@ -1234,6 +1235,7 @@
     if (want && near) isoWant(c, "us");
     // 우산 걸음 장이 늦거나 못 오면 우산 없이 지금 걷기로(선 모습으로 미끄러지지 않게). 그 장은 처음 걸을 때 청한다
     const us = isoUrl(c, "us"), uw = isoUrl(c, "uw"), lame = ISO_SHEET.bad.has(uw) || (ISO_SHEET.wait.has(uw) && (!f.umb || (f.walking && ts - f.strodeAt > UMB_WAIT)));
+    f.umbSoon = want && near && !lame && !f.umb && ISO_SHEET.wait.has(us) && (f.seen == null || ts - f.seen < UMB_NEW);   // 막 열린 화면에서 곧 우산을 든다: 그사이 걸어도 맨손 걷기 장은 안 청한다
     if (want && (lame || !ISO_SHEET.ok.has(us))) want = false;
     if (want === !!f.umb) return;
     if (S.motion && !off && !step && !(f.walking && lame) && f.seen != null && ts - f.seen > UMB_NEW) { f.umbDue = true; return; }
