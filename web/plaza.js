@@ -1203,16 +1203,14 @@
   const isoRest = (f) => (f.umb ? "standumb" : "stand");
   // ── 비 오는 날 우산(12-30, motion-and-map.md 6.10) ──
   // 비·뇌우 때만. 펴고 접는 때는 눈에 안 띄는 때다: 화면 밖, 막 나타난 때, 걸음을 떼거나 멈추는 때. 서 있기만 하는 이웃은 fsm 이 두어 걸음 걷게 한다(f.umbDue)
-  // 앉기·졸기·간식 든 손은 우산 그림이 없어 접는다. 뒤에 선 이웃의 얼굴을 우산으로 덮는 자리에 선 이웃도 접고 선다
-  const UMB = { wet: false, at: -1e9, V: null, d: 0, fold: new Set(), snack: new Set() }, UMB_NEW = 1500, UMB_MARGIN = 160, UMB_ROOF = 0.42;   // 막 나타난 것으로 치는 시간, 화면 둘레(장면 px), 우산 지붕의 높이(m)
-  const umbBad = (c) => ISO_SHEET.bad.has(isoUrl(c, "us")) || ISO_SHEET.bad.has(isoUrl(c, "uw"));
+  // 앉기·졸기·간식 든 손은 우산 그림이 없어 접는다. 한 일의 동작(1.7초)은 우산 없이 보이고 바로 다시 든다. 한가할 때의 개성 동작은 우산을 든 동안 쉰다(isoIdler): 한자리에서 우산이 자꾸 없어졌다 생기지 않게
+  // 자리는 그대로 둔다: 이웃끼리 이름표까지 안 겹치게 떨어져 서서, 앞사람의 우산은 뒷사람의 얼굴에 안 닿는다(시험 U5)
+  const UMB = { wet: false, at: -1e9, V: null, d: 0, snack: new Set() }, UMB_NEW = 1500, UMB_MARGIN = 160, UMB_ROOF = 0.42, UMB_WAIT = 700;   // 막 나타난 것으로 치는 시간, 화면 둘레(장면 px), 우산 지붕의 높이(m), 걸으며 우산 걸음 장을 기다리는 시간
   /** 우산 지붕(장면 px): 발끝이 (x, y) 일 때 */
   function umbRoof(f, x, y) { const C = ISO.chars[f.isoChar], K = isoK(x), w = C.us.w * K / ISO.cp; return { left: x - w / 2, right: x + w / 2, top: y - C.top * K, bottom: y - (C.top - UMB_ROOF) * K }; }
-  /** 얼굴(눈·입이 있는 데) */
-  const umbFace = (f, x, y) => { const h = isoHead(f); return { left: x - h * 0.21, right: x + h * 0.21, top: y - h * 0.8, bottom: y - h * 0.43 }; };
   /** 이 이웃의 머리 위 끝(장면 px): 우산을 들었으면 우산 끝. 이름표·말풍선·팻말·몸짓 기호가 그 위로 간다 */
   const isoCrown = (f) => (f.umb ? ISO.chars[f.isoChar].top * isoK(f.pos[0]) : isoHead(f));
-  /** 화면과 자리를 보고 누가 접고 서나 정한다. 화면은 그릴 때마다, 나머지는 0.25초마다(연출 끔이면 부를 때마다) */
+  /** 날씨와 보는 자리, 간식을 든 이웃을 본다. 화면은 그릴 때마다, 간식은 0.25초마다(연출 끔이면 부를 때마다) */
   function umbLook(ts) {
     if (!ISO || !ISO_UMB) return;
     UMB.wet = !!S.wx && (S.wx.sky === "rain" || S.wx.sky === "storm");
@@ -1221,28 +1219,24 @@
     if (S.motion && ts - UMB.at < 250) return;
     UMB.at = ts;
     UMB.snack = new Set(snackWithin(snackClock()).map((x) => x.to));
-    UMB.fold = new Set();
-    const at = (f) => (f.path && f.path.length ? f.target : f.home) || f.target || f.pos, folk = [...S.agents.values()].filter((f) => f.shown && !f.crowd && f.pos && f.isoChar);
-    for (const f of folk) {
-      if (!ISO.chars[f.isoChar].us) continue;
-      const [x, y] = at(f), roof = umbRoof(f, x, y);
-      if (folk.some((g) => { const [gx, gy] = at(g); return g !== f && gy < y && distOf(gx) === distOf(x) && overlap(roof, umbFace(g, gx, gy)); })) UMB.fold.add(f.id);
-    }
   }
   /** 우산을 펴고 있나(f.umb)를 정한다. 몸을 그릴 때마다 */
   function umbTurn(f, C, ts) {
     const step = !!f.walking !== !!f.strode;
     f.strode = !!f.walking;
+    if (step) f.strodeAt = ts;
     if (!C.us || (!UMB.wet && !f.umb)) { f.umbDue = false; return; }
     const c = f.isoChar, x = f.pos[0], y = f.pos[1], V = UMB.V, off = f.fsm === "doze" || isoSeated(f);
     const near = !document.hidden && f.shown && !f.crowd && distOf(x) === UMB.d && !!V && x > V.left - UMB_MARGIN && x < V.right + UMB_MARGIN && y > V.top - UMB_MARGIN && y < V.bottom + UMB_MARGIN;
-    let want = UMB.wet && !off && !UMB.snack.has(f.id) && !f.snack && (f.walking || !UMB.fold.has(f.id));
+    let want = UMB.wet && !off && !UMB.snack.has(f.id) && !f.snack;
     if (want && near) isoWant(c, "us");
-    if (want && (umbBad(c) || !ISO_SHEET.ok.has(isoUrl(c, "us")))) want = false;
+    // 우산 걸음 장이 늦거나 못 오면 우산 없이 지금 걷기로(선 모습으로 미끄러지지 않게). 그 장은 처음 걸을 때 청한다
+    const us = isoUrl(c, "us"), uw = isoUrl(c, "uw"), lame = ISO_SHEET.bad.has(uw) || (ISO_SHEET.wait.has(uw) && (f.walking ? ts - f.strodeAt > UMB_WAIT : !f.umb));
+    if (want && (lame || !ISO_SHEET.ok.has(us))) want = false;
     if (!near || !f.spr.dataset.pose) f.seen = null; else if (f.seen == null) f.seen = ts;
     f.umbDue = false;
     if (want === !!f.umb) return;
-    if (S.motion && !off && !step && f.seen != null && ts - f.seen > UMB_NEW) { f.umbDue = true; return; }
+    if (S.motion && !off && !step && !(f.walking && lame) && f.seen != null && ts - f.seen > UMB_NEW) { f.umbDue = true; return; }
     f.umb = want;
     isoSoon();
   }
@@ -7476,7 +7470,7 @@
       // 12-26 입체 무대: 켜져 있나, 고른 배경, 그림 없는 캐릭터, 물건 자리, 글자 자리를 고른 결과(시험 iso_stage)
       iso: ISO ? { mood: ISO_ON.mood, dusk: isoDusk(S.wx), sunset: Math.round(sunsetMin(Date.now())), missing: [...ISO_MISSING], items: ISO_ITEMS.filter((it) => it.t !== "vendor").map((it) => ({ t: it.t, zone: it.zone, d: DISTRICTS[it.d].id, x: it.x, y: it.y, box: [it.left, it.top, it.w, it.h], foot: it.foot, z: it.z })),
         floor: Object.fromEntries(DISTRICTS.map((d) => [d.id, d.iso.floor])), lotRoom: DISTRICTS[0].iso.lotRoom, card: ISO.card, labels: LB.out, pending: ISO_SHEET.wait.size,
-        people: [...S.agents.values()].filter((f) => f.shown && f.pos).map((f) => ({ id: f.id, at: f.pos.slice(), pose: f.spr ? f.spr.dataset.pose || null : null, tag: f.tagSide || null, bubble: f.bub ? f.bubKey : null, walking: !!f.walking, char: f.isoChar, own: f.own ? f.own.name : null, act: f.act ? f.act.name : null, idler: isoIdler(f), umb: !!f.umb, due: !!f.umbDue, fold: UMB.fold.has(f.id), crown: isoCrown(f) })),
+        people: [...S.agents.values()].filter((f) => f.shown && f.pos).map((f) => ({ id: f.id, at: f.pos.slice(), pose: f.spr ? f.spr.dataset.pose || null : null, tag: f.tagSide || null, bubble: f.bub ? f.bubKey : null, walking: !!f.walking, char: f.isoChar, own: f.own ? f.own.name : null, act: f.act ? f.act.name : null, idler: isoIdler(f), umb: !!f.umb, due: !!f.umbDue, crown: isoCrown(f) })),
         snacks: [...SN.figs].map(([id, o]) => ({ id, give: o.x.id, n: o.x.n, more: o.more, pic: o.el.dataset.pic, away: o.away, shown: !o.el.hidden && !o.away })),   // 받은 이웃이 손에 든 간식
         shops: SHOPS.map((v) => ({ id: v.id, name: v.name, at: [v.x, v.y], h: v.h, shown: !!v.el && !v.el.hidden, pose: v.pose || null, act: v.act ? v.act.name : null, tag: v.side })),   // 노점 상인(이웃이 아니라 따로)
         own: { n: OW.n, skip: OW.skip, open: ISO_LATE.open },
