@@ -1,9 +1,9 @@
 """입체 광장 그림 묶기. 새 배경이나 새 캐릭터 조각이 오면 이것만 다시 돌린다.
 
   python3 images/iso/build.py --bg <배경 폴더> --cut <캐릭터 조각 폴더> [더할 조각 폴더 …] [--sprout <새싹 조각 폴더>] [--vendor <상인 조각 폴더>] [--final]
+  python3 images/iso/build.py --umb <우산 조각 폴더> [더할 …]   비 오는 날 우산 든 모습(선 모습 한 칸, 걷기 여덟 칸)만. 뒤에 준 폴더의 같은 이름이 앞 것을 대신한다. 지도 줄과 다른 그림은 안 건드린다
   python3 images/iso/build.py --snack <물건 조각 폴더>       빵 가게 간식 셋(쿠키·붕어빵·조각 케이크)만 작은 그림으로. 지도 줄은 안 건드린다
   python3 images/iso/build.py --vendor <상인 조각 폴더>      노점 상인과 자리표(seats.json)만 새로 넣는다. 배경과 이웃 그림은 안 건드린다
-  python3 images/iso/build.py --umb <우산 조각 폴더> [더할 …]   비 오는 날 우산 든 모습(선 모습 한 칸, 걷기 여덟 칸)만. 뒤에 준 폴더의 같은 이름이 앞 것을 대신한다. 지도 줄과 다른 그림은 안 건드린다
   python3 images/iso/build.py --seats                     자리표(seats.json)만 새로 넣는다. 그림은 하나도 안 건드린다
 
 들어오는 것
@@ -303,10 +303,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bg", type=Path)
     ap.add_argument("--cut", type=Path, nargs="+")
+    ap.add_argument("--umb", type=Path, nargs="+")
     ap.add_argument("--sprout", type=Path)
     ap.add_argument("--vendor", type=Path)
     ap.add_argument("--snack", type=Path)
-    ap.add_argument("--umb", type=Path, nargs="+")
     ap.add_argument("--seats", action="store_true")
     ap.add_argument("--final", action="store_true")
     a = ap.parse_args()
