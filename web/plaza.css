@@ -837,6 +837,9 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso .pz-narr.walking .pz-nbody { animation: none; }
 .pz-iso .pz-narr.slip .pz-ntag { visibility: hidden; }
 .pz-iso :is(.pz-spr, .pz-old) { position: absolute; display: block; background-repeat: no-repeat; }
+/* 우산 든 모습(비 오는 날): 우산은 누르기를 안 받는다. 누르는 자리는 몸 칸만(plaza.js isoSprite). --ht = 머리나 우산의 위 끝 */
+.pz-iso :is(.pz-spr, .pz-old)[data-pose*=umb] { pointer-events: none; }
+.pz-iso .pz-spr[data-pose*=umb]::after { content: ""; position: absolute; left: var(--ux); top: var(--uy); width: var(--uw); height: var(--uh); pointer-events: auto; }
 .pz-iso .pz-shade { position: absolute; left: -29px; top: -15px; width: 64px; height: 30px; background: radial-gradient(closest-side, rgba(84, 54, 28, .42), rgba(84, 54, 28, .22) 50%, rgba(84, 54, 28, 0)); }
 /* 눈덩이(plaza.js isoRollDraw) */
 .pz-iso :is(.pz-roll, .pz-rtrack, .pz-rball) { position: absolute; left: 0; top: 0; pointer-events: none; background-repeat: no-repeat; }
@@ -852,7 +855,7 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso .pz-stage[data-mood=gray] :is(.pz-spr, .pz-old, .pz-snfinger) { filter: saturate(.9) brightness(.96); }
 .pz-iso .pz-under { position: absolute; left: 0; top: 0; z-index: 910; width: max-content; display: flex; flex-direction: column; align-items: center; gap: 1px;
   transform-origin: 50% 0; transform: translate(calc(-50% + var(--tx, 0px)), 4px) scale(var(--pz-tu, 1)); }
-.pz-iso .pz-agent[data-tag=above] .pz-under { transform-origin: 50% 100%; transform: translate(calc(-50% + var(--tx, 0px)), calc(-100% - var(--h) - 4px)) scale(var(--pz-tu, 1)); }
+.pz-iso .pz-agent[data-tag=above] .pz-under { transform-origin: 50% 100%; transform: translate(calc(-50% + var(--tx, 0px)), calc(-100% - var(--ht, var(--h)) - 4px)) scale(var(--pz-tu, 1)); }
 .pz-iso .pz-agent[data-tag=right] .pz-under { transform-origin: 0 50%; transform: translate(calc(var(--h) * .33 + 3px), calc(-50% - var(--h) * .3)) scale(var(--pz-tu, 1)); }
 .pz-iso .pz-agent[data-tag=left] .pz-under { transform-origin: 100% 50%; transform: translate(calc(-100% - var(--h) * .33 - 3px), calc(-50% - var(--h) * .3)) scale(var(--pz-tu, 1)); }
 .pz-iso .pz-agent[data-tag=off] .pz-under { visibility: hidden; }
@@ -863,10 +866,10 @@ a.pz-tka:hover b, a.pz-tka:focus-visible b { text-decoration: underline; text-un
 .pz-iso .pz-owe { margin: 0; }
 .pz-iso .pz-zzz { left: calc(var(--h) * .2); right: auto; top: calc(var(--h) * -1); z-index: 905; }
 .pz-iso .pz-pop { left: 0; z-index: 940; }
-.pz-iso .pz-typetag, .pz-iso .pz-quiet { left: 0; bottom: auto; top: 0; z-index: 945; transform-origin: 50% 100%; transform: translate(-50%, calc(-100% - var(--h) - 6px)) scale(var(--pz-u, 1)); }
+.pz-iso .pz-typetag, .pz-iso .pz-quiet { left: 0; bottom: auto; top: 0; z-index: 945; transform-origin: 50% 100%; transform: translate(-50%, calc(-100% - var(--ht, var(--h)) - 6px)) scale(var(--pz-u, 1)); }
 /* 말풍선: 위(top)·오른쪽·왼쪽, 자리가 없으면 종류 그림만(mini) */
 .pz-iso .pz-bubble { text-wrap: balance; left: 0; top: 0; bottom: auto; z-index: 950; display: block; width: max-content; max-width: 208px; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; text-align: left; line-height: 1.38;
-  transform-origin: 50% 100%; transform: translate(-50%, calc(-100% - var(--h) - 9px * var(--pz-u, 1))) scale(var(--pz-u, 1)) translate(var(--bx, 0px), var(--by, 0px)); }
+  transform-origin: 50% 100%; transform: translate(-50%, calc(-100% - var(--ht, var(--h)) - 9px * var(--pz-u, 1))) scale(var(--pz-u, 1)) translate(var(--bx, 0px), var(--by, 0px)); }
 .pz-iso .pz-bubble img { width: 20px; height: 20px; vertical-align: -5px; margin-right: 4px; }
 .pz-iso .pz-bubble .pz-bs { max-width: none; overflow: visible; margin-left: 5px; }
 .pz-iso .pz-bubble[data-side=right] { transform-origin: 0 50%; transform: translate(calc(var(--h) * .36 + 9px * var(--pz-u, 1)), calc(-50% - var(--h) * .66)) scale(var(--pz-u, 1)) translate(0, var(--by, 0px)); }
