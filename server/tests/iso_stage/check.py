@@ -3354,8 +3354,10 @@ def umb_checks(b, work, errs):
     C.check("U9", "연출 끔·움직임 줄이기: 우산 든 이웃은 모두 선 우산 한 칸, 두 번 열면 픽셀이 같다", all(p == {"standumb"} for p in poses) and same, f"{poses} {why}")
 
     # U10 폰이 받는 양: 맑은 날과 비 오는 날의 첫 화면(2초)
-    def weigh(w, subs=(), n=14):
-        url, srv = serve(cut(work, "umb-load", fn, PACK + list(subs)))
+    spread = folk([("board", 4 + i * 1.3, False) for i in range(14)], at=dt.datetime.now(KST))      # 조용해져 세 동네에 나눠 선 열넷
+
+    def weigh(w, subs=(), make=fn):
+        url, srv = serve(cut(work, "umb-load", make, (PACK if make is fn else []) + list(subs)))
         c = b.new_context(locale="ko-KR", **PHONE)
         g = c.new_page()
         got = {}
@@ -3371,10 +3373,13 @@ def umb_checks(b, work, errs):
         srv.shutdown()
         return sum(got.values()), ask, far + idle
     dry1, ask0, _ = weigh("cloudy-day")
-    wet1, ask1, far = weigh("rain-day")
-    C.check("U10", "폰 첫 화면: 구름 낀 날 우산 그림 0, 비 오는 날 늘어난 양 150 KB 안, 화면 둘레 밖 이웃의 우산 그림 0", not ask0 and ask1 and wet1 - dry1 < 150_000 and not far, f"{dry1 / 1000:.0f} → {wet1 / 1000:.0f} KB(+{(wet1 - dry1) / 1000:.0f}) · 우산 {len(ask1)}장 {sum(ask1.values()) / 1000:.0f} KB · 밖 {far}")
-    _, ask2, far2 = weigh("rain-day", [("UMB_MARGIN = 160", "UMB_MARGIN = 9999")])
-    C.check("U10", "자 검사: 안 보이는 이웃 것까지 받는 사본은 걸린다", bool(far2), f"{len(ask2)}장 · 밖 {far2[:4]}")
+    wet1, ask1, _ = weigh("rain-day")
+    C.check("U10", "폰 첫 화면, 열넷이 모두 중앙에 몰린 때(가장 많이 받는 때): 구름 낀 날 우산 그림 0, 비 오는 날 늘어난 양 150 KB 안", not ask0 and ask1 and wet1 - dry1 < 150_000, f"{dry1 / 1000:.0f} → {wet1 / 1000:.0f} KB(+{(wet1 - dry1) / 1000:.0f}) · 우산 {len(ask1)}장 {sum(ask1.values()) / 1000:.0f} KB")
+    dry2, _, _ = weigh("cloudy-day", make=spread)
+    wet2, ask2, far = weigh("rain-day", make=spread)
+    C.check("U10", "나눠 선 열넷: 화면 둘레 밖 이웃의 우산 그림은 안 받는다", ask2 and not far and wet2 - dry2 < 100_000, f"+{(wet2 - dry2) / 1000:.0f} KB · 우산 {len(ask2)}장 · 밖 {far}")
+    _, ask3, far3 = weigh("rain-day", [("UMB_MARGIN = 160", "UMB_MARGIN = 9999"), ("distOf(x) === UMB.d && !!V", "!!V")], make=spread)
+    C.check("U10", "자 검사: 안 보이는 이웃 것까지 받는 사본은 걸린다", bool(far3), f"{len(ask3)}장 · 밖 {far3[:4]}")
 
     # U11 비 오는 날의 몸짓: 우산 든 이웃은 개성 동작을 쉬어 우산이 자꾸 없어졌다 생기지 않는다. 다른 이웃은 그대로
     def calm(subs=()):

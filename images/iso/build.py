@@ -48,10 +48,10 @@ BALL_R = .45                   # 눈덩이를 반지름 몇 m 크기로 담나(�
 DROP = {"snowball"}            # 제자리에서 굴리던 옛 눈뭉치 두 칸: 굴리며 나아가기(roll)가 대신한다
 
 
-def webp(im, path, q, limit=None):
+def webp(im, path, q, limit=None, alpha=88):
     path.parent.mkdir(parents=True, exist_ok=True)
     while True:
-        im.save(path, "WEBP", quality=q, method=6, alpha_quality=88)
+        im.save(path, "WEBP", quality=q, method=6, alpha_quality=alpha)
         if not limit or path.stat().st_size <= limit or q <= 60:
             return path.stat().st_size
         q -= 3
@@ -115,7 +115,7 @@ def clean(im):
     return Image.fromarray(a.round().clip(0, 255).astype(np.uint8))
 
 
-def sheet(M, names, dst, q):
+def sheet(M, names, dst, q, alpha=88):
     """조각들을 가로 한 줄로. 칸 = [x, y, 폭, 높이, 발 x, 발 y] (시트 px)"""
     cells, x, hh, top = {}, 0, 0, 0
     ims = []
@@ -137,7 +137,7 @@ def sheet(M, names, dst, q):
     sh = Image.new("RGBA", (x, hh))
     for c, cx in ims:
         sh.paste(c, (cx, 0))
-    n = webp(sh, dst, q)
+    n = webp(sh, dst, q, alpha=alpha)
     return {"w": x, "h": hh, "p": cells}, n, top
 
 
@@ -261,10 +261,11 @@ def umbrellas(cuts):
                 M[k] = {"scale": UMB_SCALE, **v, "path": cut / v.get("file", f"{k}.png")}
     for f in (OUT / "chars").glob("*_u[sw].webp"):
         f.unlink()
+    # 비 오는 날에만 더 받는 그림이라 다른 칸보다 조금 더 눌러 담는다(세 배로 키워 봐도 차이가 거의 안 보임)
     who, cells, sizes = sorted(k[9:] for k in M if k.startswith("standumb_")), [], {}
     for c in who:
-        s, sizes[f"{c}_us"], tall = sheet(M, [("standumb", f"standumb_{c}")], OUT / "chars" / f"{c}_us.webp", 86)
-        w, sizes[f"{c}_uw"], high = sheet(M, [(f"{k}_{i}", f"{k}_{c}_{i}") for k in ("walkumbf", "walkumbb") for i in range(4)], OUT / "chars" / f"{c}_uw.webp", 84)
+        s, sizes[f"{c}_us"], tall = sheet(M, [("standumb", f"standumb_{c}")], OUT / "chars" / f"{c}_us.webp", 82, 80)
+        w, sizes[f"{c}_uw"], high = sheet(M, [(f"{k}_{i}", f"{k}_{c}_{i}") for k in ("walkumbf", "walkumbb") for i in range(4)], OUT / "chars" / f"{c}_uw.webp", 76, 75)
         if abs(high - tall) > .03:
             sys.exit(f"{c}: 걷는 우산과 선 우산의 높이가 다름 {tall:.3f} {high:.3f}")
         cells += [*s["p"].values(), *w["p"].values()]
